@@ -95,6 +95,8 @@ use std::fmt;
 pub mod alloc;
 pub mod compiler;
 #[cfg(feature = "wasm-compile")]
+pub(crate) mod hir_emit;
+#[cfg(feature = "wasm-compile")]
 pub mod host_abi;
 pub mod imports;
 pub mod layout;

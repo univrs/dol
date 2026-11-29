@@ -3273,3 +3273,410 @@ fun make() -> i64 {{
         );
     }
 }
+
+// ============================================
+// HIR → WASM differential tests
+// ============================================
+
+/// Differential oracle for the HIR function-body emitter.
+///
+/// `compile_file` routes free functions (no gene context) through
+/// `src/wasm/hir_emit.rs`; `with_hir_emitter(false)` forces the AST emitter.
+/// Every fixture is compiled both ways and must execute to the same results,
+/// and to the pinned expected value (so a bug shared by both paths still fails).
+mod hir_differential {
+    use metadol::parse_dol_file;
+    use metadol::wasm::{WasmCompiler, WasmRuntime};
+    use wasmtime::Val;
+
+    struct Fixture {
+        source: &'static str,
+        func: &'static str,
+        /// (arguments, expected result rendered with `{:?}`)
+        calls: Vec<(Vec<Val>, &'static str)>,
+    }
+
+    fn i(v: i64) -> Val {
+        Val::I64(v)
+    }
+
+    fn f(v: f64) -> Val {
+        Val::F64(v.to_bits())
+    }
+
+    fn compile(source: &str, hir: bool) -> (Vec<u8>, Vec<String>) {
+        let file = parse_dol_file(source).expect("parse");
+        let mut compiler = WasmCompiler::new().with_hir_emitter(hir);
+        let wasm = compiler
+            .compile_file(&file)
+            .unwrap_or_else(|e| panic!("compile (hir={hir}) failed: {}", e.message));
+        (wasm, compiler.hir_routed_functions().to_vec())
+    }
+
+    fn run(wasm: &[u8], func: &str, args: &[Val]) -> String {
+        let mut module = WasmRuntime::new()
+            .expect("runtime")
+            .load(wasm)
+            .unwrap_or_else(|e| panic!("emitted WASM is invalid: {}", e.message));
+        let result = module
+            .call(func, args)
+            .unwrap_or_else(|e| panic!("call {func} failed: {}", e.message));
+        match result.first() {
+            Some(Val::I64(v)) => format!("i64:{v}"),
+            Some(Val::I32(v)) => format!("i32:{v}"),
+            Some(Val::F64(bits)) => format!("f64:{}", f64::from_bits(*bits)),
+            Some(other) => format!("{other:?}"),
+            None => "void".to_string(),
+        }
+    }
+
+    fn fixtures() -> Vec<Fixture> {
+        vec![
+            Fixture {
+                source: "fun add(a: i64, b: i64) -> i64 {\n    return a + b\n}\n",
+                func: "add",
+                calls: vec![(vec![i(5), i(3)], "i64:8")],
+            },
+            Fixture {
+                source: r#"
+fun max(a: i64, b: i64) -> i64 {
+    if a > b {
+        return a
+    }
+    return b
+}
+"#,
+                func: "max",
+                calls: vec![(vec![i(10), i(5)], "i64:10"), (vec![i(3), i(7)], "i64:7")],
+            },
+            Fixture {
+                source: r#"
+fun test_while_sum(n: i64) -> i64 {
+    let total: i64 = 0
+    let i: i64 = 0
+    while i < n {
+        total = total + i
+        i = i + 1
+    }
+    return total
+}
+"#,
+                func: "test_while_sum",
+                calls: vec![
+                    (vec![i(5)], "i64:10"),
+                    (vec![i(1)], "i64:0"),
+                    (vec![i(0)], "i64:0"),
+                ],
+            },
+            Fixture {
+                source: r#"
+fun sum_to(n: i64) -> i64 {
+    let result = 0
+    let i = 0
+    while i <= n {
+        result = result + i
+        i = i + 1
+    }
+    return result
+}
+"#,
+                func: "sum_to",
+                calls: vec![(vec![i(5)], "i64:15"), (vec![i(100)], "i64:5050")],
+            },
+            Fixture {
+                source: r#"
+fun test_loop_break(target: i64) -> i64 {
+    let counter: i64 = 0
+    loop {
+        counter = counter + 1
+        if counter >= target {
+            break
+        }
+    }
+    return counter
+}
+"#,
+                func: "test_loop_break",
+                calls: vec![(vec![i(5)], "i64:5"), (vec![i(1)], "i64:1")],
+            },
+            Fixture {
+                source: r#"
+fun test_reassign(x: i64) -> i64 {
+    let a: i64 = x
+    a = a + 10
+    a = a * 2
+    return a
+}
+"#,
+                func: "test_reassign",
+                calls: vec![(vec![i(5)], "i64:30")],
+            },
+            Fixture {
+                source: r#"
+fun sign(x: i64) -> i64 {
+    if x > 0 {
+        return 1
+    }
+    if x < 0 {
+        return -1
+    }
+    return 0
+}
+"#,
+                func: "sign",
+                calls: vec![
+                    (vec![i(5)], "i64:1"),
+                    (vec![i(-7)], "i64:-1"),
+                    (vec![i(0)], "i64:0"),
+                ],
+            },
+            Fixture {
+                source:
+                    "fun subtract_via_negation(a: i64, b: i64) -> i64 {\n    return a + -b\n}\n",
+                func: "subtract_via_negation",
+                calls: vec![(vec![i(10), i(3)], "i64:7")],
+            },
+            Fixture {
+                source: r#"
+fun invert(x: i64) -> i64 {
+    if !x {
+        return 1
+    }
+    return 0
+}
+"#,
+                func: "invert",
+                calls: vec![(vec![i(0)], "i64:1"), (vec![i(42)], "i64:0")],
+            },
+            Fixture {
+                source: r#"
+fun is_even(x: i64) -> i64 {
+    if x % 2 == 0 {
+        return 1
+    }
+    return 0
+}
+"#,
+                func: "is_even",
+                calls: vec![(vec![i(4)], "i64:1"), (vec![i(7)], "i64:0")],
+            },
+            Fixture {
+                source: "fun divide(a: i64, b: i64) -> i64 {\n    return a / b\n}\n",
+                func: "divide",
+                calls: vec![(vec![i(42), i(6)], "i64:7")],
+            },
+            Fixture {
+                source: r#"
+fun both_positive(a: i64, b: i64) -> i64 {
+    if a > 0 && b > 0 {
+        return 1
+    }
+    return 0
+}
+"#,
+                func: "both_positive",
+                calls: vec![(vec![i(5), i(3)], "i64:1"), (vec![i(5), i(-3)], "i64:0")],
+            },
+            Fixture {
+                source: r#"
+fun either_positive(a: i64, b: i64) -> i64 {
+    if a > 0 || b > 0 {
+        return 1
+    }
+    return 0
+}
+"#,
+                func: "either_positive",
+                calls: vec![(vec![i(-5), i(3)], "i64:1"), (vec![i(-5), i(-3)], "i64:0")],
+            },
+            Fixture {
+                source: r#"
+fun cmp(a: i64, b: i64) -> i64 {
+    let r: i64 = 0
+    if a <= b {
+        r = r + 1
+    }
+    if a >= b {
+        r = r + 10
+    }
+    if a != b {
+        r = r + 100
+    }
+    return r
+}
+"#,
+                func: "cmp",
+                calls: vec![
+                    (vec![i(5), i(5)], "i64:11"),
+                    (vec![i(4), i(5)], "i64:101"),
+                    (vec![i(6), i(5)], "i64:110"),
+                ],
+            },
+            Fixture {
+                // Nested loops with `continue` and `break`: loops must iterate
+                // (sum over odd i in 1..=n of i).
+                source: r#"
+fun odd_triangle(n: i64) -> i64 {
+    let count: i64 = 0
+    let i: i64 = 0
+    while i < n {
+        i = i + 1
+        if i % 2 == 0 {
+            continue
+        }
+        let j: i64 = 0
+        loop {
+            j = j + 1
+            if j > i {
+                break
+            }
+            count = count + 1
+        }
+    }
+    return count
+}
+"#,
+                func: "odd_triangle",
+                calls: vec![
+                    (vec![i(5)], "i64:9"),
+                    (vec![i(6)], "i64:9"),
+                    (vec![i(0)], "i64:0"),
+                ],
+            },
+            Fixture {
+                source: r#"
+fun square(x: i64) -> i64 {
+    return x * x
+}
+
+fun sum_squares(n: i64) -> i64 {
+    let total: i64 = 0
+    let i: i64 = 1
+    while i <= n {
+        total = total + square(i)
+        i = i + 1
+    }
+    return total
+}
+"#,
+                func: "sum_squares",
+                calls: vec![(vec![i(3)], "i64:14"), (vec![i(10)], "i64:385")],
+            },
+            Fixture {
+                source: r#"
+fun fib(n: i64) -> i64 {
+    if n < 2 {
+        return n
+    }
+    return fib(n - 1) + fib(n - 2)
+}
+"#,
+                func: "fib",
+                calls: vec![(vec![i(10)], "i64:55"), (vec![i(1)], "i64:1")],
+            },
+            Fixture {
+                source: r#"
+fun gcd(a: i64, b: i64) -> i64 {
+    let x: i64 = a
+    let y: i64 = b
+    while y != 0 {
+        let t: i64 = y
+        y = x % y
+        x = t
+    }
+    return x
+}
+"#,
+                func: "gcd",
+                calls: vec![(vec![i(48), i(18)], "i64:6"), (vec![i(17), i(5)], "i64:1")],
+            },
+            Fixture {
+                source: r#"
+fun pick(c: i64, a: i64, b: i64) -> i64 {
+    if c > 0 { a } else { b }
+}
+"#,
+                func: "pick",
+                calls: vec![
+                    (vec![i(1), i(7), i(9)], "i64:7"),
+                    (vec![i(0), i(7), i(9)], "i64:9"),
+                ],
+            },
+            Fixture {
+                source: "fun scale(x: f64, k: f64) -> f64 {\n    return x * k + 0.5\n}\n",
+                func: "scale",
+                calls: vec![(vec![f(1.5), f(2.0)], "f64:3.5")],
+            },
+        ]
+    }
+
+    #[test]
+    fn hir_emitter_matches_ast_emitter_on_shared_fixtures() {
+        for fx in fixtures() {
+            let (ast_wasm, ast_routed) = compile(fx.source, false);
+            let (hir_wasm, hir_routed) = compile(fx.source, true);
+
+            assert!(
+                ast_routed.is_empty(),
+                "{}: with_hir_emitter(false) must not route through HIR",
+                fx.func
+            );
+            assert!(
+                hir_routed.iter().any(|n| n == fx.func),
+                "{}: expected HIR routing, got {:?}",
+                fx.func,
+                hir_routed
+            );
+
+            for (args, expected) in &fx.calls {
+                let ast = run(&ast_wasm, fx.func, args);
+                let hir = run(&hir_wasm, fx.func, args);
+                assert_eq!(hir, ast, "{}{:?}: HIR != AST", fx.func, args);
+                assert_eq!(hir, *expected, "{}{:?}: wrong result", fx.func, args);
+            }
+        }
+    }
+
+    /// Negative oracle: constructs outside the skeleton (match, `for`, strings,
+    /// gene methods) are not routed through HIR and still compile via the AST.
+    #[test]
+    fn unsupported_bodies_stay_on_ast_emitter() {
+        let source = r#"
+gen Counter {
+    has value: i64
+
+    fun get() -> i64 {
+        return value
+    }
+}
+
+fun classify(x: i64) -> i64 {
+    match x {
+        0 => 100,
+        _ => 300,
+    }
+}
+
+fun sum_range(n: i64) -> i64 {
+    let total: i64 = 0
+    for i in 0..n {
+        total = total + i
+    }
+    return total
+}
+
+fun greet() -> string {
+    return "hi"
+}
+
+fun double(x: i64) -> i64 {
+    return x * 2
+}
+"#;
+        let (wasm, routed) = compile(source, true);
+        assert_eq!(routed, vec!["double".to_string()]);
+        assert_eq!(run(&wasm, "classify", &[i(0)]), "i64:100");
+        assert_eq!(run(&wasm, "sum_range", &[i(5)]), "i64:10");
+        assert_eq!(run(&wasm, "double", &[i(21)]), "i64:42");
+    }
+}
