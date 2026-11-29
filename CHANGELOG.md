@@ -41,6 +41,12 @@ entries; see `git log` between the tags for their changes. Dates below are git t
   - Still on the AST emitter: `WasmCompiler::compile` (single declaration), gene methods, constructors, and every fallback function.
   - New API: `WasmCompiler::with_hir_emitter(bool)` (default on; `false` forces the AST emitter) and `WasmCompiler::hir_routed_functions()`.
   - A differential test in `tests/wasm_execution.rs` (`hir_differential`) compiles shared fixtures through both emitters and checks they return the same, pinned results.
+- WASM: lists, tuples and `for x in <list>` on the HIR emitter path (free functions in `compile_file`). The AST emitter still rejects all three, so these only compile when the whole function is HIR-routed. Collections are allocated with the existing bump allocator, and `compile_file` adds memory and the allocator when a free function contains a list or tuple literal. A collection value is an `i32` pointer, and element types are tracked at compile time only:
+  - **List** `[a, b, c]`: pointer to an 8-byte header `{ ptr: i32 @0, len: i32 @4 }`. `ptr` points to `len` contiguous elements with a stride of 8 bytes for `i64`/`f64` and 4 bytes for `bool` (stored as `i32`). `xs[i]` traps unless `0 <= i < len`. `xs.len()` returns the length as `i64`. Lists are immutable: `xs = [...]` rebinds the local, and copies share the header.
+  - **Tuple** `(a, b, ...)`: pointer to a packed struct laid out like a gene (a `GeneLayout` with fields `"0"`, `"1"`, … at size-aligned offsets, total size padded to the largest alignment). Read fields with `t.0`.
+  - **`for x in xs`**: evaluates `xs` once, then loops over its header by index. The element is loaded and the index advanced at the top of each iteration, so `continue` moves to the next element. `break` works too.
+  - If the allocator returns 0 (heap exhausted; the module has a single 64 KiB page), the function traps instead of writing through a null pointer.
+  - Deferred. The HIR emitter rejects these, so the function falls back to the AST emitter, which has no list/tuple support: nested collections (lists of lists or tuples, tuples holding collections), list/tuple parameters and return values, empty list literals, mixed-type lists, and element assignment. Also deferred: generic element types, freeing memory (no GC; the bump allocator never frees), and range `for` on the HIR path (range loops still compile through the AST emitter).
 
 ### Not yet enforced (type checking)
 Each item below has an `#[ignore]`d test in `tests/type_enforcement.rs`, except where noted.

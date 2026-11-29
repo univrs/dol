@@ -1244,11 +1244,27 @@ impl WasmCompiler {
             self.collect_strings_from_declaration(decl, &mut string_pool);
         }
 
+        // Lower free functions to HIR up front: the HIR emitter's list/tuple
+        // literals allocate, which decides whether the module needs memory.
+        let mut lowering = crate::lower::LoweringContext::new();
+        let hir_functions: Vec<Option<crate::hir::HirFunctionDecl>> = functions
+            .iter()
+            .map(|f| {
+                (self.hir_emitter && f.gene_context.is_none())
+                    .then(|| lowering.lower_function_decl(f.func))
+            })
+            .collect();
+        let hir_allocates = hir_functions
+            .iter()
+            .flatten()
+            .any(crate::wasm::hir_emit::allocates);
+
         // Check if we need memory allocation (when gene layouts are registered or strings are
         // used), or if a host import reads/writes guest memory through a pointer.
         let needs_memory = !self.gene_layouts.is_empty()
             || !string_pool.is_empty()
-            || imports.iter().any(|i| i.takes_pointer);
+            || imports.iter().any(|i| i.takes_pointer)
+            || hir_allocates;
 
         // Calculate heap start after string data (aligned to 8 bytes)
         let _heap_start = if !string_pool.is_empty() {
@@ -1514,18 +1530,17 @@ impl WasmCompiler {
             }
         }
         let hir_globals: HashSet<String> = user_global_map.keys().cloned().collect();
-        let mut lowering = crate::lower::LoweringContext::new();
 
         // Add local function code
         for (idx, extracted) in functions.iter().enumerate() {
             // Free functions go through the HIR emitter when it covers the body
-            if self.hir_emitter && extracted.gene_context.is_none() {
-                let hir = lowering.lower_function_decl(extracted.func);
+            if let Some(hir) = &hir_functions[idx] {
                 if let Ok(function) = crate::wasm::hir_emit::emit_function(
-                    &hir,
+                    hir,
                     &lowering.symbols,
                     &hir_sigs,
                     &hir_globals,
+                    alloc_func_idx,
                 ) {
                     code.function(&function);
                     self.hir_routed.push(extracted.func.name.clone());
