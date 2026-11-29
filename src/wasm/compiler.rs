@@ -88,6 +88,11 @@ pub struct WasmCompiler {
     /// `(gene, field)` pairs declared as `string`. Their slots hold a pointer
     /// to `[len: u32][bytes]`, which host calls lower to `(ptr + 4, len)`.
     string_fields: HashSet<(String, String)>,
+    /// Route free functions in [`WasmCompiler::compile_file`] through the HIR
+    /// emitter (`hir_emit`), falling back to the AST emitter when unsupported.
+    hir_emitter: bool,
+    /// Functions the last `compile_file` emitted through the HIR emitter.
+    hir_routed: Vec<String>,
 }
 
 /// Represents a WASM import declaration.
@@ -617,7 +622,26 @@ impl WasmCompiler {
             enum_registry: EnumRegistry::new(),
             host_imports: HashMap::new(),
             string_fields: HashSet::new(),
+            hir_emitter: true,
+            hir_routed: Vec::new(),
         }
+    }
+
+    /// Enable or disable the HIR function-body emitter (enabled by default).
+    ///
+    /// When enabled, [`compile_file`](Self::compile_file) emits free functions
+    /// (no gene context) from their HIR, falling back to the AST emitter for any
+    /// function whose body uses constructs the HIR emitter does not cover yet.
+    /// [`compile`](Self::compile) and gene methods always use the AST emitter.
+    pub fn with_hir_emitter(mut self, enabled: bool) -> Self {
+        self.hir_emitter = enabled;
+        self
+    }
+
+    /// Names of the functions the last [`compile_file`](Self::compile_file)
+    /// call emitted through the HIR emitter.
+    pub fn hir_routed_functions(&self) -> &[String] {
+        &self.hir_routed
     }
 
     /// Register an enum type for compilation.
@@ -1461,8 +1485,54 @@ impl WasmCompiler {
             func_name_map.insert(f.func.name.clone(), wasm_idx);
         }
 
+        // Signatures of free functions, for calls from HIR-emitted bodies
+        self.hir_routed.clear();
+        let mut hir_sigs: HashMap<String, crate::wasm::hir_emit::FuncSig> = HashMap::new();
+        if self.hir_emitter {
+            for (i, f) in functions.iter().enumerate() {
+                if f.gene_context.is_some() {
+                    continue;
+                }
+                let params = f
+                    .func
+                    .params
+                    .iter()
+                    .map(|p| self.dol_type_to_wasm(&p.type_ann))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let result = match &f.func.return_type {
+                    Some(ty) => Some(self.dol_type_to_wasm(ty)?),
+                    None => None,
+                };
+                hir_sigs.insert(
+                    f.func.name.clone(),
+                    crate::wasm::hir_emit::FuncSig {
+                        index: local_func_idx_offset + i as u32,
+                        params,
+                        result,
+                    },
+                );
+            }
+        }
+        let hir_globals: HashSet<String> = user_global_map.keys().cloned().collect();
+        let mut lowering = crate::lower::LoweringContext::new();
+
         // Add local function code
         for (idx, extracted) in functions.iter().enumerate() {
+            // Free functions go through the HIR emitter when it covers the body
+            if self.hir_emitter && extracted.gene_context.is_none() {
+                let hir = lowering.lower_function_decl(extracted.func);
+                if let Ok(function) = crate::wasm::hir_emit::emit_function(
+                    &hir,
+                    &lowering.symbols,
+                    &hir_sigs,
+                    &hir_globals,
+                ) {
+                    code.function(&function);
+                    self.hir_routed.push(extracted.func.name.clone());
+                    continue;
+                }
+            }
+
             let mut locals_table = LocalsTable::new_with_gene_context(
                 &extracted.func.params,
                 extracted.gene_context.as_ref(),
