@@ -3275,6 +3275,283 @@ fun make() -> i64 {{
 }
 
 // ============================================
+// HIR → WASM collections
+// ============================================
+
+/// Lists, tuples and `for x in <list>` on the HIR path. The AST emitter
+/// rejects list/tuple literals, so each test also checks the function was
+/// emitted through HIR.
+mod hir_collections {
+    use metadol::parse_dol_file;
+    use metadol::wasm::{WasmCompiler, WasmRuntime};
+    use wasmtime::Val;
+
+    fn i(v: i64) -> Val {
+        Val::I64(v)
+    }
+
+    fn compile(source: &str) -> Result<(Vec<u8>, Vec<String>), String> {
+        let file = parse_dol_file(source).expect("parse");
+        let mut compiler = WasmCompiler::new();
+        let wasm = compiler.compile_file(&file).map_err(|e| e.message)?;
+        Ok((wasm, compiler.hir_routed_functions().to_vec()))
+    }
+
+    /// Compile, assert `func` was HIR-routed, and return the module bytes.
+    fn compile_routed(source: &str, func: &str) -> Vec<u8> {
+        let (wasm, routed) = compile(source).unwrap_or_else(|e| panic!("compile failed: {e}"));
+        assert!(
+            routed.iter().any(|f| f == func),
+            "`{func}` was not emitted through HIR (routed: {routed:?})"
+        );
+        wasm
+    }
+
+    fn try_run(wasm: &[u8], func: &str, args: &[Val]) -> Result<String, String> {
+        let mut module = WasmRuntime::new()
+            .expect("runtime")
+            .load(wasm)
+            .unwrap_or_else(|e| panic!("emitted WASM is invalid: {}", e.message));
+        let result = module.call(func, args).map_err(|e| e.message)?;
+        Ok(match result.first() {
+            Some(Val::I64(v)) => format!("i64:{v}"),
+            Some(Val::I32(v)) => format!("i32:{v}"),
+            Some(Val::F64(bits)) => format!("f64:{}", f64::from_bits(*bits)),
+            Some(other) => format!("{other:?}"),
+            None => "void".to_string(),
+        })
+    }
+
+    fn run(wasm: &[u8], func: &str, args: &[Val]) -> String {
+        try_run(wasm, func, args).unwrap_or_else(|e| panic!("call {func} failed: {e}"))
+    }
+
+    // lists
+
+    #[test]
+    fn list_declare_index_and_len() {
+        let source = r#"
+    fun pick(k: i64) -> i64 {
+        let xs = [10, 20, 30]
+        return xs[k] + xs.len()
+    }
+    "#;
+        let wasm = compile_routed(source, "pick");
+        assert_eq!(run(&wasm, "pick", &[i(0)]), "i64:13");
+        assert_eq!(run(&wasm, "pick", &[i(2)]), "i64:33");
+    }
+
+    #[test]
+    fn list_of_floats_and_bools() {
+        let source = r#"
+    fun fsel(k: i64) -> f64 {
+        let fs = [1.5, 2.25]
+        let flags = [false, true]
+        if flags[k] {
+            return fs[k] * 2.0
+        }
+        return fs[k]
+    }
+    "#;
+        let wasm = compile_routed(source, "fsel");
+        assert_eq!(run(&wasm, "fsel", &[i(0)]), "f64:1.5");
+        assert_eq!(run(&wasm, "fsel", &[i(1)]), "f64:4.5");
+    }
+
+    #[test]
+    fn list_index_out_of_bounds_traps() {
+        let source = r#"
+    fun oob(k: i64) -> i64 {
+        let xs = [1, 2, 3]
+        return xs[k]
+    }
+    "#;
+        let wasm = compile_routed(source, "oob");
+        assert_eq!(run(&wasm, "oob", &[i(2)]), "i64:3");
+        assert!(
+            try_run(&wasm, "oob", &[i(3)]).is_err(),
+            "index == len must trap"
+        );
+        assert!(
+            try_run(&wasm, "oob", &[i(-1)]).is_err(),
+            "negative index must trap"
+        );
+    }
+
+    #[test]
+    fn list_values_alias_the_same_header() {
+        let source = r#"
+    fun alias() -> i64 {
+        let xs = [4, 5]
+        let ys = xs
+        xs = [7, 8, 9]
+        return ys[1] * 100 + xs.len()
+    }
+    "#;
+        let wasm = compile_routed(source, "alias");
+        assert_eq!(run(&wasm, "alias", &[]), "i64:503");
+    }
+
+    #[test]
+    fn heap_exhaustion_traps_instead_of_writing_to_null() {
+        // Each iteration allocates a header (8 B) + 3 × i64 (24 B). 10_000
+        // iterations need ~320 KB; the single-page heap must run out and trap.
+        let source = r#"
+    fun churn(n: i64) -> i64 {
+        let total = 0
+        let k = 0
+        while k < n {
+            let xs = [k, k, k]
+            total = total + xs[0]
+            k = k + 1
+        }
+        return total
+    }
+    "#;
+        let wasm = compile_routed(source, "churn");
+        assert_eq!(run(&wasm, "churn", &[i(4)]), "i64:6");
+        assert!(try_run(&wasm, "churn", &[i(10_000)]).is_err());
+    }
+
+    #[test]
+    fn mixed_element_list_is_not_emitted() {
+        let source = "fun mixed() -> i64 {\n let xs = [1, 2.0]\n return 0\n}\n";
+        // The HIR emitter rejects it and the AST emitter has no list support, so
+        // compilation fails rather than producing a miscompiled list.
+        assert!(compile(source).is_err());
+    }
+
+    // tuples
+
+    #[test]
+    fn tuple_declare_and_access() {
+        let source = r#"
+    fun tup(a: i64) -> i64 {
+        let t = (a, 2.5, a * 3)
+        return t.0 + t.2
+    }
+    "#;
+        let wasm = compile_routed(source, "tup");
+        assert_eq!(run(&wasm, "tup", &[i(5)]), "i64:20");
+    }
+
+    #[test]
+    fn tuple_with_mixed_scalars() {
+        let source = r#"
+    fun tmix(flag: bool) -> f64 {
+        let t = (flag, 1.25, 7)
+        if t.0 {
+            return t.1 * 4.0
+        }
+        return t.1
+    }
+    "#;
+        let wasm = compile_routed(source, "tmix");
+        assert_eq!(run(&wasm, "tmix", &[Val::I32(1)]), "f64:5");
+        assert_eq!(run(&wasm, "tmix", &[Val::I32(0)]), "f64:1.25");
+    }
+
+    #[test]
+    fn tuple_reassign_same_shape() {
+        let source = r#"
+    fun swap(a: i64, b: i64) -> i64 {
+        let t = (a, b)
+        t = (t.1, t.0)
+        return t.0 * 10 + t.1
+    }
+    "#;
+        let wasm = compile_routed(source, "swap");
+        assert_eq!(run(&wasm, "swap", &[i(1), i(2)]), "i64:21");
+    }
+
+    #[test]
+    fn tuple_field_out_of_range_is_not_emitted() {
+        let source = "fun bad() -> i64 {\n let t = (1, 2)\n return t.2\n}\n";
+        assert!(compile(source).is_err());
+    }
+
+    #[test]
+    fn nested_collections_are_not_emitted() {
+        // Nested collections are deferred: the HIR emitter rejects them.
+        let source = "fun nested() -> i64 {\n let t = ([1, 2], 3)\n return t.1\n}\n";
+        assert!(compile(source).is_err());
+        let source = "fun nested2() -> i64 {\n let xs = [(1, 2)]\n return 0\n}\n";
+        assert!(compile(source).is_err());
+    }
+
+    // for-in-list
+
+    #[test]
+    fn for_in_list_sums_every_element() {
+        let source = r#"
+    fun total() -> i64 {
+        let xs = [3, 4, 5, 6]
+        let s = 0
+        for x in xs {
+            s = s + x
+        }
+        return s
+    }
+    "#;
+        let wasm = compile_routed(source, "total");
+        assert_eq!(run(&wasm, "total", &[]), "i64:18");
+    }
+
+    #[test]
+    fn for_in_list_literal_with_continue_and_break() {
+        let source = r#"
+    fun walk(stop: i64) -> i64 {
+        let s = 0
+        for x in [1, 2, 3, 4, 5, 6] {
+            if x == stop {
+                break
+            }
+            if x % 2 == 0 {
+                continue
+            }
+            s = s + x
+        }
+        return s
+    }
+    "#;
+        let wasm = compile_routed(source, "walk");
+        // odd elements before `stop`: 1 + 3 + 5
+        assert_eq!(run(&wasm, "walk", &[i(100)]), "i64:9");
+        assert_eq!(run(&wasm, "walk", &[i(4)]), "i64:4");
+        assert_eq!(run(&wasm, "walk", &[i(1)]), "i64:0");
+    }
+
+    #[test]
+    fn nested_for_in_lists() {
+        let source = r#"
+    fun grid() -> f64 {
+        let rows = [1.0, 2.0]
+        let cols = [10.0, 20.0, 30.0]
+        let acc = 0.0
+        for r in rows {
+            for c in cols {
+                acc = acc + r * c
+            }
+        }
+        return acc
+    }
+    "#;
+        let wasm = compile_routed(source, "grid");
+        assert_eq!(run(&wasm, "grid", &[]), "f64:180");
+    }
+
+    #[test]
+    fn for_over_non_list_is_not_emitted_through_hir() {
+        // Range loops are not part of this change; they stay on the AST emitter.
+        let source =
+            "fun r(n: i64) -> i64 {\n let s = 0\n for k in 0..n {\n s = s + k\n }\n return s\n}\n";
+        let (wasm, routed) = compile(source).expect("AST emitter handles ranges");
+        assert!(routed.is_empty(), "{routed:?}");
+        assert_eq!(run(&wasm, "r", &[i(4)]), "i64:6");
+    }
+}
+
+// ============================================
 // HIR → WASM differential tests
 // ============================================
 
