@@ -3084,12 +3084,14 @@ gen Counter {
     #[test]
     fn compile_source_reports_unsupported_code_as_error() {
         // Negative oracle: unsupported constructs must surface as a WASM
-        // error, not silently produce an empty module.
+        // error, not silently produce an empty module. (Typed lambdas compile
+        // through the HIR emitter; an untyped lambda parameter is still
+        // unsupported on both paths.)
         let source = r#"
 module lambdas @ 1.0.0
 
 fun make() -> Int64 {
-    let f = |x: Int64| x + 1
+    let f = |x| x + 1
     return 0
 }
 "#;
@@ -3955,5 +3957,149 @@ fun double(x: i64) -> i64 {
         assert_eq!(run(&wasm, "classify", &[i(0)]), "i64:100");
         assert_eq!(run(&wasm, "sum_range", &[i(5)]), "i64:10");
         assert_eq!(run(&wasm, "double", &[i(21)]), "i64:42");
+    }
+
+    /// Lambdas exist only on the HIR path (the AST emitter rejects them), so
+    /// these are HIR-only: each fixture must route every function through HIR
+    /// and produce the pinned result.
+    fn assert_hir_lambda(source: &str, routed: &[&str], func: &str, calls: &[(Vec<Val>, &str)]) {
+        let (wasm, hir_routed) = compile(source, true);
+        for name in routed {
+            assert!(
+                hir_routed.iter().any(|n| n == name),
+                "{name}: expected HIR routing, got {hir_routed:?}"
+            );
+        }
+        for (args, expected) in calls {
+            assert_eq!(run(&wasm, func, args), *expected, "{func}{args:?}");
+        }
+    }
+
+    #[test]
+    fn non_capturing_lambda_called_indirectly() {
+        let source = r#"
+fun apply_double(x: i64) -> i64 {
+    let f = |y: i64| -> i64 { y * 2 }
+    let g = |a: i64, b: i64| a - b
+    return g(f(x), f(1))
+}
+"#;
+        assert_hir_lambda(
+            source,
+            &["apply_double"],
+            "apply_double",
+            &[(vec![i(5)], "i64:8"), (vec![i(0)], "i64:-2")],
+        );
+    }
+
+    #[test]
+    fn lambda_passed_to_higher_order_function() {
+        let source = r#"
+fun twice(g: (i64) -> i64, x: i64) -> i64 {
+    return g(g(x))
+}
+
+fun use_twice(x: i64) -> i64 {
+    return twice(|y: i64| -> i64 { y + 3 }, x) + twice(|y: i64| y * y, 2)
+}
+"#;
+        assert_hir_lambda(
+            source,
+            &["twice", "use_twice"],
+            "use_twice",
+            &[(vec![i(1)], "i64:23"), (vec![i(10)], "i64:32")],
+        );
+    }
+
+    #[test]
+    fn capturing_closure() {
+        let source = r#"
+fun scaled_sum(x: i64, k: i64) -> i64 {
+    let offset = k * 10
+    let add = |y: i64| -> i64 { y + offset + x }
+    return add(1) + add(2)
+}
+"#;
+        assert_hir_lambda(
+            source,
+            &["scaled_sum"],
+            "scaled_sum",
+            &[(vec![i(5), i(1)], "i64:33"), (vec![i(0), i(0)], "i64:3")],
+        );
+    }
+
+    /// A closure capturing another closure, and a capturing lambda lifted
+    /// from inside a lambda body (captures resolve through the middle lambda).
+    #[test]
+    fn nested_closures() {
+        let source = r#"
+fun nested(x: i64, a: i64, b: i64) -> i64 {
+    let f = |y: i64| y + a
+    let g = |y: i64| -> i64 {
+        let h = |z: i64| z * b
+        h(f(y))
+    }
+    return g(x)
+}
+"#;
+        assert_hir_lambda(
+            source,
+            &["nested"],
+            "nested",
+            &[
+                (vec![i(1), i(2), i(3)], "i64:9"),
+                (vec![i(0), i(0), i(7)], "i64:0"),
+            ],
+        );
+    }
+
+    #[test]
+    fn closure_escapes_its_defining_function() {
+        let source = r#"
+fun make_adder(n: i64) -> (i64) -> i64 {
+    return |y: i64| y + n
+}
+
+fun use_adders(x: i64) -> i64 {
+    let add10 = make_adder(10)
+    let add100 = make_adder(100)
+    return add10(x) + add100(x)
+}
+"#;
+        assert_hir_lambda(
+            source,
+            &["make_adder", "use_adders"],
+            "use_adders",
+            &[(vec![i(1)], "i64:112")],
+        );
+    }
+
+    /// Lambdas and collections together: closures capture a list and a tuple
+    /// (including the fused `xs.len` / `t.1` names), a lambda builds a tuple,
+    /// and a closure is called inside `for x in xs`.
+    #[test]
+    fn closures_over_collections() {
+        let source = r#"
+fun mix(k: i64) -> i64 {
+    let xs = [1, 2, 3]
+    let t = (10, 20)
+    let at = |j: i64| xs[j] * k + xs.len()
+    let second = |j: i64| t.1 + j
+    let pair = |j: i64| (j, j * 2)
+    let p = pair(4)
+    let total: i64 = 0
+    for x in xs {
+        total = total + second(x)
+    }
+    return at(2) + total + p.1
+}
+"#;
+        // at(2) = 3k + 3; total = 21 + 22 + 23 = 66; p.1 = 8
+        assert_hir_lambda(
+            source,
+            &["mix"],
+            "mix",
+            &[(vec![i(1)], "i64:80"), (vec![i(2)], "i64:83")],
+        );
     }
 }

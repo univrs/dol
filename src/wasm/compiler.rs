@@ -1245,7 +1245,8 @@ impl WasmCompiler {
         }
 
         // Lower free functions to HIR up front: the HIR emitter's list/tuple
-        // literals allocate, which decides whether the module needs memory.
+        // literals and capturing closures allocate, which decides whether the
+        // module needs memory.
         let mut lowering = crate::lower::LoweringContext::new();
         let hir_functions: Vec<Option<crate::hir::HirFunctionDecl>> = functions
             .iter()
@@ -1265,6 +1266,50 @@ impl WasmCompiler {
             || !string_pool.is_empty()
             || imports.iter().any(|i| i.takes_pointer)
             || hir_allocates;
+
+        // ============= HIR EMISSION =============
+        // Free functions go through the HIR emitter when it covers the body.
+        // This runs before any section is written: lifted lambdas add types,
+        // functions, a table and an element segment.
+        let import_count = imports.len() as u32;
+        let local_func_idx_offset = import_count + u32::from(needs_memory);
+        let constructor_count = self.gene_layouts.names().len() as u32;
+        let closure_type_base =
+            u32::from(needs_memory) + import_count + functions.len() as u32 + constructor_count;
+        let mut hir_module = crate::wasm::hir_emit::ModuleCtx::new(
+            closure_type_base,
+            needs_memory.then_some(import_count),
+        );
+        self.hir_routed.clear();
+        let mut hir_bodies: HashMap<usize, Function> = HashMap::new();
+        if hir_functions.iter().any(Option::is_some) {
+            // Signatures of free functions, for calls from HIR-emitted bodies
+            let mut hir_sigs: HashMap<String, crate::wasm::hir_emit::FuncSig> = HashMap::new();
+            for (i, (f, hir)) in functions.iter().zip(&hir_functions).enumerate() {
+                let Some(hir) = hir else { continue };
+                if let Ok(sig) =
+                    hir_module.signature(hir, &lowering.symbols, local_func_idx_offset + i as u32)
+                {
+                    hir_sigs.insert(f.func.name.clone(), sig);
+                }
+            }
+            let hir_globals: HashSet<String> = self
+                .extract_sex_vars(&declarations)?
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect();
+            for (i, (f, hir)) in functions.iter().zip(&hir_functions).enumerate() {
+                let Some(hir) = hir else { continue };
+                if let Ok(function) =
+                    hir_module.emit_function(hir, &lowering.symbols, &hir_sigs, &hir_globals)
+                {
+                    hir_bodies.insert(i, function);
+                    self.hir_routed.push(f.func.name.clone());
+                }
+            }
+        }
+        let closure_types = hir_module.closure_types();
+        let lifted = hir_module.into_lifted();
 
         // Calculate heap start after string data (aligned to 8 bytes)
         let _heap_start = if !string_pool.is_empty() {
@@ -1345,6 +1390,15 @@ impl WasmCompiler {
             }
         }
 
+        // Closure signatures of lifted lambdas: (env: i32, params...) -> result
+        debug_assert_eq!(
+            constructor_type_offset + constructor_infos.len() as u32,
+            closure_type_base
+        );
+        for (params, results) in &closure_types {
+            types.function(params.clone(), results.clone());
+        }
+
         wasm_module.section(&types);
 
         // ============= IMPORT SECTION =============
@@ -1364,13 +1418,11 @@ impl WasmCompiler {
         // ============= FUNCTION SECTION =============
         // Function indices: imports get 0..n-1, then alloc (if needed), then local functions, then constructors
         // Note: imports already occupy indices 0..import_count-1
-        let import_count = imports.len() as u32;
         let alloc_func_idx = if needs_memory {
             Some(import_count) // alloc comes right after imports
         } else {
             None
         };
-        let local_func_idx_offset = import_count + if needs_memory { 1 } else { 0 };
         let constructor_func_idx_offset = local_func_idx_offset + functions.len() as u32;
 
         let mut funcs = FunctionSection::new();
@@ -1386,7 +1438,24 @@ impl WasmCompiler {
         for (i, _) in constructor_infos.iter().enumerate() {
             funcs.function(constructor_type_offset + i as u32);
         }
+        // Add lifted lambdas, which follow the constructors
+        let lifted_func_idx_offset = constructor_func_idx_offset + constructor_infos.len() as u32;
+        for (type_idx, _) in &lifted {
+            funcs.function(*type_idx);
+        }
         wasm_module.section(&funcs);
+
+        // ============= TABLE SECTION =============
+        // Table slot i holds lifted lambda i (closure values index it)
+        if !lifted.is_empty() {
+            let mut tables = wasm_encoder::TableSection::new();
+            tables.table(wasm_encoder::TableType {
+                element_type: wasm_encoder::RefType::FUNCREF,
+                minimum: lifted.len() as u32,
+                maximum: Some(lifted.len() as u32),
+            });
+            wasm_module.section(&tables);
+        }
 
         // ============= MEMORY SECTION =============
         if needs_memory {
@@ -1471,6 +1540,20 @@ impl WasmCompiler {
         }
         wasm_module.section(&exports);
 
+        // ============= ELEMENT SECTION =============
+        if !lifted.is_empty() {
+            let indices: Vec<u32> = (0..lifted.len() as u32)
+                .map(|i| lifted_func_idx_offset + i)
+                .collect();
+            let mut elements = wasm_encoder::ElementSection::new();
+            elements.active(
+                None,
+                &wasm_encoder::ConstExpr::i32_const(0),
+                wasm_encoder::Elements::Functions(&indices),
+            );
+            wasm_module.section(&elements);
+        }
+
         // ============= CODE SECTION =============
         let mut code = CodeSection::new();
 
@@ -1501,51 +1584,12 @@ impl WasmCompiler {
             func_name_map.insert(f.func.name.clone(), wasm_idx);
         }
 
-        // Signatures of free functions, for calls from HIR-emitted bodies
-        self.hir_routed.clear();
-        let mut hir_sigs: HashMap<String, crate::wasm::hir_emit::FuncSig> = HashMap::new();
-        if self.hir_emitter {
-            for (i, f) in functions.iter().enumerate() {
-                if f.gene_context.is_some() {
-                    continue;
-                }
-                let params = f
-                    .func
-                    .params
-                    .iter()
-                    .map(|p| self.dol_type_to_wasm(&p.type_ann))
-                    .collect::<Result<Vec<_>, _>>()?;
-                let result = match &f.func.return_type {
-                    Some(ty) => Some(self.dol_type_to_wasm(ty)?),
-                    None => None,
-                };
-                hir_sigs.insert(
-                    f.func.name.clone(),
-                    crate::wasm::hir_emit::FuncSig {
-                        index: local_func_idx_offset + i as u32,
-                        params,
-                        result,
-                    },
-                );
-            }
-        }
-        let hir_globals: HashSet<String> = user_global_map.keys().cloned().collect();
-
         // Add local function code
         for (idx, extracted) in functions.iter().enumerate() {
-            // Free functions go through the HIR emitter when it covers the body
-            if let Some(hir) = &hir_functions[idx] {
-                if let Ok(function) = crate::wasm::hir_emit::emit_function(
-                    hir,
-                    &lowering.symbols,
-                    &hir_sigs,
-                    &hir_globals,
-                    alloc_func_idx,
-                ) {
-                    code.function(&function);
-                    self.hir_routed.push(extracted.func.name.clone());
-                    continue;
-                }
+            // Free functions the HIR pass emitted
+            if let Some(function) = hir_bodies.remove(&idx) {
+                code.function(&function);
+                continue;
             }
 
             let mut locals_table = LocalsTable::new_with_gene_context(
@@ -1602,6 +1646,11 @@ impl WasmCompiler {
                     func_name_map.insert(constructor_name, constructor_func_idx_offset + i as u32);
                 }
             }
+        }
+
+        // Add lifted lambda code
+        for (_, function) in &lifted {
+            code.function(function);
         }
 
         // Only emit code section if we have local functions or constructors
@@ -2221,9 +2270,8 @@ impl WasmCompiler {
                     ))),
                 }
             }
-            TypeExpr::Function { .. } => Err(WasmError::new(
-                "Function types not yet supported in WASM compilation",
-            )),
+            // A closure: packed i64 of (env pointer << 32) | table slot
+            TypeExpr::Function { .. } => Ok(ValType::I64),
             TypeExpr::Tuple(_) => Err(WasmError::new(
                 "Tuple types not yet supported in WASM compilation",
             )),
