@@ -29,6 +29,7 @@ fn vm_linker_abi() -> Vec<(&'static str, Vec<ValType>, Vec<ValType>)> {
         ("host_network_connect", vec![I32, I32], vec![I64]),
         ("host_network_listen", vec![I32], vec![I64]),
         ("host_network_broadcast", vec![I32, I32], vec![I64]),
+        ("host_network_recv", vec![I32, I32], vec![I32]),
         ("host_credit_balance", vec![I32], vec![I64]),
         ("host_credit_transfer", vec![I32, I32, I64], vec![I32]),
         ("host_credit_reserve", vec![I32, I64], vec![I64]),

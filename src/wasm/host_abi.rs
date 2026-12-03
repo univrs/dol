@@ -111,6 +111,13 @@ pub const HOST_FUNCTIONS: &[HostFunction] = &[
         str_pairs: &[0],
         ptr_params: &[0],
     },
+    HostFunction {
+        name: "host_network_recv",
+        params: &[I32, I32],
+        result: I32,
+        str_pairs: &[],
+        ptr_params: &[0],
+    },
     // Credit
     HostFunction {
         name: "host_credit_balance",
