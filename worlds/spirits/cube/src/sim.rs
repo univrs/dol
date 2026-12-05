@@ -5,17 +5,19 @@
 //! and in a native replay, so a recorded browser session reproduces its
 //! state hash bit for bit.
 
+use spirit_runtime::log::{self, LogRecord};
+use spirit_runtime::replay::{self as rt_replay, ReplayError};
 use world_kernel::manifest::{PROFILE_A_ID, PROFILE_A_VERSION};
 use world_kernel::systems::core_systems;
 use world_kernel::{
-    Budgets, Command, EntityId, Fixed, HostId, InputRecord, InstanceId, Outbox, TickError, Vec3,
-    World, WorldManifest,
+    Budgets, Command, EntityId, Fixed, HostId, InputRecord, InstanceId, TickError, Vec3, World,
+    WorldManifest,
 };
 
-use crate::log::{self, LogError, LogRecord};
+use crate::content::Cube;
 
 /// Player key of the single local player (PlayerKeyBytes).
-pub const PLAYER: [u8; 32] = [0xC0; 32];
+pub const PLAYER: [u8; 32] = log::PLAYER;
 /// Host identity used to derive the instance id. v1 has no host import for
 /// an instance id, so every host (and replay) uses this fixed value.
 pub const HOST: HostId = HostId([0; 32]);
@@ -50,6 +52,7 @@ pub fn manifest() -> WorldManifest {
         bounds: BOUNDS,
         gravity: Vec3::ZERO,
         rng_seed: 0xC0BE_5EED_0000_0001,
+        spatial: None,
     }
 }
 
@@ -66,14 +69,18 @@ pub const CUBE: EntityId = EntityId {
     generation: 0,
 };
 
+fn vec3(v: [i32; 3]) -> Vec3 {
+    Vec3::from_raw(v[0], v[1], v[2])
+}
+
 /// Kernel inputs for one logged tick (empty for `KIND_NONE`).
 pub fn inputs(rec: &LogRecord) -> Vec<InputRecord> {
     let command = match rec.kind {
         log::KIND_SPAWN => Command::Spawn {
-            position: rec.vector,
+            position: vec3(rec.vector),
             velocity: Vec3::ZERO,
         },
-        log::KIND_SET_VELOCITY => Command::SetVelocity(rec.entity, rec.vector),
+        log::KIND_SET_VELOCITY => Command::SetVelocity(rec.entity, vec3(rec.vector)),
         _ => return Vec::new(),
     };
     vec![InputRecord {
@@ -86,46 +93,12 @@ pub fn inputs(rec: &LogRecord) -> Vec<InputRecord> {
 
 /// Run one logged tick on `world`.
 pub fn apply(world: &mut World, rec: &LogRecord) -> Result<(), TickError> {
-    world
-        .execute_tick(inputs(rec), &mut Outbox::default())
-        .map(|_| ())
-}
-
-/// Headless replay failure.
-#[derive(Debug, PartialEq, Eq)]
-pub enum ReplayError {
-    /// The log bytes are malformed (see [`log::decode`]).
-    Log(LogError),
-    /// The log was recorded for a different world.
-    WrongWorld,
-    /// Record `index` is not for the next tick.
-    TickGap {
-        /// Record index.
-        index: usize,
-    },
-    /// The kernel rejected record `index`.
-    Tick {
-        /// Record index.
-        index: usize,
-        /// Kernel error.
-        error: TickError,
-    },
+    spirit_runtime::spirit::apply::<Cube>(world, rec)
 }
 
 /// Replay a `VCIL` log on a fresh world, without any host: no time, input
 /// or render capability is involved. Returns the world after the last
 /// record; its `state_hash()` equals the recording guest's.
 pub fn replay(bytes: &[u8]) -> Result<World, ReplayError> {
-    let (world_id, records) = log::decode(bytes).map_err(ReplayError::Log)?;
-    let mut world = new_world();
-    if world_id != world.world_id() {
-        return Err(ReplayError::WrongWorld);
-    }
-    for (index, rec) in records.iter().enumerate() {
-        if rec.tick != world.tick() + 1 {
-            return Err(ReplayError::TickGap { index });
-        }
-        apply(&mut world, rec).map_err(|error| ReplayError::Tick { index, error })?;
-    }
-    Ok(world)
+    rt_replay::replay::<Cube>(bytes)
 }

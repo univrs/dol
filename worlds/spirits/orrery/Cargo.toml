@@ -1,0 +1,19 @@
+[package]
+name = "orrery-spirit"
+version = "0.1.0"
+edition = "2021"
+description = "RFC 0003 P5 God's Eye showcase guest: a seeded star system as a fixed-point transform hierarchy across sectors, a walking avatar, and a sector-aware God's-eye camera."
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Workspace: worlds/Cargo.toml (Spirits only). It holds Cargo.lock and the
+# release profile (reproducible orrery.wasm, see README).
+
+[lib]
+# cdylib = orrery.wasm (wasm32-unknown-unknown); rlib = the same world and
+# headless replay for native hosts and tests.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+world-kernel = { path = "../../kernel" }
+spirit-runtime = { path = "../runtime" }

@@ -2,7 +2,7 @@
 name = "cube-spirit"
 version = "0.1.0"
 edition = "2021"
-description = "RFC 0003 P4 minimal presentation guest: one cube, WASD input, orbit camera, vudo_world_v1 imports only."
+description = "RFC 0003 P4 minimal presentation guest: one cube, WASD input, orbit camera, vudo_world_v1 imports only. Built on spirit-runtime (P5)."
 license = "MIT OR Apache-2.0"
 publish = false
 
@@ -16,3 +16,4 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 world-kernel = { path = "../../kernel" }
+spirit-runtime = { path = "../runtime" }

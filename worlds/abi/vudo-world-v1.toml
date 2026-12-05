@@ -241,7 +241,7 @@ name = "world.core.v1"
 query_name = "world.core"
 version = 1
 deniable = 0
-notes = "Meta family: capability discovery and the guest/host lifecycle contract. Always GRANTED, not deniable. Imports: host_capability_query. Export convention (guest side, verified in P0 item 11): the guest exports memory as memory, and init() -> i32 called once after instantiation; tick() -> i32 runs one authoritative tick and frame() -> i32 builds one presentation frame. Both return a §10.5 status. host_frame_reset is NOT part of v1: RFC 0003 §6.4 removes it as a global heap rewind. Decided in ABI review (2026-12-05): excluded from vudo_world_v1. Frame memory is reset by the kernel's own frame arena (world-memory-v1), not by a host import."
+notes = "Meta family: capability discovery and the guest/host lifecycle contract. Always GRANTED, not deniable. Imports: host_capability_query. Export convention (guest side, verified in P0 item 11): the guest exports memory as memory, and init() -> i32 called once after instantiation; tick() -> i32 runs one authoritative tick and frame() -> i32 builds one presentation frame. Both return a §10.5 status. host_frame_reset is NOT part of v1: RFC 0003 §6.4 removes it as a global heap rewind. Decided in ABI review (2026-12-05): excluded from vudo_world_v1. Frame memory is reset by the kernel's own frame arena (world-memory-v1), not by a host import. Guest-owned loop (decided 2026-12-05): the guest runs the §3.5 fixed-step accumulator itself inside frame(), reading host_time_monotonic_us. The host calls frame() once per display refresh and never passes interpolation alpha, because floats cannot cross the ABI and frame() takes no parameters. tick() stays exported for headless/replay drivers. Standard state-hash export: state_hash_ptr() -> i32 returns a pointer to the 32-byte committed state hash, valid until the next call into the guest. Every world Spirit MUST export it, so hosts and replay tools can verify without per-Spirit probing."
 
 [[world_v1.families]]
 name = "world.time.v1"
@@ -597,7 +597,7 @@ align = 8
 variable = 0
 direction = "out"
 fields = ["kind:u16@0", "modifiers:u16@2", "code:u32@4", "sequence:u32@8", "reserved:u32@12", "timestamp_us:i64@16", "x:i32@24", "y:i32@28"]
-notes = "kind: 1 key_down, 2 key_up, 3 pointer_move, 4 button_down, 5 button_up, 6 wheel, 7 focus. sequence is per-instance, strictly increasing. timestamp_us uses the host_time_monotonic_us clock. x,y: pixels (pointer_move: delta when pointer-locked), wheel: 1/1000 line, focus: x = 1 gained, 0 lost. Key events: code = USB HID usage ID, Keyboard/Keypad page 0x07 (e.g. W 0x1A, A 0x04, S 0x16, D 0x07, Right 0x4F, Left 0x50, Down 0x51, Up 0x52). Browser hosts map from KeyboardEvent.code (physical key), never .key. Pointer: x,y absolute surface pixels unless pointer-locked; button = DOM MouseEvent.button numbering (0 primary, 1 middle, 2 secondary). Decided in P4 (2026-12-05)."
+notes = "kind: 1 key_down, 2 key_up, 3 pointer_move, 4 button_down, 5 button_up, 6 wheel, 7 focus. sequence is per-instance, strictly increasing. timestamp_us uses the host_time_monotonic_us clock. x,y: pixels (pointer_move: delta when pointer-locked), wheel: 1/1000 line, focus: x = 1 gained, 0 lost. Key events: code = USB HID usage ID, Keyboard/Keypad page 0x07 (e.g. W 0x1A, A 0x04, S 0x16, D 0x07, Right 0x4F, Left 0x50, Down 0x51, Up 0x52). Browser hosts map from KeyboardEvent.code (physical key), never .key. Pointer: x,y absolute surface pixels unless pointer-locked; button = DOM MouseEvent.button numbering (0 primary, 1 middle, 2 secondary). Decided in P4 (2026-12-05). Pointer x,y are physical pixels (CSS px x devicePixelRatio), the same units as SurfaceInfo. modifiers bits: 1 Shift, 2 Ctrl, 4 Alt, 8 Meta, others reserved 0. Wheel: browser pixel deltas convert at 100/3 px per line (so x/y = px x 30). Key auto-repeat is not delivered: one key_down per physical press. Decided 2026-12-05."
 
 [[world_v1.records]]
 name = "MeshDesc"
@@ -660,7 +660,7 @@ align = 4
 variable = 0
 direction = "in"
 fields = ["kind:u32@0", "color_rgba8:u32@4", "vector:f32[3]@8", "intensity:f32@20", "range:f32@24", "reserved:u32@28"]
-notes = "kind 1 directional (vector = direction), 2 point (vector = camera-relative position)."
+notes = "kind 1 directional (vector = direction the light travels, as in glTF KHR_lights_punctual), 2 point (vector = camera-relative position). Point-light shading is optional for v1 renderers."
 
 [[world_v1.records]]
 name = "MoveCharacterRequest"
@@ -755,7 +755,7 @@ param_names = ["enable"]
 records_in = []
 records_out = []
 statuses = ["SUCCESS", "CAPABILITY_DENIED", "RESOURCE_UNAVAILABLE", "INVALID_ARGUMENT"]
-notes = "enable: 0 or 1, else INVALID_ARGUMENT. Idempotent."
+notes = "enable: 0 or 1, else INVALID_ARGUMENT. Idempotent. Hosts whose platform lock is asynchronous (browsers) return SUCCESS when the platform accepted the request, and CAPABILITY_DENIED when it cannot be requested (e.g. no user activation). The ABI lock state, not the platform state, decides whether pointer_move carries deltas. A platform grant that arrives after the guest released the lock is dropped. Decided 2026-12-05."
 
 [[world_v1.functions]]
 name = "host_surface_info"

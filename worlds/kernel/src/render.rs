@@ -13,6 +13,7 @@
 use crate::fixed::Vec3;
 use crate::ids::EntityId;
 use crate::kernel::{FrameError, WorldState, FRAME_HEADER_BYTES, RENDER_ITEM_BYTES};
+use crate::spatial::{QuatA, TransformA, WorldPosA};
 
 /// RenderPacket record version written by this encoder.
 pub const RENDER_PACKET_VERSION: u16 = 1;
@@ -95,6 +96,134 @@ pub struct PacketParams<'a> {
     pub extra_items: &'a [RenderItem],
     /// Lights.
     pub lights: &'a [RenderLight],
+    /// Spatial items (`SPEC.md` §10.11); `None` for worlds without spatial
+    /// components (the packet is then exactly the kernel 1.0 packet).
+    pub spatial: Option<SpatialView<'a>>,
+}
+
+/// Mesh and material of one spatial `kind`. Spatial entities whose kind
+/// has no style are not drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KindStyle {
+    /// Spatial kind tag.
+    pub kind: u32,
+    /// Mesh handle.
+    pub mesh: u32,
+    /// Material handle.
+    pub material: u32,
+}
+
+/// Presentation of spatial entities (Profile B; never authoritative).
+#[derive(Clone, Copy, Debug)]
+pub struct SpatialView<'a> {
+    /// Kind → mesh/material. The first matching style wins.
+    pub styles: &'a [KindStyle],
+    /// Eye position, metres relative to the origin of `camera_sector`.
+    pub eye: [f32; 3],
+    /// Size floor: the drawn uniform scale is at least this × the eye
+    /// distance (keeps far bodies visible from a God's-eye zoom). 0 = off.
+    pub min_scale_per_metre: f32,
+    /// Distance compression radius `R` in metres (0 = off). A point at eye
+    /// distance `d > R` is drawn at `R·(1 + ln(d/R))` along the same ray
+    /// with its scale multiplied by the same factor, so its angular
+    /// position and size are unchanged while the depth range stays finite.
+    pub compress_beyond: f32,
+}
+
+/// Exact camera-relative position of `cur` (interpolated from `prev` with
+/// `alpha`), metres relative to the origin of `camera_sector`, in `f64`.
+/// The sector delta is computed in integers first (RFC 0003 §12.2).
+pub fn sector_relative(
+    prev: Option<WorldPosA>,
+    cur: WorldPosA,
+    alpha: f32,
+    camera_sector: [i64; 3],
+) -> [f64; 3] {
+    let a = clamp_alpha(alpha);
+    let origin = WorldPosA {
+        sector: camera_sector,
+        local: [0; 3],
+    };
+    let c = cur.delta_raw(origin);
+    let p = prev.map_or(c, |p| p.delta_raw(origin));
+    let axis = |k: usize| (p[k] as f64 + (c[k] - p[k]) as f64 * a) / 65536.0;
+    [axis(0), axis(1), axis(2)]
+}
+
+/// Q2.30 quaternion as `f32` xyzw (exact up to `f32` rounding).
+pub fn quat_f32(q: QuatA) -> [f32; 4] {
+    q.raw()
+        .map(|c| (f64::from(c) / f64::from(crate::spatial::QUAT_ONE)) as f32)
+}
+
+/// Distance compression (see [`SpatialView::compress_beyond`]): returns the
+/// drawn point and the scale factor applied.
+pub fn compress(p: [f64; 3], eye: [f64; 3], r: f64) -> ([f64; 3], f64) {
+    let d3 = [p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]];
+    let d = (d3[0] * d3[0] + d3[1] * d3[1] + d3[2] * d3[2]).sqrt();
+    if r <= 0.0 || d <= r || !d.is_finite() {
+        return (p, 1.0);
+    }
+    let f = r * (1.0 + (d / r).ln()) / d;
+    (
+        [eye[0] + d3[0] * f, eye[1] + d3[1] * f, eye[2] + d3[2] * f],
+        f,
+    )
+}
+
+/// Presentation transform of one spatial entity: translation (metres from
+/// the `camera_sector` origin), rotation (normalized lerp of the previous
+/// and current global rotations, shortest arc) and uniform scale, after the
+/// size floor and distance compression of `view`.
+pub fn spatial_item(
+    prev: Option<&TransformA>,
+    cur: &TransformA,
+    alpha: f32,
+    camera_sector: [i64; 3],
+    view: &SpatialView,
+) -> ([f32; 3], [f32; 4], f32) {
+    let a = clamp_alpha(alpha);
+    let t = sector_relative(prev.map(|p| p.pos), cur.pos, alpha, camera_sector);
+    let to = |q: QuatA| q.raw().map(f64::from);
+    let c = to(cur.rot);
+    let mut p = prev.map_or(c, |p| to(p.rot));
+    if p.iter().zip(c).map(|(x, y)| x * y).sum::<f64>() < 0.0 {
+        p = p.map(|x| -x);
+    }
+    let mut q = [0f64; 4];
+    for k in 0..4 {
+        q[k] = p[k] + (c[k] - p[k]) * a;
+    }
+    let n = q.iter().map(|x| x * x).sum::<f64>().sqrt();
+    let rot = if n > 0.0 {
+        q.map(|x| (x / n) as f32)
+    } else {
+        IDENTITY_ROTATION
+    };
+    let sc = f64::from(cur.scale.raw());
+    let sp = prev.map_or(sc, |p| f64::from(p.scale.raw()));
+    let mut scale = (sp + (sc - sp) * a) / 65536.0;
+    let eye = view.eye.map(f64::from);
+    let d = ((t[0] - eye[0]).powi(2) + (t[1] - eye[1]).powi(2) + (t[2] - eye[2]).powi(2)).sqrt();
+    scale = scale.max(f64::from(view.min_scale_per_metre) * d);
+    let (t, f) = compress(t, eye, f64::from(view.compress_beyond));
+    (t.map(|v| v as f32), rot, (scale * f) as f32)
+}
+
+fn clamp_alpha(alpha: f32) -> f64 {
+    if alpha.is_finite() {
+        f64::from(alpha.clamp(0.0, 1.0))
+    } else {
+        1.0
+    }
+}
+
+/// Number of spatial entities of `state` that `view` draws.
+pub(crate) fn spatial_item_count(state: &WorldState, view: &SpatialView) -> usize {
+    state
+        .spatial_entities()
+        .filter(|(_, s)| view.styles.iter().any(|st| st.kind == s.kind))
+        .count()
 }
 
 /// Interpolated presentation translation of a position, relative to the
@@ -151,6 +280,13 @@ pub(crate) fn validate_params(p: &PacketParams) -> Result<(), FrameError> {
                 && finite(&l.vector)
                 && l.intensity.is_finite()
                 && l.range.is_finite()
+        })
+        && p.spatial.as_ref().is_none_or(|v| {
+            finite(&v.eye)
+                && v.min_scale_per_metre.is_finite()
+                && v.min_scale_per_metre >= 0.0
+                && v.compress_beyond.is_finite()
+                && v.compress_beyond >= 0.0
         });
     if ok {
         Ok(())
@@ -193,15 +329,21 @@ impl Writer<'_> {
 }
 
 /// Encode a validated packet into `out`, which is exactly
-/// `packet_len(entities.len() + extra, lights)` bytes long. Every byte is
-/// written (reserved fields as zero).
+/// `packet_len(entities.len() + spatial + extra, lights)` bytes long. Every
+/// byte is written (reserved fields as zero). Items: Presentation-system
+/// entity items, then spatial items (canonical order), then extra items.
 pub(crate) fn encode(
     out: &mut [u8],
     p: &PacketParams,
     entities: &[(EntityId, Vec3)],
+    current: &WorldState,
     previous: &WorldState,
 ) {
-    let items = entities.len() + p.extra_items.len();
+    let n_spatial = p
+        .spatial
+        .as_ref()
+        .map_or(0, |v| spatial_item_count(current, v));
+    let items = entities.len() + n_spatial + p.extra_items.len();
     let len = out.len();
     debug_assert_eq!(len, packet_len(items, p.lights.len()));
     out.fill(0);
@@ -233,8 +375,28 @@ pub(crate) fn encode(
         };
         w.item(item0 + i * stride, &item);
     }
+    let mut next = entities.len();
+    if let Some(view) = &p.spatial {
+        for (id, sp) in current.spatial_entities() {
+            let Some(style) = view.styles.iter().find(|st| st.kind == sp.kind) else {
+                continue;
+            };
+            let prev = previous.spatial(id).ok().map(|s| *s.global());
+            let (translation, rotation, s) =
+                spatial_item(prev.as_ref(), sp.global(), p.alpha, p.camera_sector, view);
+            let item = RenderItem {
+                mesh: style.mesh,
+                material: style.material,
+                translation,
+                rotation,
+                scale: [s; 3],
+            };
+            w.item(item0 + next * stride, &item);
+            next += 1;
+        }
+    }
     for (i, it) in p.extra_items.iter().enumerate() {
-        w.item(item0 + (entities.len() + i) * stride, it);
+        w.item(item0 + (next + i) * stride, it);
     }
     let light0 = item0 + items * stride;
     for (i, l) in p.lights.iter().enumerate() {

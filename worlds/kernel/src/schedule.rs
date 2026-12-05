@@ -55,6 +55,12 @@ pub enum Access {
     Rng,
     /// Staged effect buffer.
     Effects,
+    /// Spatial local transforms, kinds and spin (spatial worlds).
+    Transform,
+    /// Parent links (spatial worlds).
+    Hierarchy,
+    /// Global transforms written by HierarchyPropagation.
+    GlobalTransform,
 }
 
 /// Declaration of one system (§5.1, minimal subset).
@@ -104,6 +110,9 @@ pub enum ScheduleError {
     PresentationWrites(String),
     /// The system's function kind does not match its phase (kernel check).
     PhaseKindMismatch(String),
+    /// A system the world requires is not scheduled (kernel check: every
+    /// spatial world schedules `core.hierarchy.propagate`).
+    MissingSystem(String),
 }
 
 fn conflicts(a: &SystemDecl, b: &SystemDecl) -> bool {

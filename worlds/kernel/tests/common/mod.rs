@@ -38,6 +38,7 @@ pub fn manifest() -> WorldManifest {
         bounds: Fixed::from_raw(256 * ONE),
         gravity: Vec3::from_raw(0, -1024, 0),
         rng_seed: 0x5EED_0000_0000_0001,
+        spatial: None,
     }
 }
 

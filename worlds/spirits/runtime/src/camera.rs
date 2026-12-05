@@ -1,4 +1,4 @@
-//! Orbit camera — Profile B (RFC 0003 §4.1). Presentation-only f32 state.
+//! Orbit camera of the cube Spirit — Profile B (RFC 0003 §4.1).
 //!
 //! It is driven by pointer events and the surface size and produces the
 //! packet's view and projection matrices. Nothing here reaches the kernel:

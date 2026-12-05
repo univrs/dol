@@ -3,11 +3,13 @@
 //! per live entity.
 
 use crate::fixed::Fixed;
+use crate::kernel::PROPAGATE_SYSTEM_ID;
 use crate::kernel::{
     Body, Command, FrameError, PresentationFrame, System, SystemFn, TickCtx, TickError, WorldState,
 };
 use crate::manifest::MAX_SPEED;
 use crate::schedule::{Access, Phase, SystemDecl};
+use crate::spatial::{move_delta, QuatA};
 
 fn decl(id: &str, phase: Phase, reads: &[Access], writes: &[Access]) -> SystemDecl {
     SystemDecl {
@@ -19,19 +21,56 @@ fn decl(id: &str, phase: Phase, reads: &[Access], writes: &[Access]) -> SystemDe
     }
 }
 
-/// The core system set, in arbitrary order (the scheduler orders them).
-pub fn core_systems() -> Vec<System> {
+/// `core.input.apply_commands` alone: the command system shared by every
+/// world (body commands, effects, and in spatial worlds the spatial
+/// commands). Declared access is unchanged from kernel 1.0; spatial
+/// commands also write `Transform`/`Hierarchy`, which only spatial-phase
+/// systems of later phases touch.
+pub fn command_system() -> System {
+    use Access::*;
+    System {
+        decl: decl(
+            "core.input.apply_commands",
+            Phase::Input,
+            &[Inputs, Entities],
+            &[Entities, Position, Velocity, Effects],
+        ),
+        run: SystemFn::Authoritative(apply_commands),
+    }
+}
+
+/// The spatial systems (`SPEC.md` §10.8): `core.sim.spin` (Simulation)
+/// and `core.hierarchy.propagate` (HierarchyPropagation, mandatory in a
+/// spatial world). Combine with [`command_system`] and any world systems.
+pub fn spatial_systems() -> Vec<System> {
     use Access::*;
     vec![
         System {
             decl: decl(
-                "core.input.apply_commands",
-                Phase::Input,
-                &[Inputs, Entities],
-                &[Entities, Position, Velocity, Effects],
+                "core.sim.spin",
+                Phase::Simulation,
+                &[Entities, Transform],
+                &[Transform],
             ),
-            run: SystemFn::Authoritative(apply_commands),
+            run: SystemFn::Authoritative(spin),
         },
+        System {
+            decl: decl(
+                PROPAGATE_SYSTEM_ID,
+                Phase::HierarchyPropagation,
+                &[Entities, Transform, Hierarchy],
+                &[GlobalTransform],
+            ),
+            run: SystemFn::Authoritative(propagate),
+        },
+    ]
+}
+
+/// The core system set, in arbitrary order (the scheduler orders them).
+pub fn core_systems() -> Vec<System> {
+    use Access::*;
+    vec![
+        command_system(),
         System {
             decl: decl(
                 "core.presim.jitter",
@@ -92,9 +131,55 @@ fn apply_commands(ctx: &mut TickCtx) -> Result<(), TickError> {
             Command::Despawn(id) => ctx.state.despawn(id)?,
             Command::SetVelocity(id, v) => ctx.state.body_mut(id)?.velocity = v,
             Command::Emit { class, payload } => ctx.stage_effect(class, payload)?,
+            Command::SpawnSpatial {
+                parent,
+                local,
+                kind,
+                spin_rate,
+            } => {
+                ctx.spawn_spatial(parent, local, kind, spin_rate)?;
+            }
+            Command::SetParent { child, parent } => ctx.state.set_parent(child, parent)?,
+            Command::Move {
+                entity,
+                heading,
+                intent,
+                speed,
+            } => {
+                let sp = ctx.state.spatial_mut(entity)?;
+                let d = move_delta(heading, intent, speed)?;
+                if d != [0; 3] {
+                    sp.local.pos = sp.local.pos.checked_add_raw(d)?;
+                    sp.local.rot = QuatA::from_yaw(heading);
+                }
+            }
         }
     }
     Ok(())
+}
+
+/// Simulation: for every spatial entity with a non-zero spin rate
+/// (canonical order, 1 fuel each): `spin_phase += spin_rate` (wrapping,
+/// as u32), then `local.rot = QuatA::from_turn(spin_phase)`.
+fn spin(ctx: &mut TickCtx) -> Result<(), TickError> {
+    for i in 0..ctx.state.slots.len() {
+        let Some(sp) = ctx.state.slots[i].spatial else {
+            continue;
+        };
+        if sp.spin_rate == 0 || ctx.state.slots[i].body.is_none() {
+            continue;
+        }
+        ctx.consume_fuel(1)?;
+        let sp = ctx.state.slots[i].spatial.as_mut().expect("checked");
+        sp.spin_phase = sp.spin_phase.wrapping_add(sp.spin_rate as u32);
+        sp.local.rot = QuatA::from_turn(sp.spin_phase);
+    }
+    Ok(())
+}
+
+/// HierarchyPropagation: recompute global transforms.
+fn propagate(ctx: &mut TickCtx) -> Result<(), TickError> {
+    ctx.propagate_hierarchy()
 }
 
 /// Apply `f` to every live body in canonical order (ascending slot index),

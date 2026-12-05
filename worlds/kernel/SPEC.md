@@ -1,8 +1,11 @@
 # World Kernel v1 — Track A Reference Specification
 
 Status: P1 draft (RFC 0.2.2 milestone "World Kernel v1 — Headless, Deterministic, Restorable"),
-plus the P2 Memory Model v1 draft (§8) and the P4 RenderPacket v1 encoder (§9).
-Kernel version 1.0, snapshot record 1.0, manifest record 1.0, Profile A id 1 version 1.
+plus the P2 Memory Model v1 draft (§8), the P4 RenderPacket v1 encoder (§9) and the P5
+spatial extension (§10).
+Kernel version 1.0, snapshot record 1.0, manifest record 1.0, Profile A id 1 version 1;
+worlds that enable the spatial extension use kernel 1.1, snapshot record 1.1 and manifest
+record 1.1 (§10.1). Worlds that do not are byte-identical to 1.0.
 
 This document is the normative byte-level contract for the Track A reference kernel in
 `worlds/kernel/`. It exists so an independent implementation (RFC §I10), including the
@@ -272,8 +275,10 @@ Golden files are lowercase hex with a trailing newline.
 | `worlds/conformance/world_snapshot/small_world.hex` | full snapshot bytes of the small world |
 | `worlds/conformance/render_packet/small_world_tick3.hex` | RenderPacket v1 bytes, §9.4 scenario |
 
-The cube Spirit golden (`worlds/conformance/spirit_cube/`) is checked by
-`worlds/host/native/tests/spirit_cube.rs`; see that directory's README.
+The spatial goldens (`worlds/conformance/spatial/`) are specified in §10.12 and that
+directory's README. The Spirit goldens (`worlds/conformance/spirit_cube/`,
+`worlds/conformance/spirit_orrery/`) are checked by `worlds/host/native/tests/spirit_*.rs`;
+see those directories' READMEs.
 
 Fixture manifest (`tests/common/mod.rs::manifest`): name `"conformance.small"`, profile 1/1,
 60 Hz, catch-up 4, pages 16, arenas 65536 each, max_entities 16, max_components 32,
@@ -468,7 +473,7 @@ hashes and snapshots with a world that builds none (§21.1 item 10 on real packe
 | 0 | Header.version | u16 = 1 |
 | 2 | Header.flags | u16 = 0 |
 | 4 | Header.size | u32 = `184 + 48·item_count + 32·light_count` |
-| 8 | item_count | u32: entity items, then `extra_items` |
+| 8 | item_count | u32: entity items, then spatial items (§10.11), then `extra_items` |
 | 12 | light_count | u32 |
 | 16 | frame_id | u64 (caller's counter) |
 | 24 | camera_sector | 3 × i64 |
@@ -512,7 +517,7 @@ Checked before anything is charged or written:
 | Condition | Error |
 |---|---|
 | A view/projection/scale/extra-item/light float is NaN or infinite; `alpha` not in `[0, 1]`; light kind not 1 or 2 | `InvalidPresentation` |
-| entity items + extra items > `max_render_items` or > 65,536 | `RenderItemLimit` |
+| entity items + spatial items + extra items > `max_render_items` or > 65,536 | `RenderItemLimit` |
 | lights > `max_lights` or > 256 | `RenderLightLimit` (the manifest's `max_lights` is now enforced per frame) |
 | frame arena exhausted | `ResourceLimit` |
 | a frame is pending | `NotConsumed` |
@@ -527,3 +532,217 @@ world at tick 3, `frame_id` 42, `camera_sector` (1, 0, −1), the `VIEW`/`PROJEC
 constants of `tests/render_conformance.rs`, `alpha` 0.25, entity style mesh `0x04000001`,
 material `0x0C000001`, scale 1; one extra ground item (mesh `0x04000002`, material
 `0x0C000002`, scale (32, 1, 32)); one directional light. 408 bytes.
+
+## 10. Spatial extension (P5, RFC 0003 §4.3, §12; open decision O2)
+
+`src/spatial.rs` plus the spatial parts of `kernel.rs`, `systems.rs`, `snapshot.rs`,
+`manifest.rs` and `render.rs`. Integer only (Profile A), except §10.11 (Profile B).
+Conformance: `tests/spatial_conformance.rs` (`sp01`–`sp10`), goldens in
+`worlds/conformance/spatial/` (see that README).
+
+### 10.1 Versioning: non-spatial worlds are byte-identical
+
+The extension is opt-in per world through `WorldManifest::spatial`:
+
+| | `spatial: None` | `spatial: Some(SpatialConfig)` |
+|---|---|---|
+| Manifest record | `VWMF` 1.0, unchanged (§2) | `VWMF` **1.1**: the 1.0 bytes with minor = 1, then 8 bytes after the name: `max_hierarchy_depth` u32 (1..=32), reserved u32 = 0 |
+| Snapshot record / state hash input | `VWSN` 1.0, kernel 1.0, unchanged (§3) | `VWSN` **1.1** (minor = 1), kernel minor **1**, plus the §10.9 spatial section after the slot table |
+| Kernel | 1.0 | 1.1 = 1.0 + spatial commands, spin, HierarchyPropagation, spatial laws |
+
+A world without the extension encodes, hashes, snapshots and restores exactly as kernel
+1.0: every golden from before P5 (§6, `world_snapshot`, `render_packet`,
+`spirit_cube`) is unchanged and is still checked. Restore requires the record minor and
+kernel minor that the world's manifest implies (`UnsupportedMinor` / `KernelMismatch`
+otherwise). Spatial commands in a non-spatial world are `InputError::SpatialDisabled`.
+
+### 10.2 WorldPosA
+
+`sector: [i64; 3]` plus `local: [i32; 3]` Q16.16. Sector edge 1024 m = 2^26 raw; the
+point is `total = sector · 2^26 + local` (exact `i128`).
+
+Normalized: every `local` in `[−2^25, 2^25)` (`[−512 m, 512 m)`). Normalization of an
+exact total `t`, per axis:
+
+```
+sector = (t + 2^25) >> 26          arithmetic shift (floor); sector must fit i64, else Overflow
+local  = t − sector · 2^26
+```
+
+Ties carry upward: exactly +512 m becomes the next sector at −512 m; −512 m stays. All
+position arithmetic (`checked_add_raw`, `delta_raw`, composition) works on exact totals
+and normalizes once at the end; differences take the integer sector delta first
+(`delta_raw = (Δsector << 26) + Δlocal`, never overflows).
+
+### 10.3 QuatA (O2 decision)
+
+**Decision O2: unit quaternion, four `i32` components in order x, y, z, w, each Q2.30**
+(`real = raw / 2^30`, range `[−2, 2)`). Identity `(0, 0, 0, 2^30)`. `q` and `−q` are both
+valid; no sign canonicalization. Rounding everywhere is **half up**:
+`round(v / 2^k) = (v + 2^(k−1)) >> k` (ties toward +∞); `div_round(n, d) =
+floor((2n + d) / 2d)` for `d > 0`. Every result is narrowed to `i32` with a checked
+conversion (`Overflow`).
+
+| Operation | Definition |
+|---|---|
+| `a.checked_mul(b)` (applies b, then a) | Hamilton product, each component the exact `i128` sum of four products, `round(· / 2^30)`: `x = aw·bx + ax·bw + ay·bz − az·by`, `y = aw·by − ax·bz + ay·bw + az·bx`, `z = aw·bz + ax·by − ay·bx + az·bw`, `w = aw·bw − ax·bx − ay·by − az·bz`. Not renormalized. |
+| `checked_conjugate` | `(−x, −y, −z, w)`; negating `i32::MIN` is `Overflow` |
+| `norm_sq` | `Σ c²`, exact (`2^60` for a unit quaternion) |
+| `is_unit` (world law) | `|norm_sq − 2^60| ≤ 2^50` |
+| `normalize` | §10.4 |
+| `matrix` | Q2.30 row-major `m[row][col]`, each entry the exact Q4.60 expression rounded to Q2.30: `[1−2(yy+zz), 2(xy−zw), 2(xz+yw); 2(xy+zw), 1−2(xx+zz), 2(yz−xw); 2(xz−yw), 2(yz+xw), 1−2(xx+yy)]` with `1 = 2^60` |
+| `rotate(v)` (v exact Q16.16 raw `i128`) | `v'_r = round(Σ_c m[r][c] · v_c / 2^30)`, checked `i128`; exact for `|v_c| < 2^95` |
+| `from_turn(phase: u32)` | rotation about +Y by `phase` (2^32 per turn): `(0, s, 0, c)` with `(s, c) = sin_cos(phase >> 1)` |
+| `from_yaw(h: u16)` | `from_turn(h << 16)` (2^16 units per turn). Positive angles turn +Z toward +X: heading 0 faces −Z, 16384 faces −X. Not renormalized. |
+
+### 10.4 Normalization
+
+```
+N    = norm_sq(q)                     exact; N = 0 → DivisionByZero
+b    = bit_length(N)
+k    = (126 − b) & !1                 even, so N·2^k < 2^126
+s    = isqrt(N · 2^k)                 u128 floor square root, bitwise digit-by-digit
+c'   = div_round(c · 2^(30 + k/2), s) per component, narrowed to i32
+```
+
+`isqrt_u128`: `bit = 2^126`, shifted right by 2 while `bit > n`; then while `bit ≠ 0`:
+if `rem ≥ root + bit` { `rem −= root + bit`; `root = (root >> 1) + bit` } else
+{ `root >>= 1` }; `bit >>= 2`.
+
+### 10.5 sin/cos (CORDIC) and yaw
+
+`sin_cos(angle: u32)`, binary angle 2^32 units per turn, returns `(sin, cos)` in Q2.30:
+
+1. `q = angle >> 30`; `r = (angle & (2^30 − 1)) << 8` (fine units, 2^40 per turn).
+2. `x = K = 667681663043`, `y = 0`, `z = r` (`i64`); for `i = 0..=38`: if `z ≥ 0`
+   { `x −= y >> i`; `y += x_old >> i`; `z −= ATAN[i]` } else { `x += y >> i`;
+   `y −= x_old >> i`; `z += ATAN[i]` } (both shifts use the values from before the step).
+3. `c = (x + 2^9) >> 10`, `s = (y + 2^9) >> 10`.
+4. Quadrant `q`: 0 → `(s, c)`, 1 → `(c, −s)`, 2 → `(−s, −c)`, 3 → `(−c, s)`.
+
+`ATAN[i] = round(atan(2^−i) / 2π · 2^40)` and `K = round(2^40 · Π 1/√(1 + 2^−2i))`
+(the limit), computed with 80-digit decimal arithmetic, round half even; the 39 constants
+are listed in `CORDIC_ATAN`. Cardinal angles are exact (`sin_cos(0) = (0, 2^30)`); the
+maximum error over the tested angles is 0.524 units of 2^−30. The full `from_yaw` table
+(65,536 headings) is pinned by `yaw_table_sha256.hex`.
+
+### 10.6 TransformA, hierarchy and HierarchyPropagation
+
+`TransformA { pos: WorldPosA, rot: QuatA, scale: Fixed }`, uniform Q16.16 scale `> 0`,
+applied T·R·S. A child's `pos` is an offset in its parent's frame (sector part included,
+so offsets of any size are exact). Composition `parent ∘ local`:
+
+```
+d     = local.pos.total_raw()                               exact i128
+d'    = round(d · parent.scale / 2^16)                       per axis
+pos   = normalize(parent.pos.total_raw() + parent.rot.rotate(d'))
+rot   = normalize(parent.rot · local.rot)                     §10.3, §10.4
+scale = round(parent.scale · local.scale / 2^16)              narrowed
+```
+
+Global of an entity: walk the parent chain (each link a live spatial entity with the
+recorded generation, else `LawViolation "parent_valid"`; more than
+`max_hierarchy_depth` links is `SpatialError::TooDeep`), then compose from the root down.
+**A root's global is its local, verbatim** (not renormalized). The result depends only on
+the locals, never on evaluation order.
+
+Hierarchy edits: `set_parent(child, parent)` walks up from the new parent; meeting
+`child` (including `parent = child`) is `SpatialError::Cycle`, and nothing changes.
+Despawning an entity that still has children is `SpatialError::HasChildren`.
+
+HierarchyPropagation (`core.hierarchy.propagate`, phase 6) recomputes every global in
+canonical order, 1 fuel per spatial entity. A spatial world **must** schedule it
+(`ScheduleError::MissingSystem` at `initialize` otherwise), so globals in committed state
+and in snapshots always equal the propagated locals.
+
+### 10.7 Movement
+
+`Command::Move { entity, heading: u16, intent: u8, speed: Fixed }` (input validation:
+reserved intent bits → `InvalidIntent`; `speed` outside `[0, MAX_SPEED]` →
+`SpeedLimit`). Intent bits: FORWARD 1, BACK 2, LEFT 4, RIGHT 8.
+
+```
+ix = RIGHT − LEFT,  iz = BACK − FORWARD           (opposite bits cancel)
+s  = speed.raw, or round(speed.raw · 46341 / 2^16) when ix ≠ 0 and iz ≠ 0
+d  = from_yaw(heading).rotate([ix·s, 0, iz·s])
+```
+
+If `d ≠ 0`: `local.pos += d` (normalized) and `local.rot = from_yaw(heading)`. The heading
+is part of the logged command: a camera-relative client quantizes its view yaw to 2^16
+units per turn and the authoritative state never reads presentation state.
+
+### 10.8 Commands and systems
+
+| Command | Effect (in `core.input.apply_commands`, canonical input order) |
+|---|---|
+| `SpawnSpatial { parent, local, kind, spin_rate }` | spawn a zero body plus a spatial component (local position normalized), slot budget as `Spawn` |
+| `SetParent { child, parent }` | §10.6, keeps the child's local transform |
+| `Move { … }` | §10.7 |
+
+`spatial_systems()`: `core.sim.spin` (Simulation): for every spatial entity with
+`spin_rate ≠ 0`, canonical order, 1 fuel each: `spin_phase = spin_phase + spin_rate`
+(wrapping `u32`), `local.rot = from_turn(spin_phase)`; and `core.hierarchy.propagate`
+(§10.6). New access tags `Transform`, `Hierarchy`, `GlobalTransform`. World systems may
+also spawn through `TickCtx::spawn_spatial` (the orrery's genesis system does).
+
+### 10.9 Snapshot 1.1 spatial section
+
+After the slot table: `spatial_count` u32, reserved u32 = 0, then one 136-byte record
+per live spatial entity in ascending slot index:
+
+| Offset | Size | Field |
+|---:|---:|---|
+| 0 | 4 | index u32 |
+| 4 | 4 | kind u32 |
+| 8 | 4 | parent_index u32 (`0xFFFFFFFF` = root) |
+| 12 | 4 | parent_generation u32 (0 for a root) |
+| 16 | 56 | local TransformA: sector 3×i64, local 3×i32, rot 4×i32 (xyzw), scale i32 |
+| 72 | 56 | global TransformA (same layout) |
+| 128 | 4 | spin_phase u32 |
+| 132 | 4 | spin_rate i32 |
+
+Restore additionally requires ascending unique indices of live slots, the spatial laws,
+and **every stored global equal to the recomputed one** (`NonCanonical` otherwise; this
+also validates parents, depth and acyclicity). Memory model: a spatial world's slot
+record is 36 + 136 = 172 bytes in the persistent and simulation arenas.
+
+### 10.10 Laws and budgets
+
+For every spatial entity, local and global: `position_normalized`,
+`rotation_normalized` (`is_unit`), `scale_positive`. Component budget:
+`2 · live + spatial_count ≤ max_components`.
+
+### 10.11 RenderPacket spatial items (Profile B)
+
+`PacketParams::spatial: Option<SpatialView { styles, eye, min_scale_per_metre,
+compress_beyond }>` draws every spatial entity whose `kind` has a `KindStyle`, after the
+entity items and before the extra items, in canonical order (they count against
+`max_render_items`). Per item, from the global transforms of the previous and current
+committed state:
+
+- translation: integer sector delta to the packet's `camera_sector` first, then
+  `(p + (c − p)·alpha) / 65536` in f64 (as §9.3);
+- rotation: normalized lerp of the f64 quaternions (sign-aligned), to f32;
+- scale: interpolated uniform scale, at least `min_scale_per_metre × eye distance`;
+- distance compression: for an eye distance `d > R = compress_beyond`, the item is drawn
+  at `R·(1 + ln(d/R))` along the same ray and its scale multiplied by the same factor
+  (same angular position and size, bounded depth range).
+
+Within 4 km of the eye the camera-relative f32 error is below 0.5 mm at any absolute
+sector (`sp07`).
+
+### 10.12 Spatial conformance fixture
+
+Manifest (`tests/spatial_conformance.rs::manifest`): name `"conformance.spatial"`,
+profile 1/1, 60 Hz, catch-up 4, pages 16, arenas 65536 each, max_entities 64,
+max_components 256, max_staged_effects 8, max_render_items 128, max_lights 4,
+max_uploads_per_frame 4, fuel 4096, bounds 256.0, gravity 0, rng_seed
+`0x5EED000000000005`, `max_hierarchy_depth` 8. Systems: `command_system()` +
+`spatial_systems()`. Instance as §6.
+
+10,000-tick script: tick 1 spawns a spinning sun (root), a planet 3·10^8 m out with
+scale 2 and its own spin, a moon 5 km from the planet, and an avatar root at sector
+`(2^40, 7, −2^40)`; every later tick moves the avatar (heading `t·977 mod 2^16`, intent
+cycling every 97 ticks, speed 1.5 m/tick); tick 2500 re-parents the avatar under the moon,
+5000 back to a root, 7000 despawns the moon, 7001 spawns a new moon. See the test source
+for the exact records.
