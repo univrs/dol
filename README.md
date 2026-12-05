@@ -10,7 +10,7 @@
 
 DOL is a declarative DSL for ontology-first development. You declare what a system *is* — genes (data shapes), traits (behaviours), rules (invariants), systems (compositions) and evolutions (version lineage), each with a `docs` block — and the toolchain parses, validates and generates code from it. The language also has functions, pattern matching, effects (`sex`) and meta-programming.
 
-This README describes **crate `dol` v0.8.2** (library name `metadol`). The syntax era is v0.8 "Clarity". For a verified, line-by-line account of what works, see [docs/DOL-STATUS-2026-11.md](docs/DOL-STATUS-2026-11.md).
+This README describes **crate `dol` v0.8.3** (library name `metadol`). The syntax era is v0.8 "Clarity". For a verified, line-by-line account of what works, see [docs/DOL-STATUS-2026-11.md](docs/DOL-STATUS-2026-11.md).
 
 > **About "DOL 2.0".** Older docs call the language "DOL 2.0". That is a historical name for the generation of the language that added expressions (functions, `match`, lambdas, pipes, quote/eval, `sex` effects) on top of the original declarative DOL 1.x. It is not a version number and there is no separate DOL 2.0 specification. The only enforced version is the crate version.
 
@@ -64,8 +64,8 @@ To use DOL as a library:
 
 ```toml
 [dependencies]
-dol = "0.8.2"                                          # parser, validator, codegen, transforms
-# dol = { version = "0.8.2", features = ["wasm-compile"] }  # + direct WASM compiler
+dol = "0.8.3"                                          # parser, validator, codegen, transforms
+# dol = { version = "0.8.3", features = ["wasm-compile"] }  # + direct WASM compiler
 ```
 
 The library is imported as `metadol`, not `dol`.
