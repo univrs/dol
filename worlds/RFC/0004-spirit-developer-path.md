@@ -38,6 +38,15 @@ Every command reads one project file, `vudo.toml` (§4 C2). "As easy as clicking
 - **The node VM can be updated without code changes.** The node pins vudo `fb1b7b20`. vudo main `9af1567` is 8 PRs ahead and includes the world ABI (vudo #12, #14). A throwaway build against `9af1567` compiled unchanged and passed all 83 spirit-host tests. wasmtime is 27 on both sides. Legacy `vudo` imports are unchanged, so existing Spirits are unaffected.
 - **The manifest is the upstream blocker.** The VM has 8 World* `CapabilityType`s, but the `spirit_runtime` manifest `Capability` enum has none. The network maps manifest capabilities to VM capabilities with an exhaustive match (`spirit_host/mod.rs:1042`), so adding the variants in D1a forces N2 at compile time.
 - **Nodes cannot run world Spirits.** The host calls `main` once under a fuel budget. World Spirits need `init`, then `tick`/`frame` on a host-driven 60 Hz loop.
+- **Production state.** Nodes run network main `cc0ab39`, tagged `prod-2026-12-05` (network #46). The binary was built with `--features spirit-host`. The vudo pin is still `fb1b7b20`.
+- **CD is disabled by a guard job (network #48).** The CD path builds images without spirit-host, collides with the ports held by the systemd units, omits `--external-addr`, and overwrites the live nginx config. Re-enabling CD is the last NET step.
+- **CORS is already open in the node.** The node's CORS layer is `allow_origin(Any)` (`server/mod.rs:74`). The 401 on `/api/*` comes only from nginx `auth_basic`.
+- **Manifest signature coverage.** `Manifest::content_hash()` is what the author's Ed25519 signature covers. It hashes only name, version, author, description, capabilities and resources. It does **not** cover pricing, license, repository or dependencies. The node bills from `manifest.pricing` (`spirit_host/mod.rs:461`), so pricing is unsigned today. This is pre-existing and blocks creator payment (see C1).
+- **Old nodes fail closed on world packages.**
+  - `Manifest` has no `deny_unknown_fields`, so unknown optional fields still deserialize.
+  - A new `Capability` variant fails to deserialize, so an old node rejects the package.
+  - New fields in `content_hash` break signature checks on old nodes, which also rejects the package.
+  - All four nodes are ours, so N1 + N2 covers the rollout.
 - **The committed nginx config is not the live one.** `nginx/nexus.conf` in git differs from the live container's mounted `~/nexus-nginx.conf`. The two must be reconciled before any auth or CORS change (N3). This is also why CD is guarded.
 - **Version facts.**
   - The World Kernel (dol #61, #63–#65) landed on dol `main` after the 0.8.3 release.
@@ -83,14 +92,32 @@ Dependency order: `D0 ∥ D1a ∥ N1` → `D1b ∥ N2` → `D1c`, `N3` → `N4`,
   - `world_*` capabilities, matching VM `CapabilityType` World* variants.
   - `[presentation] summary, tags, thumbnail`, mirroring `demos/demo.schema.json`.
 
-  Must not break `verify()` or older nodes.
+  **Signing rule (blocking).** Every new field must enter `content_hash()` using the `resources` pattern, where an absent field leaves the hash unchanged so existing signatures still verify. Otherwise a relay or host could alter `abi`, `exports` or `fixed_hz` without breaking the signature. `pricing` moves into the hash the same way, and the node side adapts in N2.
+
+  Capability names must match the VM's `CapabilityType` World* names exactly: `world_time`, `world_input`, `world_render`, `world_physics`, `world_asset`, `world_storage`, `world_identity`, `world_network`. They are appended at the end of the enum.
 - **C2: `vudo.toml` project config.** One file drives every command:
   - `[build] track = "rust" | "dol"`, plus sources.
   - `[run]` / `[serve]`: ticks, capabilities, scripted input.
   - `[test]`: goldens.
-  - `[publish] node = "https://nexus.univrs.io"`, plus an auth *reference* (env var or keychain entry, never an inline secret).
-- **C3: public package read API.** `GET /api/packages/:hash` and `GET /api/packages/resolve?name=` are unauthenticated, read-only, rate-limited and CORS-enabled for the player origin.
-- **C4: summon of a world Spirit.** Until N4 lands, a node rejects a one-shot invoke of a world Spirit with a clear "world Spirit: use a world instance" error. After N4, summon creates a headless world instance driven by the shared driver (§2.5).
+  - `[publish]` contains:
+    - `node = "https://nexus.univrs.io"`;
+    - `auth`, a *reference* to an env var or keyring entry, never an inline secret;
+    - an optional `providers`, the peer multiaddrs or IDs to try first (fetch already accepts `from`);
+    - an optional `pricing`, which is written into the signed manifest (C1).
+
+    The node takes everything else from the manifest.
+  - **Publish auth (user decision):**
+    - (i) Basic auth through an env reference. Works today with no node change.
+    - (ii) Self-authenticating publish. `POST /api/packages` already verifies both signatures. The node adds an author-key allowlist and rate limits, and nginx drops auth for that route only. There is no shared secret.
+
+    Proposal: (i) now, (ii) for the marketplace.
+- **C3: public package read API.** These existing routes become unauthenticated and read-only:
+  - `GET /api/packages/:hash`
+  - `GET /api/packages/resolve?name=`
+  - `GET /api/packages/announced`, the minimal D5 listing until N5 adds search
+
+  nginx applies `limit_req` and restricts CORS to `https://vudo.univrs.io` and localhost (for `vudo serve`). Writes (`POST /api/packages`, `/api/spirits`, `/fetch`) stay authenticated. This ships after the nginx reconcile and requires user approval.
+- **C4: summon of a world Spirit.** Until N4 lands, a node answers a one-shot invoke of a world Spirit with **422** and the body `{"error":"world_spirit_client_run","abi":"vudo_world_v1"}`. A Spirit counts as a world Spirit when the manifest has `abi == "vudo_world_v1"` or the wasm imports `vudo_world_v1`. After N4, summon gains a deploy mode (`kind: "world"`, ticks, …) that creates a headless instance driven by the shared driver (§2.5). This is additive, not a breaking change.
 
 ## 5. Decisions log
 
@@ -100,6 +127,9 @@ Dependency order: `D0 ∥ D1a ∥ N1` → `D1b ∥ N2` → `D1c`, `N3` → `N4`,
 | 2026-12-05 | One world driver in univrs-vudo, shared by CLI, serve and nodes | NET proposal, DV agreed |
 | 2026-12-05 | Rendering-off state hash is the cross-host verification oracle | NET proposal, DV agreed |
 | 2026-12-05 | D2/D3 compiler features ship in dol 0.8.4/0.9; 0.8.3 is the current published baseline | NET correction |
+| 2026-12-05 | New manifest fields (and `pricing`) are covered by `content_hash` using the `resources` pattern | NET requirement, DV agreed |
+| 2026-12-05 | C4 uses 422 `world_spirit_client_run` | NET + DV |
+| pending | Publish auth (i) vs (ii); public read path C3; N1 production redeploy | user |
 
 ## 6. Developer guide (grows as steps land)
 
