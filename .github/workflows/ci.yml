@@ -340,6 +340,49 @@ jobs:
 
 
 
+  # RFC 0003 worlds/* conformance. STAGE 1: non-blocking (continue-on-error),
+  # so open Phase 0 stubs/partials cannot turn main red.
+  # STAGE 2, once worlds/conformance/p0/report.toml has no fail items: drop
+  # continue-on-error and mark required, first for the determinism-hash tests
+  # (worlds/kernel kernel_conformance + snapshot_conformance goldens) and the
+  # heap_budget tests (worlds/kernel memory_conformance + P0 heap probes).
+  worlds:
+    name: Worlds Conformance (non-blocking)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+            worlds/kernel/target
+            worlds/host/native/target
+          key: ${{ runner.os }}-worlds-cargo-${{ hashFiles('**/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-worlds-cargo-
+      - name: P0 probes + ABI source of truth
+        run: cargo test --features wasm --test worlds_p0_probes --test worlds_abi_source
+      - name: World kernel (determinism hashes, transactions, heap budget)
+        working-directory: worlds/kernel
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test --release
+      - name: Native reference host (vudo_world_v1 ABI conformance)
+        working-directory: worlds/host/native
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+
   wasm-target:
 
     name: WASM Target Build

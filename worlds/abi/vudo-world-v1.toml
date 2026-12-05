@@ -26,7 +26,7 @@
 
 [meta]
 abi = "vudo-world-v1"
-rfc = "docs/research/3D-CREATE-WORLDS-0.2.2.md"
+rfc = "worlds/RFC/0003-correctness-execution-contract.md"
 dol_version = "0.8.3"
 dol_tag_commit = "698894cb3fa76dcd49aee6cf543b2920d38484ec"
 vm_linker = "univrs-vudo vudo/vudo_vm/src/linker.rs"
@@ -241,7 +241,7 @@ name = "world.core.v1"
 query_name = "world.core"
 version = 1
 deniable = 0
-notes = "Capability discovery. Always GRANTED. Resolves P0 open question on the family of host_capability_query."
+notes = "Meta family: capability discovery and the guest/host lifecycle contract. Always GRANTED, not deniable. Imports: host_capability_query. Export convention (guest side, verified in P0 item 11): the guest exports memory as memory, and init() -> i32 called once after instantiation; tick() -> i32 runs one authoritative tick and frame() -> i32 builds one presentation frame. Both return a §10.5 status. host_frame_reset is NOT part of v1: RFC 0003 §6.4 removes it as a global heap rewind. Any future frame-arena reset must be an arena-local core extension; open decision."
 
 [[world_v1.families]]
 name = "world.time.v1"
@@ -431,26 +431,29 @@ status = "BUFFER_TOO_SMALL"
 
 # ---------------------------------------------------------------------------
 # Handles (§10.8). u32 carried as i32. Bit layout, LSB = bit 0:
-#   index      bits  0..15  slot in the per-instance, per-family table
-#   generation bits 16..21  bumped when a slot is freed
-#   instance   bits 22..27  per-host tag of the owning VM instance (1..63)
-#   family     bits 28..31  resource family (0 = null)
-# Why not 8 family + 8 generation + 16 index: §10.8 requires rejecting
-# handles from another VM instance, which needs instance bits inside the
-# handle; 16 families are plenty for v1 (5 used). A slot whose generation
-# would wrap past 63 is retired, never reused, so a stale handle can never
-# alias a live one (no ABA) at the cost of at most one leaked slot per 64
-# reuses. Hosts assign instance tags round-robin over live instances, so at
-# most 63 instances can be live per host process (else RESOURCE_LIMIT at
-# instantiation). Handles are never part of authoritative state hashes.
+#   index      bits  0..15  slot in the host-wide, per-family slot table
+#   generation bits 16..25  bumped when a slot is freed (1..1023)
+#   family     bits 26..31  resource family (0 = null)
+# Revised in ABI review (2026-12-05), replacing 16 index | 6 gen | 6 instance
+# | 4 family. A 6-bit generation retires a slot after 63 reuses, so terrain
+# streaming that creates and destroys meshes constantly would exhaust slots.
+# 10 bits gives 1023 reuses per slot.
+# Cross-instance rejection (§10.8) no longer uses instance bits. Each host
+# keeps ONE slot table per family shared by all VM instances in the process,
+# and every slot records its owning instance. A handle used by an instance
+# that does not own the slot is rejected as STALE_HANDLE. The check is exact,
+# not probabilistic. Index space is shared, so at most 65535 live handles per
+# family per host process.
+# A slot whose generation would pass 1023 is retired, never reused, so a
+# stale handle can never alias a live one (no ABA). Handles are never part of
+# authoritative state hashes.
 # ---------------------------------------------------------------------------
 
 [world_v1.handles]
 width = 32
-fields = ["index:u16@0", "generation:u6@16", "instance:u6@22", "family:u4@28"]
+fields = ["index:u16@0", "generation:u10@16", "family:u6@26"]
 null = 0
-max_generation = 63
-max_instance_tags = 63
+max_generation = 1023
 max_index = 65535
 
 [[world_v1.handle_families]]
@@ -637,7 +640,7 @@ variable = 1
 direction = "in"
 fields = ["header:Header@0", "item_count:u32@8", "light_count:u32@12", "frame_id:u64@16", "camera_sector:i64[3]@24", "view_matrix:f32[16]@48", "projection_matrix:f32[16]@112", "interpolation_alpha:f32@176", "reserved:u32@180"]
 tail = "item_count x RenderItem (stride 48) at offset 184, then light_count x RenderLight (stride 32) at 184 + 48 x item_count"
-notes = "O3 candidate. The RFC provisional header was 176 bytes; with the common Header and interpolation_alpha the verified header is 184 (8-byte aligned). Header.size = 184 + 48 x item_count + 32 x light_count = packet_len, computed with checked arithmetic. Matrices column-major. All floats finite. interpolation_alpha in [0, 1]. Every item names a live mesh and a live material of this instance. The host copies the packet before returning and never retains a guest pointer (§14.2)."
+notes = "O3 resolved in ABI review (2026-12-05): header is 184 bytes. That is 8 more than the RFC 0002 provisional 176, because of the common 8-byte Header at offset 0. It ends on an 8-byte boundary, so the 48-byte items stay aligned. Header.size = 184 + 48 x item_count + 32 x light_count = packet_len, computed with checked arithmetic. Matrices column-major. All floats finite. interpolation_alpha in [0, 1]. Every item names a live mesh and a live material of this instance. The host copies the packet before returning and never retains a guest pointer (§14.2)."
 
 [[world_v1.records]]
 name = "RenderItem"
@@ -895,10 +898,14 @@ result = "i32"
 param_names = ["key_ptr", "key_len", "ctx_ptr", "ctx_len", "msg_ptr", "msg_len", "sig_ptr", "sig_len"]
 records_in = ["bytes", "bytes", "bytes", "bytes"]
 records_out = []
-statuses = ["SUCCESS", "CAPABILITY_DENIED", "RESOURCE_UNAVAILABLE", "INVALID_ARGUMENT", "OUT_OF_BOUNDS"]
-notes = "Ed25519 over SHA-256(ctx || 0x00 || msg) (§9.4); ctx = domain tag, 1..=255 bytes; key 32, sig 64. SUCCESS = valid. OPEN before freeze: §10.5 has no code for a well-formed signature that does not verify; proposal is a new -11 SIGNATURE_INVALID. Until then hosts must not implement it (P3a native: REGISTERED)."
+statuses = ["SUCCESS", "CAPABILITY_DENIED", "RESOURCE_UNAVAILABLE", "INVALID_ARGUMENT", "OUT_OF_BOUNDS", "SIGNATURE_INVALID"]
+notes = "Ed25519 over SHA-256(ctx || 0x00 || msg) (§9.4); ctx = domain tag, 1..=255 bytes; key 32, sig 64. SUCCESS = valid. SIGNATURE_INVALID (-11) = well-formed inputs whose signature does not verify; malformed lengths are INVALID_ARGUMENT. A valid signature proves key control, not authorization (§9.4). Hosts may now implement it; until one does it stays REGISTERED (RESOURCE_UNAVAILABLE)."
 
 # Common status contract (§10.5). Applies to world_v1 only.
+# Codes are dense: -1..-10 are all assigned by RFC 0003 §10.5 (-7 STALE_HANDLE,
+# -8 BUFFER_TOO_SMALL, -9 OUT_OF_BOUNDS, -10 NOT_FOUND) and none is reserved or
+# unused. -11 SIGNATURE_INVALID was added in ABI review (2026-12-05). The next
+# new code is -12. Codes are never reused or renumbered.
 [[world_v1.status_codes]]
 code = 0
 name = "SUCCESS"
@@ -953,6 +960,11 @@ meaning = "Memory range is invalid"
 code = -10
 name = "NOT_FOUND"
 meaning = "Requested object does not exist"
+
+[[world_v1.status_codes]]
+code = -11
+name = "SIGNATURE_INVALID"
+meaning = "Well-formed signature that does not verify (forged or corrupted). Distinct from INVALID_ARGUMENT, which means a malformed call"
 
 [[world_v1.status_codes]]
 code = 1

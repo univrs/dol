@@ -1,3 +1,5 @@
+> **RFC 0002** · Version 0.2.1 · Status: Draft · Supersedes RFC 0001 (0.1.0) · Superseded by RFC 0003 (0.2.2)
+
 # World Kernel & Multiverse Architecture — RFC 0.2.1 (merged, rebased on DOL v0.8.3)
 
 **Status:** Draft. Supersedes the RFC 0.2.0 merge from 5 Dec 2026.
