@@ -108,10 +108,7 @@ impl Run {
         clock: ManualClock,
     ) -> Run {
         let module = Module::new(engine, wat).expect("guest compiles");
-        let mut store = Store::new(
-            engine,
-            HostState::new(policy, config).expect("instance tag"),
-        );
+        let mut store = Store::new(engine, HostState::new(policy, config));
         let instance = linker.instantiate(&mut store, &module).expect("links");
         let memory = instance.get_memory(&mut store, "memory");
         Run {
@@ -258,6 +255,9 @@ pub fn setup_case(case: &Value) -> Run {
     let (mut config, clock) = fixture_config();
     if let Some(n) = setup["asset_latency_polls"].as_u64() {
         config.asset_latency_polls = n as u32;
+    }
+    if let Some(n) = setup["input_queue_cap"].as_u64() {
+        config.input_queue_cap = n as usize;
     }
     let mut policy = match setup["policy_default"].as_str() {
         Some(d) => match decision(d) {

@@ -1,30 +1,36 @@
-//! Generation-tagged handles (§10.8) and per-host instance tags.
+//! Generation-tagged handles (§10.8) in host-wide, owner-tracked slot tables.
 //!
 //! Layout of the u32 (LSB = bit 0), mirrored in `[world_v1.handles]`:
 //!
 //! | bits   | field      | width |
 //! |--------|------------|-------|
 //! | 0..15  | index      | 16    |
-//! | 16..21 | generation | 6     |
-//! | 22..27 | instance   | 6     |
-//! | 28..31 | family     | 4     |
+//! | 16..25 | generation | 10    |
+//! | 26..31 | family     | 6     |
+//!
+//! The host process keeps ONE [`SlotTable`] per family, shared by every
+//! instance. Each live slot records its owning [`InstanceId`], so a handle
+//! presented by any other instance is rejected with STALE_HANDLE exactly,
+//! even when its index, generation and family all match a live slot. A
+//! slot freed at [`MAX_GENERATION`] is retired, never reused (no ABA).
 
-use std::sync::Mutex;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard};
 
 use crate::status::{Status, RESOURCE_LIMIT, STALE_HANDLE};
 
 /// Bit position of the generation field.
 pub const GENERATION_SHIFT: u32 = 16;
-/// Bit position of the instance field.
-pub const INSTANCE_SHIFT: u32 = 22;
 /// Bit position of the family field.
-pub const FAMILY_SHIFT: u32 = 28;
+pub const FAMILY_SHIFT: u32 = 26;
 /// Highest generation; a slot freed at this generation is retired.
-pub const MAX_GENERATION: u8 = 63;
-/// Highest instance tag (tag 0 is never assigned).
-pub const MAX_INSTANCE_TAG: u8 = 63;
+pub const MAX_GENERATION: u16 = 1023;
 /// Highest slot index.
 pub const MAX_INDEX: u32 = 0xFFFF;
+
+const GENERATION_MASK: u32 = 0x3FF;
+const FAMILY_MASK: u32 = 0x3F;
 
 /// Mesh handle family.
 pub const FAMILY_MESH: u8 = 1;
@@ -42,172 +48,232 @@ pub const FAMILY_PHYSICS_BODY: u8 = 5;
 pub struct HandleParts {
     /// Resource family (0 = null).
     pub family: u8,
-    /// Owning instance tag.
-    pub instance: u8,
     /// Slot generation.
-    pub generation: u8,
+    pub generation: u16,
     /// Slot index.
     pub index: u16,
 }
 
 /// Packs handle fields into the wire u32.
 pub fn encode(p: HandleParts) -> u32 {
-    (u32::from(p.family & 0xF) << FAMILY_SHIFT)
-        | (u32::from(p.instance & 0x3F) << INSTANCE_SHIFT)
-        | (u32::from(p.generation & 0x3F) << GENERATION_SHIFT)
+    ((u32::from(p.family) & FAMILY_MASK) << FAMILY_SHIFT)
+        | ((u32::from(p.generation) & GENERATION_MASK) << GENERATION_SHIFT)
         | u32::from(p.index)
 }
 
 /// Unpacks a wire u32.
 pub fn decode(h: u32) -> HandleParts {
     HandleParts {
-        family: (h >> FAMILY_SHIFT) as u8 & 0xF,
-        instance: (h >> INSTANCE_SHIFT) as u8 & 0x3F,
-        generation: (h >> GENERATION_SHIFT) as u8 & 0x3F,
+        family: ((h >> FAMILY_SHIFT) & FAMILY_MASK) as u8,
+        generation: ((h >> GENERATION_SHIFT) & GENERATION_MASK) as u16,
         index: h as u16,
     }
 }
 
-struct Slot<T> {
-    generation: u8,
-    value: Option<T>,
+/// Identity of one VM instance in this host process. Never reused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct InstanceId(u64);
+
+impl InstanceId {
+    /// A fresh, process-unique id.
+    pub fn next() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
 }
 
-/// A per-instance, per-family table of host resources.
-pub struct HandleTable<T> {
+#[derive(Debug)]
+struct Slot {
+    generation: u16,
+    /// `None` when free or retired.
+    owner: Option<InstanceId>,
+}
+
+/// One family's slot table. The host keeps one per family for the whole
+/// process (see [`shared`]); tests may build private ones.
+#[derive(Debug)]
+pub struct SlotTable {
     family: u8,
-    slots: Vec<Slot<T>>,
+    slots: Vec<Slot>,
     free: Vec<u16>,
     live: usize,
-    budget: usize,
 }
 
-impl<T> HandleTable<T> {
-    /// An empty table for `family` holding at most `budget` live entries.
-    pub fn new(family: u8, budget: usize) -> Self {
+impl SlotTable {
+    /// An empty table for `family`.
+    pub const fn new(family: u8) -> Self {
         Self {
             family,
             slots: Vec::new(),
             free: Vec::new(),
             live: 0,
-            budget: budget.min(MAX_INDEX as usize + 1),
         }
     }
 
-    /// Number of live entries.
+    /// Live slots across all instances.
     pub fn live(&self) -> usize {
         self.live
     }
 
-    /// Fails with RESOURCE_LIMIT if one more entry would exceed the budget.
+    /// True if no slot is free and the index space is used up.
+    pub fn is_full(&self) -> bool {
+        self.free.is_empty() && self.slots.len() > MAX_INDEX as usize
+    }
+
+    /// Allocates a slot owned by `owner` and returns its handle.
+    pub fn alloc(&mut self, owner: InstanceId) -> Status<u32> {
+        if self.is_full() {
+            return Err(RESOURCE_LIMIT);
+        }
+        let index = match self.free.pop() {
+            Some(i) => i,
+            None => {
+                self.slots.push(Slot {
+                    generation: 0,
+                    owner: None,
+                });
+                (self.slots.len() - 1) as u16
+            }
+        };
+        let slot = &mut self.slots[index as usize];
+        slot.owner = Some(owner);
+        self.live += 1;
+        Ok(encode(HandleParts {
+            family: self.family,
+            generation: slot.generation,
+            index,
+        }))
+    }
+
+    /// The slot index of `handle` if it is live and owned by `owner`;
+    /// otherwise STALE_HANDLE (null, wrong family, unknown, freed, retired,
+    /// stale generation, or owned by another instance).
+    pub fn index_of(&self, owner: InstanceId, handle: u32) -> Status<u16> {
+        let p = decode(handle);
+        if handle == 0 || p.family != self.family {
+            return Err(STALE_HANDLE);
+        }
+        match self.slots.get(p.index as usize) {
+            Some(s) if s.owner == Some(owner) && s.generation == p.generation => Ok(p.index),
+            _ => Err(STALE_HANDLE),
+        }
+    }
+
+    /// Frees `handle` (owned by `owner`) and returns its slot index.
+    pub fn free(&mut self, owner: InstanceId, handle: u32) -> Status<u16> {
+        let i = self.index_of(owner, handle)?;
+        self.release(i);
+        Ok(i)
+    }
+
+    /// Frees slot `i`: bumps its generation, or retires it at
+    /// [`MAX_GENERATION`].
+    fn release(&mut self, i: u16) {
+        let slot = &mut self.slots[i as usize];
+        if slot.owner.take().is_none() {
+            return;
+        }
+        self.live -= 1;
+        if slot.generation < MAX_GENERATION {
+            slot.generation += 1;
+            self.free.push(i);
+        }
+    }
+}
+
+static SHARED: [Mutex<SlotTable>; 5] = [
+    Mutex::new(SlotTable::new(FAMILY_MESH)),
+    Mutex::new(SlotTable::new(FAMILY_TEXTURE)),
+    Mutex::new(SlotTable::new(FAMILY_MATERIAL)),
+    Mutex::new(SlotTable::new(FAMILY_ASSET_REQUEST)),
+    Mutex::new(SlotTable::new(FAMILY_PHYSICS_BODY)),
+];
+
+/// The process-wide slot table for `family` (1..=5).
+///
+/// # Panics
+///
+/// Panics for a family code the ABI does not define.
+pub fn shared(family: u8) -> MutexGuard<'static, SlotTable> {
+    SHARED[usize::from(family) - 1]
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+/// One instance's view of a family: its values, keyed by slot index, over
+/// the shared [`SlotTable`]. Dropping it frees every slot it still owns.
+pub struct HandleTable<T> {
+    family: u8,
+    owner: InstanceId,
+    values: HashMap<u16, T>,
+    budget: usize,
+}
+
+impl<T> HandleTable<T> {
+    /// An empty view of `family` for `owner`, holding at most `budget`
+    /// live entries.
+    pub fn new(family: u8, owner: InstanceId, budget: usize) -> Self {
+        Self {
+            family,
+            owner,
+            values: HashMap::new(),
+            budget,
+        }
+    }
+
+    /// Number of live entries this instance owns.
+    pub fn live(&self) -> usize {
+        self.values.len()
+    }
+
+    /// Fails with RESOURCE_LIMIT if one more entry would exceed this
+    /// instance's budget or the host-wide index space.
     pub fn check_budget(&self) -> Status<()> {
-        let exhausted = self.free.is_empty() && self.slots.len() > MAX_INDEX as usize;
-        if self.live >= self.budget || exhausted {
+        if self.values.len() >= self.budget || shared(self.family).is_full() {
             return Err(RESOURCE_LIMIT);
         }
         Ok(())
     }
 
     /// Stores `value` and returns its handle.
-    pub fn insert(&mut self, instance: u8, value: T) -> Status<u32> {
-        self.check_budget()?;
-        let index = match self.free.pop() {
-            Some(i) => i,
-            None => {
-                self.slots.push(Slot {
-                    generation: 0,
-                    value: None,
-                });
-                (self.slots.len() - 1) as u16
-            }
-        };
-        let slot = &mut self.slots[index as usize];
-        slot.value = Some(value);
-        self.live += 1;
-        Ok(encode(HandleParts {
-            family: self.family,
-            instance,
-            generation: slot.generation,
-            index,
-        }))
+    pub fn insert(&mut self, value: T) -> Status<u32> {
+        if self.values.len() >= self.budget {
+            return Err(RESOURCE_LIMIT);
+        }
+        let h = shared(self.family).alloc(self.owner)?;
+        self.values.insert(decode(h).index, value);
+        Ok(h)
     }
 
-    fn locate(&self, instance: u8, handle: u32) -> Status<usize> {
-        let p = decode(handle);
-        if handle == 0 || p.family != self.family || p.instance != instance {
-            return Err(STALE_HANDLE);
-        }
-        match self.slots.get(p.index as usize) {
-            Some(s) if s.generation == p.generation && s.value.is_some() => Ok(p.index as usize),
-            _ => Err(STALE_HANDLE),
-        }
+    fn locate(&self, handle: u32) -> Status<u16> {
+        shared(self.family).index_of(self.owner, handle)
     }
 
     /// The live entry for `handle`, or STALE_HANDLE.
-    pub fn get(&self, instance: u8, handle: u32) -> Status<&T> {
-        let i = self.locate(instance, handle)?;
-        Ok(self.slots[i].value.as_ref().unwrap())
+    pub fn get(&self, handle: u32) -> Status<&T> {
+        let i = self.locate(handle)?;
+        self.values.get(&i).ok_or(STALE_HANDLE)
     }
 
     /// Mutable access to the live entry for `handle`, or STALE_HANDLE.
-    pub fn get_mut(&mut self, instance: u8, handle: u32) -> Status<&mut T> {
-        let i = self.locate(instance, handle)?;
-        Ok(self.slots[i].value.as_mut().unwrap())
+    pub fn get_mut(&mut self, handle: u32) -> Status<&mut T> {
+        let i = self.locate(handle)?;
+        self.values.get_mut(&i).ok_or(STALE_HANDLE)
     }
 
-    /// Removes the entry and invalidates `handle`. The slot's generation
-    /// is bumped; a slot already at [`MAX_GENERATION`] is retired forever.
-    pub fn remove(&mut self, instance: u8, handle: u32) -> Status<T> {
-        let i = self.locate(instance, handle)?;
-        let slot = &mut self.slots[i];
-        let value = slot.value.take().unwrap();
-        self.live -= 1;
-        if slot.generation < MAX_GENERATION {
-            slot.generation += 1;
-            self.free.push(i as u16);
-        }
-        Ok(value)
+    /// Removes the entry and invalidates `handle`.
+    pub fn remove(&mut self, handle: u32) -> Status<T> {
+        let i = shared(self.family).free(self.owner, handle)?;
+        self.values.remove(&i).ok_or(STALE_HANDLE)
     }
 }
 
-/// Live-tag bitmap and the next tag to try (round-robin).
-struct Tags {
-    live: u64,
-    next: u8,
-}
-
-static TAGS: Mutex<Tags> = Mutex::new(Tags { live: 0, next: 1 });
-
-/// A process-unique tag for one live instance; released on drop.
-#[derive(Debug)]
-pub struct InstanceTag(u8);
-
-impl InstanceTag {
-    /// Takes the next free tag after the last one handed out, so a freed
-    /// tag is reused as late as possible. `None` if 63 instances are live.
-    pub fn acquire() -> Option<Self> {
-        let mut t = TAGS.lock().unwrap_or_else(|e| e.into_inner());
-        for k in 0..MAX_INSTANCE_TAG {
-            let tag = (t.next - 1 + k) % MAX_INSTANCE_TAG + 1;
-            if t.live & (1 << tag) == 0 {
-                t.live |= 1 << tag;
-                t.next = tag % MAX_INSTANCE_TAG + 1;
-                return Some(Self(tag));
-            }
-        }
-        None
-    }
-
-    /// The tag value (1..=63).
-    pub fn get(&self) -> u8 {
-        self.0
-    }
-}
-
-impl Drop for InstanceTag {
+impl<T> Drop for HandleTable<T> {
     fn drop(&mut self) {
-        let mut t = TAGS.lock().unwrap_or_else(|e| e.into_inner());
-        t.live &= !(1 << self.0);
+        let mut t = shared(self.family);
+        for &i in self.values.keys() {
+            t.release(i);
+        }
     }
 }
 
@@ -218,44 +284,107 @@ mod tests {
     #[test]
     fn encode_decode_roundtrip() {
         let p = HandleParts {
-            family: 15,
-            instance: 63,
-            generation: 63,
+            family: 63,
+            generation: 1023,
             index: 0xFFFF,
         };
         assert_eq!(encode(p), u32::MAX);
         assert_eq!(decode(encode(p)), p);
         let q = HandleParts {
             family: 1,
-            instance: 2,
             generation: 3,
             index: 4,
         };
+        assert_eq!(encode(q), (1 << 26) | (3 << 16) | 4);
         assert_eq!(decode(encode(q)), q);
     }
 
     #[test]
-    fn generation_retires_slot_instead_of_wrapping() {
-        let mut t = HandleTable::new(FAMILY_MESH, 4);
-        let mut h = t.insert(1, ()).unwrap();
+    fn slot_survives_1023_reuses_then_retires() {
+        let me = InstanceId::next();
+        let mut t = SlotTable::new(FAMILY_MESH);
+        let mut h = t.alloc(me).unwrap();
         for _ in 0..MAX_GENERATION {
-            t.remove(1, h).unwrap();
-            let next = t.insert(1, ()).unwrap();
+            t.free(me, h).unwrap();
+            let next = t.alloc(me).unwrap();
             assert_eq!(decode(next).index, decode(h).index);
+            assert_eq!(t.index_of(me, next), Ok(decode(h).index));
             h = next;
         }
         assert_eq!(decode(h).generation, MAX_GENERATION);
-        t.remove(1, h).unwrap();
-        let fresh = t.insert(1, ()).unwrap();
+        // The 1024th free retires the slot.
+        t.free(me, h).unwrap();
+        let fresh = t.alloc(me).unwrap();
         assert_ne!(decode(fresh).index, decode(h).index, "retired slot reused");
-        assert_eq!(t.get(1, h).unwrap_err(), STALE_HANDLE);
+        assert_eq!(t.index_of(me, h), Err(STALE_HANDLE));
+        assert_eq!(t.live(), 1);
+    }
+
+    #[test]
+    fn stale_handle_never_aliases() {
+        let me = InstanceId::next();
+        let mut t = SlotTable::new(FAMILY_TEXTURE);
+        let mut seen = std::collections::HashSet::new();
+        let mut old = Vec::new();
+        for _ in 0..5000 {
+            let h = t.alloc(me).unwrap();
+            assert!(seen.insert(h), "handle {h:#x} issued twice");
+            t.free(me, h).unwrap();
+            old.push(h);
+        }
+        let live = t.alloc(me).unwrap();
+        assert!(seen.insert(live));
+        for h in old {
+            assert_eq!(t.index_of(me, h), Err(STALE_HANDLE), "{h:#x} aliases");
+        }
+    }
+
+    #[test]
+    fn other_instance_rejected_exactly() {
+        let (a, b) = (InstanceId::next(), InstanceId::next());
+        let mut t = SlotTable::new(FAMILY_MATERIAL);
+        let h = t.alloc(a).unwrap();
+        // Same index, generation and family as a live slot, wrong owner.
+        assert_eq!(t.index_of(b, h), Err(STALE_HANDLE));
+        assert_eq!(t.free(b, h), Err(STALE_HANDLE));
+        assert_eq!(t.index_of(a, h), Ok(decode(h).index));
+        let hb = t.alloc(b).unwrap();
+        assert_ne!(decode(hb).index, decode(h).index, "index space is shared");
+        assert_eq!(t.index_of(a, hb), Err(STALE_HANDLE));
+    }
+
+    #[test]
+    fn index_space_exhaustion_is_resource_limit() {
+        let me = InstanceId::next();
+        let mut t = SlotTable::new(FAMILY_MESH);
+        for _ in 0..=MAX_INDEX {
+            t.alloc(me).unwrap();
+        }
+        assert!(t.is_full());
+        assert_eq!(t.alloc(me), Err(RESOURCE_LIMIT));
     }
 
     #[test]
     fn budget_is_enforced() {
-        let mut t = HandleTable::new(FAMILY_TEXTURE, 2);
-        t.insert(1, 0u8).unwrap();
-        t.insert(1, 0u8).unwrap();
-        assert_eq!(t.insert(1, 0u8), Err(RESOURCE_LIMIT));
+        let mut t = HandleTable::new(FAMILY_TEXTURE, InstanceId::next(), 2);
+        t.insert(0u8).unwrap();
+        t.insert(0u8).unwrap();
+        assert_eq!(t.insert(0u8), Err(RESOURCE_LIMIT));
+    }
+
+    #[test]
+    fn dropping_an_instance_frees_its_slots() {
+        // Physics bodies are never allocated by the host, so this test owns
+        // the shared table for that family.
+        let mut t = HandleTable::new(FAMILY_PHYSICS_BODY, InstanceId::next(), 8);
+        let h = t.insert(()).unwrap();
+        assert_eq!(shared(FAMILY_PHYSICS_BODY).live(), 1);
+        drop(t);
+        assert_eq!(shared(FAMILY_PHYSICS_BODY).live(), 0);
+        let mut u = HandleTable::new(FAMILY_PHYSICS_BODY, InstanceId::next(), 8);
+        let h2 = u.insert(()).unwrap();
+        assert_eq!(decode(h2).index, decode(h).index);
+        assert_eq!(decode(h2).generation, decode(h).generation + 1);
+        assert_eq!(u.get(h), Err(STALE_HANDLE));
     }
 }

@@ -98,8 +98,6 @@ pub struct HandleSpec {
     pub null: u32,
     /// Highest generation before a slot is retired.
     pub max_generation: u32,
-    /// Highest instance tag.
-    pub max_instance_tags: u32,
     /// Highest slot index.
     pub max_index: u32,
 }

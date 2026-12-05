@@ -327,12 +327,23 @@ fn world_v1_follows_abi_conventions() {
 }
 
 /// Negative oracle (§6.4): `host_frame_reset` is not in the stable ABI.
+/// It was excluded from `vudo_world_v1` for good in ABI review
+/// (2026-12-05); prose may say so, but no import may declare it.
 #[test]
 fn host_frame_reset_is_absent() {
-    assert!(!ABI_TOML
-        .lines()
-        .filter(|l| !l.trim_start().starts_with('#'))
-        .any(|l| l.contains("host_frame_reset")));
+    let doc = doc();
+    for key in ["legacy.functions", "world_v1.functions"] {
+        for t in &doc.arrays[key] {
+            assert_ne!(t.str("name"), "host_frame_reset", "{key}");
+        }
+    }
+    // Outside comments, the name may appear only in free-text `notes`.
+    for l in ABI_TOML.lines().map(str::trim_start) {
+        if l.starts_with('#') || l.starts_with("notes = ") {
+            continue;
+        }
+        assert!(!l.contains("host_frame_reset"), "{l}");
+    }
 }
 
 /// Negative oracle (§10.2): no world_v1 function reuses a legacy name.
@@ -368,7 +379,8 @@ fn world_v1_is_not_yet_linkable_from_dol() {
     }
 }
 
-/// §10.5 status table: codes and names exactly as in the RFC.
+/// §10.5 status table: codes and names exactly as in the RFC, plus
+/// `-11 SIGNATURE_INVALID` added in ABI review (2026-12-05).
 #[test]
 fn world_v1_status_codes_match_section_10_5() {
     let expected = [
@@ -383,6 +395,7 @@ fn world_v1_status_codes_match_section_10_5() {
         (-8, "BUFFER_TOO_SMALL"),
         (-9, "OUT_OF_BOUNDS"),
         (-10, "NOT_FOUND"),
+        (-11, "SIGNATURE_INVALID"),
         (1, "PENDING"),
     ];
     let doc = doc();

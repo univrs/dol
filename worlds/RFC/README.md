@@ -1,0 +1,11 @@
+# World Kernel RFCs
+
+Files use stable sequential numbers (`NNNN-slug.md`). The version lives in each file's header line, never in the filename, so references survive revisions. Revise an RFC in place and bump the version in its header; start a new number only for a new document.
+
+| RFC | Title | Version | Status |
+|---|---|---|---|
+| [0001](0001-world-kernel.md) | World Kernel & Multiverse Execution Architecture | 0.1.0 | Superseded by 0002 |
+| [0002](0002-world-kernel-rebased-dol-0.8.3.md) | World Kernel & Multiverse Architecture, rebased on DOL 0.8.3 | 0.2.1 | Superseded by 0003 |
+| [0003](0003-correctness-execution-contract.md) | Correctness and Execution Contract | 0.2.2 | **Normative baseline** |
+
+Note: RFC 0003 §20 sketches `0001-world-kernel.md` / `0002-correctness-execution-contract.md`. All three historical documents are kept, so the contract is 0003. §20's example list is illustrative and is not edited.

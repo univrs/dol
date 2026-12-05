@@ -1,3 +1,5 @@
+> **RFC 0001** · Version 0.1.0 · Status: Draft · Superseded by RFC 0002 (0.2.1)
+
 DOL RFC: World Kernel & Multiverse Execution Architecture
 
 Version: 0.1.0

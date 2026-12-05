@@ -1,3 +1,5 @@
+> **RFC 0003** · Version 0.2.2 · Status: Draft (normative baseline) · Supersedes RFC 0002 (0.2.1)
+
 I’ve structured 0.2.2 as a normative revision rather than another architectural brainstorm. It tightens the execution contract, makes fixed-point arithmetic the authoritative default until deterministic floating-point is proven, separates committed state from external effects, and establishes explicit freeze gates for the kernel, memory model, and host ABI.
 
 The key distinction: the architecture can continue evolving, but the frozen contracts cannot silently change. New capabilities must be added through versioned extensions.
