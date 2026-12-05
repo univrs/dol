@@ -9,7 +9,16 @@ Releases 0.2.3, 0.3.1, 0.4.0, 0.4.1, 0.6.0, 0.7.0, 0.7.1 and 0.7.2 were tagged w
 entries; see `git log` between the tags for their changes. Dates below are git tag dates
 (0.8.x: crates.io publish dates).
 
-## [Unreleased]
+## [0.8.3] - 2026-12-04
+
+### Added
+- `host_network_recv` in the VUDO host ABI table, in lock-step with the VM linker - DOL Spirits can now receive on the mesh, not only connect/listen/broadcast (#58).
+- Lambdas and closures on the HIR->WASM path (#57).
+- Lists, tuples and `for`-in-list on the HIR emitter path (#56).
+- HIR function-body emitter; free functions now route through HIR->WASM with a per-function AST fallback (#54).
+- Loops represented in HIR - `loop`/`while`/`for` no longer run exactly once; tuples and lists are first-class in HIR (#53).
+- `string` and `u64` in gene layouts and host calls (#50).
+
 
 ### Changed
 - Packaging: the published crate now contains only `src/`, `Cargo.toml`, `README.md`, `CHANGELOG.md` and the licence files. dol 0.8.2 shipped 734 files, including internal notes, prototypes and sibling apps.
