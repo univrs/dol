@@ -9,7 +9,7 @@ RFC 0003 Phase P5, "Spatial: sectors, transforms, movement". This is the God's-e
 | | |
 |---|---|
 | File | `worlds/spirits/orrery/orrery.wasm` (committed) |
-| SHA-256 | `7d11088b6238abba483c269dc4b3d184f750ef4ef6cd5ef6f73128add19c5a1f` |
+| SHA-256 | `c2b3bf0ef9848ad76caf9394448132f9235cb14146919a43012c7090a9dfaf89` |
 | Toolchain | Rust 1.99.1, `wasm32-unknown-unknown` (pinned in `rust-toolchain.toml`) |
 | Imports | the six `vudo_world_v1` calls of the runtime (time, input poll, surface info, create mesh, create material, submit) |
 | Exports | the 17 `world.core.v1` exports of `export_spirit!` (runtime README) |
@@ -20,6 +20,12 @@ cd worlds/spirits/orrery
 ./build.sh          # build, overwrite orrery.wasm, print its SHA-256
 ./build.sh --check  # CI drift check
 ```
+
+## World definition (`world.dol`, RFC 0004 D0)
+
+The world is declared in DOL in [`world.dol`](world.dol): the component shapes (`Spatial`, `TransformA`, `WorldPosA`, `QuatA`, `Planet`), the manifest facts (name and version from the `module` header, 60 Hz, catch-up, seed, hierarchy depth, the exports and the capability families), the budgets, the kinds and fixed entities, avatar speeds, the ground patch, the star, the planet catalogue, the belt, and the look (colours, materials, lights, mesh detail, camera start). `build.rs` parses it with `metadol` through `../world-dol` and writes the consts to `$OUT_DIR/world_dol.rs`, which `src/lib.rs` includes as `orrery_spirit::world_dol`. `src/world.rs` is the genesis algorithm and reads every number it uses from there. A malformed `world.dol` fails the build with `world.dol:<line>:<column>: <problem>`.
+
+`tests/world_dol.rs` compares the manifest, the catalogue and the spawned system with a fresh parse of `world.dol`, and checks the malformed-file errors. `worlds/host/native/tests/spirit_orrery.rs` (`o01`) checks the declared exports and capability families against `orrery.wasm`. The build-dependency uses the published `dol = "=0.8.3"` parser, so the build stays independent of the checkout path (cube README, "Reproducible build").
 
 ## World (`src/world.rs`)
 

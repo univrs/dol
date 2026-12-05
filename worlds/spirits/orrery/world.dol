@@ -1,0 +1,307 @@
+// The orrery world (RFC 0003 P5, God's-eye showcase), defined in DOL
+// (RFC 0004 D0).
+//
+// build.rs reads this file with metadol and generates the Rust consts in
+// $OUT_DIR/world_dol.rs (module `orrery_spirit::world_dol`). Each `gen` whose
+// fields all have values becomes one Rust module of consts; a `gen` without
+// values is a shape (a component or record). Rules and the system are
+// descriptive. See worlds/spirits/world-dol for the rules.
+//
+// The genesis algorithm (hierarchy, seeded phases, asteroid placement) is
+// Rust in src/world.rs; it reads every number it uses from here. Changing a
+// value changes the world: the golden state hash in
+// worlds/conformance/spirit_orrery/ will no longer match.
+//
+// Check: cargo run --features cli --bin dol-check -- worlds/spirits/orrery/world.dol --typecheck
+
+module spirit.orrery @ 0.1.0
+
+// ---- Components and records (shapes) --------------------------------------
+
+gen WorldPosA {
+  has sector: (i64, i64, i64)
+  has local: (i32, i32, i32)
+}
+
+docs {
+  A sector-relative position: a 1024 m sector index per axis plus a Q16.16
+  offset inside the sector. Positions span 10^9 m without losing precision.
+}
+
+gen QuatA {
+  has x: i32
+  has y: i32
+  has z: i32
+  has w: i32
+}
+
+docs {
+  A rotation as a fixed-point unit quaternion (2^30 = 1).
+}
+
+gen TransformA {
+  has pos: WorldPosA
+  has rot: QuatA
+  has scale: i32
+}
+
+docs {
+  A local transform: position, rotation and a uniform Q16.16 scale.
+}
+
+gen Spatial {
+  has kind: u32
+  has local: TransformA
+  has spin_phase: u32
+  has spin_rate: i32
+}
+
+docs {
+  Every orrery entity's component: a kind tag (orrery.kinds), the transform
+  relative to its parent, and a yaw spin in binary angle units per tick
+  (2^32 per turn). Orbits are parent spin plus child offset.
+}
+
+gen Planet {
+  has orbit_m: i64
+  has period: i64
+  has radius_m: i32
+  has spin: i64
+  has incl: i64
+  has moons: Vec<(i64, i32, i64)>
+}
+
+docs {
+  One catalogue planet: orbit radius (m), orbit period (ticks), radius (m,
+  at most 32767 so it fits a Q16.16 scale), spin period (ticks, negative =
+  retrograde), orbit inclination (tenths of a degree) and its moons as
+  (distance m, radius m, period ticks).
+}
+
+// ---- Manifest -------------------------------------------------------------
+
+gen orrery.manifest {
+  has fixed_hz: u32 = 60
+  has max_catchup_steps: u32 = 4
+  has rng_seed_hex: string = "0DDE5EED00000005"
+  has bounds_raw: i32 = 65536
+  has gravity_raw: (i32, i32, i32) = (0, 0, 0)
+  has max_hierarchy_depth: u32 = 8
+  has exports: Vec<string> = [
+    "init", "tick", "frame", "state_hash_ptr", "world_tick",
+    "snapshot", "snapshot_ptr", "scratch_ptr", "restore",
+    "input_log_ptr", "input_log_len", "set_replay",
+    "set_focus", "inspect", "inspect_ptr", "render_status"
+  ]
+  has capabilities: Vec<string> = ["world_time", "world_input", "world_render"]
+}
+
+docs {
+  World manifest facts. The world name and version are the module header.
+  The world ticks at fixed_hz and catches up at most max_catchup_steps ticks
+  per frame. rng_seed_hex is the u64 RNG seed as hex (DOL integers are i64
+  and have no hex form); it seeds orbit phases and the asteroid belt.
+  bounds_raw is unused by spatial worlds (1 m). Gravity is zero. The
+  hierarchy is at most max_hierarchy_depth deep. exports are the
+  world.core.v1 exports of orrery.wasm and capabilities the vudo_world_v1
+  families it imports (RFC 0004 C1 names).
+}
+
+gen orrery.budgets {
+  has initial_wasm_pages: u32 = 16
+  has persistent_arena_bytes: u32 = 294912
+  has simulation_arena_bytes: u32 = 294912
+  has frame_arena_bytes: u32 = 81920
+  has max_entities: u32 = 1536
+  has max_components: u32 = 4608
+  has max_staged_effects: u32 = 1
+  has max_render_items: u32 = 1536
+  has max_lights: u32 = 4
+  has max_uploads_per_frame: u32 = 16
+  has max_fuel_per_tick: u64 = 8192
+}
+
+docs {
+  The kernel budgets of the orrery (WorldManifest.budgets), sized for its
+  1,064 entities with headroom.
+}
+
+// ---- Content --------------------------------------------------------------
+
+gen orrery.kinds {
+  has star: u32 = 1
+  has planet: u32 = 2
+  has moon: u32 = 3
+  has asteroid: u32 = 4
+  has avatar: u32 = 5
+  has ground: u32 = 6
+  has frame: u32 = 7
+}
+
+docs {
+  Spatial kind tags (Spatial.kind, InspectorFrame kind). A frame is an
+  invisible orbit pivot or tilt and is not drawn.
+}
+
+gen orrery.entities {
+  has ground: u32 = 0
+  has avatar: u32 = 1
+  has star: u32 = 2
+}
+
+docs {
+  Entity indices (generation 0), fixed by the genesis order: the ground
+  patch, the avatar, then the star; planets, moons and the belt follow.
+}
+
+gen orrery.avatar {
+  has walk_raw: i32 = 6554
+  has run_raw: i32 = 4 * walk_raw
+}
+
+docs {
+  Avatar movement per tick, Q16.16 raw: walking 0.1 m (6 m/s), running
+  (Shift) four times that. Movement is relative to the camera's quantized
+  heading, which is logged with the intent.
+}
+
+gen orrery.ground {
+  has centre_m: (i64, i64, i64) = (512, -20480, 70000)
+  has edge_m: i32 = 64
+}
+
+docs {
+  The ground patch the avatar walks on. Its centre x = 512 m is exactly the
+  +x sector edge (it normalizes to sector 1, local -512 m), so walking on
+  it crosses sectors. It is the unit quad scaled to edge_m. The avatar
+  spawns 0.5 m above its centre.
+}
+
+gen orrery.star {
+  has radius_m: i32 = 30000
+  has spin_period: i64 = 7200
+}
+
+docs {
+  The star at the origin: radius in metres and spin period in ticks.
+}
+
+gen orrery.catalogue {
+  has planets: Vec<Planet> = [
+    Planet { orbit_m: 20000000, period: 3600, radius_m: 2500, spin: 1800, incl: 7, moons: [] },
+    Planet { orbit_m: 45000000, period: 7200, radius_m: 6000, spin: -2400, incl: 34,
+             moons: [(200000, 900, 900)] },
+    Planet { orbit_m: 90000000, period: 12000, radius_m: 6400, spin: 600, incl: 0,
+             moons: [(380000, 1700, 1600)] },
+    Planet { orbit_m: 160000000, period: 20000, radius_m: 3400, spin: 640, incl: 18,
+             moons: [(90000, 600, 500), (230000, 500, -1300)] },
+    Planet { orbit_m: 400000000, period: 40000, radius_m: 30000, spin: 300, incl: 13,
+             moons: [(420000, 1800, 700), (670000, 1500, 1100),
+                     (1070000, 2600, 2000), (1880000, 2400, 3600)] },
+    Planet { orbit_m: 650000000, period: 60000, radius_m: 26000, spin: 320, incl: 25,
+             moons: [(530000, 800, 800), (1220000, 2500, 2400), (3560000, 700, -6000)] },
+    Planet { orbit_m: 900000000, period: 90000, radius_m: 16000, spin: -450, incl: 8,
+             moons: [(130000, 400, 700), (580000, 800, 1900)] },
+    Planet { orbit_m: 1300000000, period: 130000, radius_m: 15000, spin: 430, incl: 18,
+             moons: [(350000, 1350, -1000)] }
+  ]
+}
+
+docs {
+  The planet catalogue, innermost first. The outermost orbit is 1.3e9 m.
+  Each planet hangs under a tilt frame and an orbit pivot that starts at a
+  seeded phase; each moon under a pivot that cancels the planet's spin.
+  Moon offsets and sizes are stored in planet radii, so the planet's scale
+  carries them.
+}
+
+gen orrery.belt {
+  has inner_m: i64 = 220000000
+  has outer_m: i64 = 290000000
+  has incl: i64 = 20
+  has bands: u32 = 8
+  has asteroids_per_band: u32 = 125
+  has band_period: i64 = 26000
+  has band_period_step: i64 = 2500
+  has half_thickness_m: i64 = 1500000
+  has size_m: (i64, i64) = (150, 900)
+  has tumble_period: (i64, i64) = (240, 1200)
+}
+
+docs {
+  The asteroid belt between inner_m and outer_m, inclined incl tenths of a
+  degree: bands rings of asteroids_per_band asteroids. Band b orbits in
+  band_period + band_period_step * b ticks, so inner bands are faster. Each
+  asteroid gets a seeded radius, angle, height within half_thickness_m,
+  size in [size_m.0, size_m.1) m and a tumble period in [tumble_period.0,
+  tumble_period.1) ticks with a seeded direction.
+}
+
+gen orrery.look {
+  has start_distance_m: f64 = 12.0
+  has sphere_subdivisions: u32 = 3
+  has rock_subdivisions: u32 = 1
+  has star_rgb: (u8, u8, u8) = (244, 215, 124)
+  has star_material: (u8, u8) = (0, 40)
+  has planet_rgb: (u8, u8, u8) = (60, 140, 140)
+  has planet_material: (u8, u8) = (16, 180)
+  has moon_rgb: (u8, u8, u8) = (243, 236, 216)
+  has moon_material: (u8, u8) = (0, 220)
+  has asteroid_rgb: (u8, u8, u8) = (185, 160, 108)
+  has asteroid_material: (u8, u8) = (32, 240)
+  has avatar_rgb: (u8, u8, u8) = (232, 194, 90)
+  has avatar_material: (u8, u8) = (64, 112)
+  has ground_rgb: (u8, u8, u8) = (20, 60, 60)
+  has ground_material: (u8, u8) = (0, 230)
+  has star_light_intensity: f32 = 1.0
+  has fill_rgb: (u8, u8, u8) = (243, 236, 216)
+  has fill_direction: (f32, f32, f32) = (-0.3, -1.0, -0.2)
+  has fill_intensity: f32 = 0.25
+}
+
+docs {
+  Presentation only; never part of the state hash. The camera starts
+  start_distance_m from the avatar. Stars, planets and moons are
+  icospheres, asteroids coarse rocks. Colours are sRGB bytes in the Univrs
+  palette: star bright gold #f4d77c, planets teal #3c8c8c, moons cream
+  #f3ecd8, asteroids dim gold #b9a06c, avatar gold #e8c25a, ground deep teal
+  #143c3c. Materials are (metallic, roughness) bytes. The star is a point
+  light; a weak cream directional fill light keeps the night side visible.
+}
+
+// ---- Laws -----------------------------------------------------------------
+
+rule orrery.genesis {
+  genesis requires tick
+  hierarchy never changes
+}
+
+docs {
+  The whole system is spawned on tick 1 by orrery.presim.genesis, from the
+  world RNG and the tables above, one fuel per entity. Afterwards only
+  spins and the avatar move: the hierarchy never changes.
+}
+
+rule orrery.deterministic {
+  state_hash matches replay
+}
+
+docs {
+  Integer only: the same genesis and movement run in orrery.wasm and in
+  headless replay, so the logged session reproduces its state hash bit for
+  bit. The camera never reaches authoritative state.
+}
+
+// ---- System ---------------------------------------------------------------
+
+system spirit.orrery @ 0.1.0 {
+  requires world.kernel >= 0.1.0
+  requires spirit.runtime >= 0.1.0
+}
+
+docs {
+  The orrery Spirit: a seeded star system as a fixed-point transform
+  hierarchy across sectors, a walking avatar and a God's-eye camera.
+  Track A: the behaviour is Rust (worlds/spirits/orrery/src) on the shared
+  Spirit runtime.
+}

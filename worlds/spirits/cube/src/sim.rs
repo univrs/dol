@@ -14,44 +14,44 @@ use world_kernel::{
     WorldManifest,
 };
 
-use crate::content::Cube;
+use crate::world_dol::{budgets, entities, manifest as m, motion, NAME};
 
 /// Player key of the single local player (PlayerKeyBytes).
 pub const PLAYER: [u8; 32] = log::PLAYER;
 /// Host identity used to derive the instance id. v1 has no host import for
 /// an instance id, so every host (and replay) uses this fixed value.
 pub const HOST: HostId = HostId([0; 32]);
-/// Cube speed per held axis: 1/8 m per tick (7.5 m/s), Q16.16 raw.
-pub const SPEED_RAW: i32 = 1 << 13;
-/// Cube spawn position: centre 0.5 m above the ground plane.
-pub const SPAWN_POSITION: Vec3 = Vec3::from_raw(0, 1 << 15, 0);
-/// World bounds per axis: ±15.5 m (the cube stays on the 32 m ground).
-pub const BOUNDS: Fixed = Fixed::from_raw(31 << 15);
+/// Cube speed per held axis, Q16.16 raw (`world.dol` `cube.motion`).
+pub const SPEED_RAW: i32 = motion::SPEED_RAW;
+/// Cube spawn position (`world.dol` `cube.motion.spawn_raw`).
+pub const SPAWN_POSITION: Vec3 = vec3_raw(motion::SPAWN_RAW);
+/// World bounds per axis (`world.dol` `cube.manifest.bounds_raw`).
+pub const BOUNDS: Fixed = Fixed::from_raw(m::BOUNDS_RAW);
 
-/// The cube world manifest. Gravity is zero: the cube slides on the ground.
+/// The cube world manifest (`world.dol` `cube.manifest`, `cube.budgets`).
 pub fn manifest() -> WorldManifest {
     WorldManifest {
-        name: "spirit.cube".to_string(),
+        name: NAME.to_string(),
         profile_id: PROFILE_A_ID,
         profile_version: PROFILE_A_VERSION,
-        tick_rate_hz: 60,
-        max_catchup_steps: 4,
+        tick_rate_hz: m::FIXED_HZ,
+        max_catchup_steps: m::MAX_CATCHUP_STEPS,
         budgets: Budgets {
-            initial_wasm_pages: 1,
-            persistent_arena_bytes: 16384,
-            simulation_arena_bytes: 16384,
-            frame_arena_bytes: 16384,
-            max_entities: 4,
-            max_components: 8,
-            max_staged_effects: 1,
-            max_render_items: 4,
-            max_lights: 2,
-            max_uploads_per_frame: 4,
-            max_fuel_per_tick: 64,
+            initial_wasm_pages: budgets::INITIAL_WASM_PAGES,
+            persistent_arena_bytes: budgets::PERSISTENT_ARENA_BYTES,
+            simulation_arena_bytes: budgets::SIMULATION_ARENA_BYTES,
+            frame_arena_bytes: budgets::FRAME_ARENA_BYTES,
+            max_entities: budgets::MAX_ENTITIES,
+            max_components: budgets::MAX_COMPONENTS,
+            max_staged_effects: budgets::MAX_STAGED_EFFECTS,
+            max_render_items: budgets::MAX_RENDER_ITEMS,
+            max_lights: budgets::MAX_LIGHTS,
+            max_uploads_per_frame: budgets::MAX_UPLOADS_PER_FRAME,
+            max_fuel_per_tick: budgets::MAX_FUEL_PER_TICK,
         },
         bounds: BOUNDS,
-        gravity: Vec3::ZERO,
-        rng_seed: 0xC0BE_5EED_0000_0001,
+        gravity: GRAVITY,
+        rng_seed: RNG_SEED,
         spatial: None,
     }
 }
@@ -63,11 +63,25 @@ pub fn new_world() -> World {
     World::initialize(m, instance, core_systems()).expect("cube manifest is valid")
 }
 
-/// The cube entity: the first spawn into an empty world.
+/// The cube entity: the first spawn into an empty world
+/// (`world.dol` `cube.entities.cube`).
 pub const CUBE: EntityId = EntityId {
-    index: 0,
+    index: entities::CUBE,
     generation: 0,
 };
+
+/// The world RNG seed (`world.dol` `cube.manifest.rng_seed_hex`).
+pub const RNG_SEED: u64 = match u64::from_str_radix(m::RNG_SEED_HEX, 16) {
+    Ok(seed) => seed,
+    Err(_) => panic!("world.dol: cube.manifest.rng_seed_hex is not hex"),
+};
+
+/// Gravity (`world.dol` `cube.manifest.gravity_raw`): zero, the cube slides.
+pub const GRAVITY: Vec3 = vec3_raw(m::GRAVITY_RAW);
+
+const fn vec3_raw(v: (i32, i32, i32)) -> Vec3 {
+    Vec3::from_raw(v.0, v.1, v.2)
+}
 
 fn vec3(v: [i32; 3]) -> Vec3 {
     Vec3::from_raw(v[0], v[1], v[2])
@@ -93,12 +107,12 @@ pub fn inputs(rec: &LogRecord) -> Vec<InputRecord> {
 
 /// Run one logged tick on `world`.
 pub fn apply(world: &mut World, rec: &LogRecord) -> Result<(), TickError> {
-    spirit_runtime::spirit::apply::<Cube>(world, rec)
+    spirit_runtime::spirit::apply::<crate::content::Cube>(world, rec)
 }
 
 /// Replay a `VCIL` log on a fresh world, without any host: no time, input
 /// or render capability is involved. Returns the world after the last
 /// record; its `state_hash()` equals the recording guest's.
 pub fn replay(bytes: &[u8]) -> Result<World, ReplayError> {
-    rt_replay::replay::<Cube>(bytes)
+    rt_replay::replay::<crate::content::Cube>(bytes)
 }

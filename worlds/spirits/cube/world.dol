@@ -1,0 +1,158 @@
+// The cube world (RFC 0003 P4), defined in DOL (RFC 0004 D0).
+//
+// build.rs reads this file with metadol and generates the Rust consts in
+// $OUT_DIR/world_dol.rs (module `cube_spirit::world_dol`). Each `gen` whose
+// fields all have values becomes one Rust module of consts; a `gen` without
+// values is a shape (a component or record). Rules and the system are
+// descriptive. See worlds/spirits/world-dol for the rules.
+//
+// Changing a value here changes the world: the golden state hash in
+// worlds/conformance/spirit_cube/ will no longer match.
+//
+// Check: cargo run --features cli --bin dol-check -- worlds/spirits/cube/world.dol --typecheck
+
+module spirit.cube @ 0.1.0
+
+// ---- Components (shapes) --------------------------------------------------
+
+gen Vec3Q {
+  has x: i32
+  has y: i32
+  has z: i32
+}
+
+docs {
+  A position or velocity in Q16.16 fixed point: one raw i32 per axis,
+  65536 = 1 m (per tick, for a velocity). The kernel's Vec3.
+}
+
+gen Body {
+  has position: Vec3Q
+  has velocity: Vec3Q
+}
+
+docs {
+  The cube's only component: the kernel body. Its position and velocity
+  are all the authoritative state the cube has; the state hash covers them.
+}
+
+// ---- Manifest -------------------------------------------------------------
+
+gen cube.manifest {
+  has fixed_hz: u32 = 60
+  has max_catchup_steps: u32 = 4
+  has rng_seed_hex: string = "C0BE5EED00000001"
+  has bounds_raw: i32 = 31 * 32768
+  has gravity_raw: (i32, i32, i32) = (0, 0, 0)
+  has exports: Vec<string> = [
+    "init", "tick", "frame", "state_hash_ptr", "world_tick",
+    "snapshot", "snapshot_ptr", "scratch_ptr", "restore",
+    "input_log_ptr", "input_log_len", "set_replay",
+    "set_focus", "inspect", "inspect_ptr", "render_status"
+  ]
+  has capabilities: Vec<string> = ["world_time", "world_input", "world_render"]
+}
+
+docs {
+  World manifest facts. The world name and version are the module header.
+  The world ticks at fixed_hz and catches up at most max_catchup_steps
+  ticks per frame. rng_seed_hex is the u64 RNG seed as hex (DOL integers
+  are i64 and have no hex form). bounds_raw is the half-extent per axis in
+  Q16.16 (15.5 m: the cube stays on the 32 m ground). Gravity is zero: the
+  cube slides. exports are the world.core.v1 exports of cube.wasm and
+  capabilities the vudo_world_v1 families it imports (RFC 0004 C1 names).
+}
+
+gen cube.budgets {
+  has initial_wasm_pages: u32 = 1
+  has persistent_arena_bytes: u32 = 16384
+  has simulation_arena_bytes: u32 = 16384
+  has frame_arena_bytes: u32 = 16384
+  has max_entities: u32 = 4
+  has max_components: u32 = 8
+  has max_staged_effects: u32 = 1
+  has max_render_items: u32 = 4
+  has max_lights: u32 = 2
+  has max_uploads_per_frame: u32 = 4
+  has max_fuel_per_tick: u64 = 64
+}
+
+docs {
+  The kernel budgets of the cube world (WorldManifest.budgets): one wasm
+  page, 16 KiB arenas, room for a few entities, render items and lights.
+}
+
+// ---- Content --------------------------------------------------------------
+
+gen cube.entities {
+  has cube: u32 = 0
+}
+
+docs {
+  Entity indices (generation 0). The cube is the first spawn into the
+  empty world, so it is entity 0.
+}
+
+gen cube.motion {
+  has speed_raw: i32 = 8192
+  has spawn_raw: (i32, i32, i32) = (0, 32768, 0)
+}
+
+docs {
+  Movement. Each held axis moves the cube speed_raw per tick: 1/8 m per
+  tick, 7.5 m/s. Tick 1 spawns the cube with its centre at spawn_raw,
+  0.5 m above the ground plane. Both are Q16.16 raw.
+}
+
+gen cube.look {
+  has cube_rgb: (u8, u8, u8) = (232, 194, 90)
+  has cube_material: (u8, u8) = (64, 112)
+  has ground_rgb: (u8, u8, u8) = (20, 60, 60)
+  has ground_material: (u8, u8) = (0, 230)
+  has ground_scale: (f32, f32, f32) = (32.0, 1.0, 32.0)
+  has sun_rgb: (u8, u8, u8) = (243, 236, 216)
+  has sun_direction: (f32, f32, f32) = (-0.4, -1.0, -0.3)
+  has sun_intensity: f32 = 1.0
+}
+
+docs {
+  Presentation only; never part of the state hash. Colours are sRGB bytes
+  in the Univrs palette: the cube is gold #e8c25a, the ground deep teal
+  #143c3c, the sun cream #f3ecd8. Materials are (metallic, roughness)
+  bytes. The ground is the unit quad scaled to 32 m by 32 m, lit by one
+  directional sun.
+}
+
+// ---- Laws -----------------------------------------------------------------
+
+rule cube.bounded {
+  cube never escapes
+}
+
+docs {
+  The kernel clamps the cube's position to the manifest bounds on every
+  axis, so it never leaves the ground.
+}
+
+rule cube.deterministic {
+  state_hash matches replay
+}
+
+docs {
+  The state hash depends only on the kernel, this world definition and the
+  logged input. Replaying the kernel-input log headlessly reproduces it bit
+  for bit; rendering and the camera never change it.
+}
+
+// ---- System ---------------------------------------------------------------
+
+system spirit.cube @ 0.1.0 {
+  requires world.kernel >= 0.1.0
+  requires spirit.runtime >= 0.1.0
+}
+
+docs {
+  The cube Spirit: one gold cube on a teal ground, moved by WASD through
+  the kernel's SetVelocity command, with an orbit camera. Track A: the
+  behaviour is Rust (worlds/spirits/cube/src) on the shared Spirit runtime.
+}

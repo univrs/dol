@@ -16,24 +16,24 @@ use world_kernel::{
 
 use crate::world::{self, kind, AVATAR, RUN_RAW, STAR, WALK_RAW};
 
-/// Initial camera distance from the avatar, metres.
-pub const START_DISTANCE: f64 = 12.0;
+/// Initial camera distance from the avatar, metres (`orrery.look`).
+pub const START_DISTANCE: f64 = look::START_DISTANCE_M;
 
-/// Colours by kind (Univrs palette: gold on near-black, teal, cream).
+/// Colours by kind (`world.dol` `orrery.look`, Univrs palette).
 pub mod colour {
-    use spirit_runtime::mesh::rgba8;
+    use super::{look, rgb};
     /// Star: bright gold.
-    pub const STAR: u32 = rgba8(0xF4, 0xD7, 0x7C);
+    pub const STAR: u32 = rgb(look::STAR_RGB);
     /// Planets: teal.
-    pub const PLANET: u32 = rgba8(0x3C, 0x8C, 0x8C);
+    pub const PLANET: u32 = rgb(look::PLANET_RGB);
     /// Moons: warm cream.
-    pub const MOON: u32 = rgba8(0xF3, 0xEC, 0xD8);
+    pub const MOON: u32 = rgb(look::MOON_RGB);
     /// Asteroids: dim gold.
-    pub const ASTEROID: u32 = rgba8(0xB9, 0xA0, 0x6C);
+    pub const ASTEROID: u32 = rgb(look::ASTEROID_RGB);
     /// Avatar: gold.
-    pub const AVATAR: u32 = rgba8(0xE8, 0xC2, 0x5A);
+    pub const AVATAR: u32 = rgb(look::AVATAR_RGB);
     /// Ground: deep teal.
-    pub const GROUND: u32 = rgba8(0x14, 0x3C, 0x3C);
+    pub const GROUND: u32 = rgb(look::GROUND_RGB);
 }
 
 /// Held keys → move intent bits; opposite keys cancel.
@@ -113,14 +113,14 @@ impl Content for Orrery {
                     kind: LIGHT_POINT,
                     color_rgba8: colour::STAR,
                     vector: [0.0; 3],
-                    intensity: 1.0,
+                    intensity: look::STAR_LIGHT_INTENSITY,
                     range: 0.0,
                 },
                 RenderLight {
                     kind: LIGHT_DIRECTIONAL,
-                    color_rgba8: mesh::SUN_RGBA8,
-                    vector: [-0.3, -1.0, -0.2],
-                    intensity: 0.25,
+                    color_rgba8: FILL_RGBA8,
+                    vector: [FILL_DIR.0, FILL_DIR.1, FILL_DIR.2],
+                    intensity: look::FILL_INTENSITY,
                     range: 0.0,
                 },
             ],
@@ -162,24 +162,24 @@ impl Content for Orrery {
     }
 
     fn create_resources(&mut self, gpu: &mut dyn Gpu) -> Result<(), i32> {
-        let sphere = gpu.mesh(&mesh::icosphere(3))?;
-        let rock = gpu.mesh(&mesh::icosphere(1))?;
+        let sphere = gpu.mesh(&mesh::icosphere(look::SPHERE_SUBDIVISIONS))?;
+        let rock = gpu.mesh(&mesh::icosphere(look::ROCK_SUBDIVISIONS))?;
         let cube = gpu.mesh(&mesh::cube())?;
         let ground = gpu.mesh(&mesh::ground())?;
-        let mut style = |k, m, rgba, metallic, rough| -> Result<KindStyle, i32> {
+        let mut style = |k, m, rgba, pbr: (u8, u8)| -> Result<KindStyle, i32> {
             Ok(KindStyle {
                 kind: k,
                 mesh: m,
-                material: gpu.material(&mesh::material(rgba, metallic, rough))?,
+                material: gpu.material(&mesh::material(rgba, pbr.0, pbr.1))?,
             })
         };
         self.styles = vec![
-            style(kind::STAR, sphere, colour::STAR, 0, 40)?,
-            style(kind::PLANET, sphere, colour::PLANET, 16, 180)?,
-            style(kind::MOON, sphere, colour::MOON, 0, 220)?,
-            style(kind::ASTEROID, rock, colour::ASTEROID, 32, 240)?,
-            style(kind::AVATAR, cube, colour::AVATAR, 64, 112)?,
-            style(kind::GROUND, ground, colour::GROUND, 0, 230)?,
+            style(kind::STAR, sphere, colour::STAR, STAR_PBR)?,
+            style(kind::PLANET, sphere, colour::PLANET, PLANET_PBR)?,
+            style(kind::MOON, sphere, colour::MOON, MOON_PBR)?,
+            style(kind::ASTEROID, rock, colour::ASTEROID, ASTEROID_PBR)?,
+            style(kind::AVATAR, cube, colour::AVATAR, AVATAR_PBR)?,
+            style(kind::GROUND, ground, colour::GROUND, GROUND_PBR)?,
         ];
         self.rendering = true;
         Ok(())
@@ -261,6 +261,30 @@ impl Content for Orrery {
         self.refresh_focus(world, 1.0);
     }
 }
+
+// The world.dol `orrery.look` table. Kept below the impls so the panic
+// locations above, and so the code of orrery.wasm, did not move when the
+// values left Rust. Vectors are used element-wise and materials as scalar
+// projections: both compile to the same immediates as the literals they
+// replaced.
+use crate::world_dol::look;
+
+/// sRGB bytes → opaque RGBA8.
+const fn rgb(c: (u8, u8, u8)) -> u32 {
+    mesh::rgba8(c.0, c.1, c.2)
+}
+
+/// Fill light colour (`orrery.look.fill_rgb`).
+const FILL_RGBA8: u32 = rgb(look::FILL_RGB);
+/// Fill light direction (`orrery.look.fill_direction`).
+const FILL_DIR: (f32, f32, f32) = look::FILL_DIRECTION;
+/// (metallic, roughness) by kind (`orrery.look.*_material`).
+const STAR_PBR: (u8, u8) = look::STAR_MATERIAL;
+const PLANET_PBR: (u8, u8) = look::PLANET_MATERIAL;
+const MOON_PBR: (u8, u8) = look::MOON_MATERIAL;
+const ASTEROID_PBR: (u8, u8) = look::ASTEROID_MATERIAL;
+const AVATAR_PBR: (u8, u8) = look::AVATAR_MATERIAL;
+const GROUND_PBR: (u8, u8) = look::GROUND_MATERIAL;
 
 #[cfg(test)]
 mod tests {
