@@ -1,0 +1,179 @@
+# RFC 0.2.2 Phase 0 verification report (§24).
+#
+# Every non-deferred item cites a test that runs with:
+#   cargo test --features wasm --test worlds_p0_probes --test worlds_abi_source
+# Tests named *_bug assert today's wrong behavior; fixing the compiler turns
+# them red, which is the signal to update this file.
+#
+# status: pass | fail | partial | deferred
+
+[meta]
+rfc = "docs/research/3D-CREATE-WORLDS-2.2.md"
+checklist = "§24 (with 3D-WORLD-RFC-2.0.md §15.1 detail)"
+crate = "dol"
+crate_version = "0.8.3"
+tag = "v0.8.3"
+tag_commit = "698894cb3fa76dcd49aee6cf543b2920d38484ec"
+tag_commit_date = "2026-12-04T21:51:10-06:00"
+head_commit = "811d0f84c4aa27cf4104e18645ae7d48037a36f9"
+head_vs_tag = "7 commits after the tag; `git diff v0.8.3 HEAD -- src Cargo.toml tests` is empty (docs only)"
+vm_repo = "univrs-vudo"
+vm_commit = "fcbb24e248591eb2eea3a4340555e5f8f84254f4"
+wasmtime_here = "21 (Cargo.toml optional dep, feature `wasm`)"
+wasmtime_vm = "27 (univrs-vudo vudo/Cargo.toml:10)"
+date = "2026-12-05"
+tests = ["tests/worlds_p0_probes.rs (34 tests)", "tests/worlds_abi_source.rs (12 tests)"]
+ci = "NOT run in CI: .github/workflows/ci.yml:331 only runs --test wasm_execution --test wasm_host_abi with feature wasm"
+
+[[item]]
+id = 1
+title = "Pin dol = 0.8.3 and record the exact source commit"
+status = "pass"
+evidence = "worlds_p0_probes::p0_01_crate_version_is_0_8_3; [meta].tag_commit"
+notes = "Tag v0.8.3 = 698894c. Probes ran at HEAD 811d0f8, whose src/, tests/ and Cargo.toml are identical to the tag."
+
+[[item]]
+id = 2
+title = "Record tag date, crates.io publication timestamp, docs.rs status"
+status = "deferred"
+evidence = "[meta].tag_commit_date"
+notes = "Tag commit date recorded from git. crates.io and docs.rs need network access, which Phase 0 tooling did not use."
+
+[[item]]
+id = 3
+title = "f32/f64 emission and arithmetic on HIR and AST"
+status = "partial"
+evidence = "worlds_p0_probes::p0_03_f64_literals_arith_and_comparisons_run_on_hir, p0_03_f64_literals_arith_and_comparisons_run_on_ast, p0_03_f32_signature_is_widened_to_f64_on_hir, p0_03_f32_arith_on_ast_emits_invalid_module_bug, p0_03_f32_gene_field_read_emits_invalid_module_bug, p0_03_as_casts_are_unsupported_on_both_paths, p0_03_float_neg_and_float_local_only_valid_on_hir, p0_03_if_else_both_return_emits_invalid_module_bug"
+notes = "f64 literals, + - * /, and all six comparisons are bit-exact on both emitters. f32 does not exist at the WASM level: parameters and results become f64 (HIR). On the AST path, f32 parameters give an invalid module. An f32 gene field is stored as 4-byte f32, but a method that returns it is typed f64, so the module is invalid on both paths. `as` casts are rejected by both emitters, so int<->float conversion cannot be expressed. Float negation and untyped float locals work only on HIR. An if/else whose branches both `return` gives an invalid module on both paths."
+
+[[item]]
+id = 4
+title = "Verify the actual emitter path for every hot function"
+status = "partial"
+evidence = "worlds_p0_probes::p0_04_emitter_path_per_function; src/wasm/compiler.rs:1303"
+notes = "WasmCompiler::hir_routed_functions() shows which functions went through HIR, so the path is observable. The fallback reason is not: compile_file discards the HIR error (compiler.rs:1303), so the §19.2 emitter report (reason, allocation, imports) cannot be produced without a compiler change. Observed fallbacks to AST: gene methods (never offered to HIR), match, range `for`, sex var globals, string literals, host calls, `&` on integers. A gene-typed parameter (`fun f(t: Transform)`) fails the whole module."
+
+[[item]]
+id = 5
+title = "Lists, tuples, closures, gene construction, host imports"
+status = "partial"
+evidence = "worlds_p0_probes::p0_05_collections_and_closures_run_only_on_hir, p0_05_hir_allocations_are_per_call_and_never_freed, p0_05_gene_struct_literal_runs_on_ast_and_allocates_per_call, p0_05_host_import_plus_list_in_one_function_fails"
+notes = "Lists, tuples and lambdas work on HIR only; the AST rejects them. Each evaluation bump-allocates and nothing is ever freed: a 3-element i64 list costs 32 B, an (i64, f64, bool) tuple 24 B, and a capturing closure 8 B per captured value. A gene struct literal or new_Gene costs size_of(gene) every time. After (65536-1024)/cost calls the function traps. Non-capturing lambdas do not allocate. Host-import calls force the AST path, so one function cannot both call the host and use a list or tuple: the module fails to compile."
+
+[[item]]
+id = 6
+title = "Allocator exhaustion and 32-bit overflow"
+status = "fail"
+evidence = "worlds_p0_probes::p0_06_alloc_exact_limit_then_null, p0_06_alloc_beyond_limit_returns_null, p0_06_alloc_size_overflow_wraps_and_rewinds_heap_bug, p0_06_alloc_alignment_overflow_wraps_bug, p0_06_gene_constructor_writes_through_null_bug, p0_06_no_emitter_emits_memory_grow, p0_05_hir_allocations_are_per_call_and_never_freed"
+notes = "The allocator returns 0 at exactly HEAP_END+1 and leaves the cursor unchanged. HIR collection and closure code checks for null and traps (`unreachable`). Gene constructors and struct literals do NOT check: after exhaustion new_Gene returns 0 and writes the fields at address 0, overwriting static string data. `aligned + size` and `ptr + align - 1` wrap at 2^32 (alloc.rs:292-316), so an oversized request returns a non-null pointer and moves HEAP_BASE backwards, and later allocations alias live memory. No emitter ever emits memory.grow, and memory stays at 1 page after exhaustion."
+
+[[item]]
+id = 7
+title = "Configurable heap and initial memory pages"
+status = "fail"
+evidence = "worlds_p0_probes::p0_07_heap_and_pages_are_hard_coded, p0_07_heap_end_is_not_tied_to_memory_pages, p0_07_heap_base_overlaps_large_string_data_bug; src/wasm/compiler.rs:1462,1487,1495,1315"
+notes = "compile_file hard-codes 1 initial page (max 256), HEAP_BASE=1024 and HEAP_END=65536. No WasmCompiler option or CLI flag changes them. BumpAllocator::emit_globals_with_end exists but the compiler never calls it, and HEAP_END is not tied to the memory size: a larger end hands out pointers past linear memory. The heap start computed after the string pool is unused (`_heap_start`, compiler.rs:1315), so over ~1 KiB of string literals overlaps the first heap allocation."
+
+[[item]]
+id = 8
+title = "host_time_now unit and monotonicity"
+status = "partial"
+evidence = "worlds_p0_probes::p0_08_host_time_now_links_and_round_trips_u64; univrs-vudo vudo/vudo_vm/src/host/time.rs:17-32; vudo/vudo_vm/src/linker.rs:327-345"
+notes = "Links as () -> i64, and a u64 declaration round-trips bit-for-bit (tested). Semantics come from source reading at VM commit fcbb24e, not from a test: nanoseconds since the Unix epoch from SystemTime::now(). This is wall-clock time and NOT monotonic. It returns -1 if the SensorTime capability is denied or on error. It is unusable as a tick clock, which supports adding host_time_monotonic_us to world_v1."
+
+[[item]]
+id = 9
+title = "Compile and link the README-canonical host_log declaration"
+status = "pass"
+evidence = "worlds_p0_probes::p0_09_readme_host_log_compiles_links_and_runs"
+notes = "The README declaration `sex fun host_log(level: i64, msg: string) -> i64` compiles to vudo.host_log(i32, i32, i32) -> i32. The i64 level is wrapped to i32 at the call site. It links, runs, and the host receives (2, \"hello from DOL\"). The test also checks that the README text still contains this snippet."
+
+[[item]]
+id = 10
+title = "Compile and link host_network_recv"
+status = "pass"
+evidence = "worlds_p0_probes::p0_10_host_network_recv_compiles_links_and_runs; worlds_abi_source::every_legacy_entry_compiles_to_its_declared_import"
+notes = "Compiles to (i32, i32) -> i32, exports memory, and links. The host writes into the guest buffer. DOL cannot reserve a receive buffer: the guest passes a raw address and must keep it clear of the bump heap by hand."
+
+[[item]]
+id = 11
+title = "Prototype the init and frame export convention"
+status = "pass"
+evidence = "worlds_p0_probes::p0_11_init_tick_frame_are_exported_and_callable"
+notes = "Every function with a body is exported under its own name and declared signature. init() -> (), tick() -> i64 and frame(f64) -> f64 can be called from the host, and sex var state persists between calls. There is no visibility control, so internal helpers are exported too. Functions that touch sex var globals always use the AST emitter."
+
+[[item]]
+id = 12
+title = "Measure fuel cost for a 60 Hz minimal tick"
+status = "deferred"
+evidence = "worlds_p0_probes::p0_12_raw_wasmtime_fuel_for_minimal_tick (non-normative)"
+notes = "Deferred: needs vudo_vm. The VM meters with its own wrapper over Wasmtime 27; this repo has Wasmtime 21. As a non-normative reference only, raw Wasmtime-21 fuel for one minimal tick (global increment) is 6 and stable across 60 calls."
+
+[[item]]
+id = 13
+title = "Verify the proposed fixed-point arithmetic implementation"
+status = "partial"
+evidence = "worlds_p0_probes::p0_13_i64_wrapping_and_division_on_hir, p0_13_i64_wrapping_and_division_on_ast, p0_13_i32_is_widened_to_i64_without_wrapping, p0_13_i32_on_ast_emits_invalid_module_bug, p0_13_no_shift_or_bitwise_operators"
+notes = "i64 is usable for Q16.16 and behaves identically on HIR and AST. It wraps in two's complement. Division truncates toward zero, and the remainder takes the sign of the dividend. Division by 0 and MIN/-1 trap. Q16.16 mul/div via `(a*b)/65536` and `(a*65536)/b` are exact for in-range values. Gaps: (1) DOL has no shift operators: `>>` is compose, and `<<` and `|` do not parse, so rescaling with div_s rounds toward zero, not toward -inf like an arithmetic shift. Negative products differ by 1 ulp from shift-based references, so the rounding rule must be frozen as truncation, or emulated. (2) i32 is an i64 at the WASM level and never wraps at 32 bits. On the AST path, i32 parameters give an invalid module. (3) There are no casts and no saturation helpers. (4) `&` on integers is bitwise i64.and on the AST path only."
+
+[[item]]
+id = 14
+title = "Canonical byte ordering for limb-encoded cryptographic values"
+status = "pass"
+evidence = "worlds_p0_probes::p0_14_u64_limbs_are_little_endian_in_declaration_order"
+notes = "A gene with four u64 limbs is laid out in declaration order at offsets 0, 8, 16 and 24, 8-byte aligned, each limb little-endian. Values above i64::MAX survive. Observed mapping: bytes[8k..8k+8] = limb_k.to_le_bytes(). This is a physical fact of the current layout, not a declared stable layout (@layout(stable) does not exist), so wire formats must still specify it explicitly (§7.3, §7.4)."
+
+[[item]]
+id = 15
+title = "Produce the first ABI conformance report"
+status = "partial"
+evidence = "worlds/abi/vudo-world-v1.toml; worlds_abi_source::legacy_table_matches_compiler_host_functions_exactly, legacy_table_matches_rfc_section_10_2, every_legacy_entry_compiles_to_its_declared_import, world_v1_lists_the_section_10_6_surface, world_v1_follows_abi_conventions, host_frame_reset_is_absent, world_v1_does_not_repurpose_legacy_names, world_v1_is_not_yet_linkable_from_dol, world_v1_status_codes_match_section_10_5"
+notes = "Legacy: the TOML, HOST_FUNCTIONS and RFC §10.2 agree entry for entry (name, params, result, pointer params, order), and every entry compiles to its declared import. world_v1: 16 proposed signatures follow §10.4 (no floats, i64 only for the monotonic clock), and host_frame_reset is absent. The compiler rejects all of them today. Not covered, since they need a host: §21.4 items 3-10 (invalid pointer and length rejection, record versions, capability denial vs unavailability, stale handles, async lifecycle, browser/native equivalence, packet copying). Legacy VM codes (-2 INVALID_MEMORY, -7 BUFFER_TOO_SMALL; most imports return a generic -1) differ from §10.5 and are recorded under [legacy.status_codes]."
+
+[[item]]
+id = 16
+title = "Fix the docs.rs build so published docs match the release"
+status = "deferred"
+evidence = "none (network)"
+notes = "Needs docs.rs and crates.io access; out of scope for this offline Phase 0 pass."
+
+# Compiler bugs found (recorded, not fixed; src/ untouched).
+[[bug]]
+id = "B1"
+summary = "Gene constructors and struct literals do not check the alloc result; after exhaustion they write fields at address 0, over static string data"
+evidence = "worlds_p0_probes::p0_06_gene_constructor_writes_through_null_bug; src/wasm/compiler.rs build_gene_constructor (~753-818), StructLiteral (~3565)"
+
+[[bug]]
+id = "B2"
+summary = "Bump allocator has no 32-bit wrap guard on size or alignment; oversized requests return non-null pointers and move HEAP_BASE backwards"
+evidence = "worlds_p0_probes::p0_06_alloc_size_overflow_wraps_and_rewinds_heap_bug, p0_06_alloc_alignment_overflow_wraps_bug; src/wasm/alloc.rs:292-316"
+
+[[bug]]
+id = "B3"
+summary = "compile_file ignores the computed heap start (`_heap_start`) and fixes HEAP_BASE at 1024, so string data over ~1 KiB overlaps the heap"
+evidence = "worlds_p0_probes::p0_07_heap_base_overlaps_large_string_data_bug; src/wasm/compiler.rs:1315,1487"
+
+[[bug]]
+id = "B4"
+summary = "f32 parameters on the AST path, and f32 gene fields read by methods on both paths, produce modules that fail validation (f32/f64 mismatch)"
+evidence = "worlds_p0_probes::p0_03_f32_arith_on_ast_emits_invalid_module_bug, p0_03_f32_gene_field_read_emits_invalid_module_bug"
+
+[[bug]]
+id = "B5"
+summary = "i32 parameters on the AST path produce modules that fail validation (signature widened to i64, body uses i32)"
+evidence = "worlds_p0_probes::p0_13_i32_on_ast_emits_invalid_module_bug"
+
+[[bug]]
+id = "B6"
+summary = "A trailing if/else whose branches both `return` gives an invalid module on HIR and AST; HIR still reports the function as routed"
+evidence = "worlds_p0_probes::p0_03_if_else_both_return_emits_invalid_module_bug"
+
+[[bug]]
+id = "B7"
+summary = "compile_file returns Ok for modules that fail validation (B4-B6); no validation pass before returning bytes"
+evidence = "worlds_p0_probes::invalid_module helper usage in B4-B6 tests"
+
+[[bug]]
+id = "B8"
+summary = "Gap (not a correctness bug): HIR fallback reason is discarded, so the §19.2 emitter report cannot be produced"
+evidence = "worlds_p0_probes::p0_04_emitter_path_per_function; src/wasm/compiler.rs:1303"
