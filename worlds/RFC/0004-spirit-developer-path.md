@@ -92,7 +92,7 @@ Dependency order: `D0 ∥ D1a ∥ N1` → `D1b ∥ N2` → `D1c`, `N3` → `N4`,
   - `world_*` capabilities, matching VM `CapabilityType` World* variants.
   - `[presentation] summary, tags, thumbnail`, mirroring `demos/demo.schema.json`.
 
-  **Signing rule (blocking).** Every new field must enter `content_hash()` using the `resources` pattern, where an absent field leaves the hash unchanged so existing signatures still verify. Otherwise a relay or host could alter `abi`, `exports` or `fixed_hz` without breaking the signature. `pricing` moves into the hash the same way, and the node side adapts in N2.
+  **Signing rule (blocking).** Every new field must enter `content_hash()` using the `resources` pattern, where an absent field leaves the hash unchanged so existing signatures still verify. Otherwise a relay or host could alter `abi`, `exports` or `fixed_hz` without breaking the signature. `pricing` moves into the hash the same way. Because `pricing` is currently a non-optional `#[serde(default)]` field with non-zero defaults, it becomes `Option<PricingModel>` (absent ⇒ not hashed; effective price = `unwrap_or_default()` at use). Otherwise every pre-D1a signature would break. A golden test pins the hash of a manifest with no `pricing` key to the pre-D1a value. The node side adapts in N2.
 
   Capability names must match the VM's `CapabilityType` World* names exactly: `world_time`, `world_input`, `world_render`, `world_physics`, `world_asset`, `world_storage`, `world_identity`, `world_network`. They are appended at the end of the enum.
 - **C2: `vudo.toml` project config.** One file drives every command:
