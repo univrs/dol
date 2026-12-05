@@ -25,11 +25,13 @@ pub const BUFFER_TOO_SMALL: i32 = -8;
 pub const OUT_OF_BOUNDS: i32 = -9;
 /// Requested object does not exist.
 pub const NOT_FOUND: i32 = -10;
+/// Well-formed signature that does not verify.
+pub const SIGNATURE_INVALID: i32 = -11;
 /// Asynchronous operation has not completed.
 pub const PENDING: i32 = 1;
 
-/// Every status code with its §10.5 name, in RFC table order.
-pub const ALL: [(i32, &str); 12] = [
+/// Every status code with its §10.5 name, in ABI TOML order.
+pub const ALL: [(i32, &str); 13] = [
     (SUCCESS, "SUCCESS"),
     (CAPABILITY_DENIED, "CAPABILITY_DENIED"),
     (INVALID_ARGUMENT, "INVALID_ARGUMENT"),
@@ -41,6 +43,7 @@ pub const ALL: [(i32, &str); 12] = [
     (BUFFER_TOO_SMALL, "BUFFER_TOO_SMALL"),
     (OUT_OF_BOUNDS, "OUT_OF_BOUNDS"),
     (NOT_FOUND, "NOT_FOUND"),
+    (SIGNATURE_INVALID, "SIGNATURE_INVALID"),
     (PENDING, "PENDING"),
 ];
 

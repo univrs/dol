@@ -41,7 +41,7 @@ The ABI is still `status = "proposed"`. Freeze C (§22.3) needs the browser half
 | `host_world_fetch` | world.network.v1 | Implemented against an in-memory WorldId store, synchronously. |
 | `host_physics_move_character` | world.physics.v1 | **Unavailable** (state REGISTERED, returns RESOURCE_UNAVAILABLE). A fake no-collision answer would silently change world semantics (§11.2), and no physics adapter has passed §13.2. |
 | `host_physics_raycast` | world.physics.v1 | **Unavailable**, for the same reason. |
-| `host_crypto_verify` | world.identity.v1 | **Unavailable** (REGISTERED). Ed25519 itself is cheap. The blocker is §10.5: it has no status for "well-formed signature that does not verify". Returning INVALID_ARGUMENT for that would conflate it with malformed input. Proposal: add `-11 SIGNATURE_INVALID` before freeze. |
+| `host_crypto_verify` | world.identity.v1 | **Unavailable** (REGISTERED). The status contract now has `-11 SIGNATURE_INVALID` for a well-formed signature that does not verify (ABI review, 2026-12-05), and the host's status table includes it. No Ed25519 implementation is wired in yet. |
 
 `world.storage.v1` has no v1 functions. A query reports it as REGISTERED.
 
@@ -64,13 +64,14 @@ A handle is a u32 with this bit layout:
 | bits | field |
 |------|-------|
 | 0–15 | index |
-| 16–21 | generation |
-| 22–27 | instance tag |
-| 28–31 | family |
+| 16–25 | generation |
+| 26–31 | family |
 
 The host rejects null, unknown, destroyed, consumed, wrong-family, other-instance and stale-generation handles with STALE_HANDLE.
 
-When a slot that has reached generation 63 is freed, the slot is retired rather than wrapped, so a handle can never alias a newer one (no ABA). Instance tags are 1–63, assigned round-robin per process, so a host process supports at most 63 live instances.
+The process keeps one slot table per family (`handles::shared`), shared by every `HostState`. Each live slot records its owning `InstanceId`, a process-unique counter that is never reused. A handle presented by an instance that does not own the slot is rejected. This check is exact: it holds even when the handle's index, generation and family match a live slot of another instance. Instances consume no handle bits, so there is no limit on live instances. The index space is shared, so one family holds at most 65536 live handles per process. Dropping a `HostState` frees every slot it still owns.
+
+When a slot that has reached generation 1023 is freed, the slot is retired rather than wrapped, so a stale handle can never alias a newer one (no ABA). `handles.rs` unit tests cover 1023 reuses followed by retirement, 5000 allocations with no repeated handle, and exact owner rejection.
 
 ## Conformance (`tests/abi_conformance.rs`)
 
@@ -82,9 +83,9 @@ When a slot that has reached generation 63 is freed, the slot is retired rather 
 | `a04_invalid_lengths_rejected` | 4 | Fixtures and texture dimensions. |
 | `a05_unsupported_record_versions_rejected` | 5 | Fixtures and output-record versions. |
 | `a06_denial_distinguishable_from_unavailability` | 6 | Fixtures, REGISTERED families, and a runtime policy change. |
-| `a07_stale_handles_rejected` | 7 | Fixtures, cross-instance handles, and forged generations. |
+| `a07_stale_handles_rejected` | 7 | Fixtures, cross-instance handles (mesh, material texture, asset request), forged generations on all 10 bits, 2100 create/destroy cycles with no repeated or aliasing handle, and 100 live instances at once. |
 | `a08_async_operations_follow_contract` | 8 | Fixtures, budget, policy change mid-request, and clock monotonicity. |
-| `a09_native_host_passes_all_shared_fixtures` | 9 (native half) | All 79 fixtures pass and every item is covered. |
+| `a09_native_host_passes_all_shared_fixtures` | 9 (native half) | All 83 fixtures pass and every item is covered. |
 | `a09_browser_host_passes_all_shared_fixtures` | 9 (browser half) | **Ignored**. P3b has not happened. Forcing it with `--ignored` fails on purpose. |
 | `a10_host_copies_render_packet` | 10 | The guest submits and then overwrites the packet inside the same wasm call. The recorded copy is unchanged. |
 
@@ -102,8 +103,7 @@ P3b means the VUDO VM linker (`vudo/vudo_vm/src/linker.rs`) and the browser host
    - A failed validation writes nothing and changes nothing.
 3. **Use the same record layouts and the same handle encoding.**
    - Records are little-endian with the 8-byte Header and a guest-pre-filled output header.
-   - Handles carry instance tags so cross-instance rejection is deterministic.
-   - The browser host can treat each module instance as one instance tag.
+   - Handles are `index:u16 | generation:u10 | family:u6`. Keep one slot table per family for the whole host and record the owning instance in each slot, so cross-instance rejection is exact.
 4. **Implement the same async lifecycle.**
    - Latency counted in polls, a deadline from the monotonic clock, `ResultRecord.state`, cancel through Header.flags bit 0, and a FAILED result reported once and then CONSUMED.
    - For fixtures, the browser test harness needs a manual clock and a content store it can seed.
@@ -117,11 +117,10 @@ P3b means the VUDO VM linker (`vudo/vudo_vm/src/linker.rs`) and the browser host
    - packet copy under mutation
 8. **Decide physics and crypto.**
    - A browser host may report physics REGISTERED or UNAVAILABLE as well.
-   - `host_crypto_verify` stays unimplemented everywhere until §10.5 gains a signature-invalid status.
+   - `host_crypto_verify` may now be implemented (`-11 SIGNATURE_INVALID` exists). Until a host does, it stays REGISTERED.
 
 ## Open items before Freeze C
 
 - O3: RenderPacket v1 is 184 bytes, not the provisional 176, because of the common Header and `interpolation_alpha` with 8-byte alignment. The offset table is in the TOML and checked by `a02`. It needs sign-off.
-- §10.5 needs a signature-invalid status before `host_crypto_verify` can be implemented.
 - v1 has no `host_asset_cancel` import. Cancellation is a ResultRecord flag on `host_asset_poll`. A dedicated import would be an additive extension.
 - Physics records (WorldPosA, Q16.16) are defined but have no implementation to exercise them.

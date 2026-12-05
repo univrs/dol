@@ -30,6 +30,7 @@ JSON was chosen over TOML so the browser harness needs no parser dependency.
    | `raw_assets` | `{hash, hex}` stored without checking (integrity failure) |
    | `worlds` | `{id, hex}` WorldId (32 bytes) to definition bytes |
    | `input` | queued events `[kind, modifiers, code, x, y]`, sequence from 1 |
+   | `input_queue_cap` | input queue capacity (default 1024); the oldest event is dropped and counted in `dropped` when full |
 
 4. Run `steps` in order:
    - `{"advance_us": N}` moves the manual clock forward.
@@ -63,7 +64,7 @@ The `item` field is the §21.4 item the case evidences. The `id` prefix `aNN_` m
 
 Some checks need embedder access that a fixture cannot express. They live in `worlds/host/native/tests/abi_conformance.rs`, and P3b must port them:
 
-- Handles from another instance.
+- Handles from another instance. Slot tables are shared host-wide and record each slot's owner, so this needs two live instances of one host.
 - Budget exhaustion.
 - Policy changes between calls.
 - A guest that exports no memory.

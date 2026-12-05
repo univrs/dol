@@ -241,7 +241,7 @@ name = "world.core.v1"
 query_name = "world.core"
 version = 1
 deniable = 0
-notes = "Meta family: capability discovery and the guest/host lifecycle contract. Always GRANTED, not deniable. Imports: host_capability_query. Export convention (guest side, verified in P0 item 11): the guest exports memory as memory, and init() -> i32 called once after instantiation; tick() -> i32 runs one authoritative tick and frame() -> i32 builds one presentation frame. Both return a §10.5 status. host_frame_reset is NOT part of v1: RFC 0003 §6.4 removes it as a global heap rewind. Any future frame-arena reset must be an arena-local core extension; open decision."
+notes = "Meta family: capability discovery and the guest/host lifecycle contract. Always GRANTED, not deniable. Imports: host_capability_query. Export convention (guest side, verified in P0 item 11): the guest exports memory as memory, and init() -> i32 called once after instantiation; tick() -> i32 runs one authoritative tick and frame() -> i32 builds one presentation frame. Both return a §10.5 status. host_frame_reset is NOT part of v1: RFC 0003 §6.4 removes it as a global heap rewind. Decided in ABI review (2026-12-05): excluded from vudo_world_v1. Frame memory is reset by the kernel's own frame arena (world-memory-v1), not by a host import."
 
 [[world_v1.families]]
 name = "world.time.v1"

@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use crate::capability::{effective_state, CapState, CapabilityPolicy, Decision, Family};
 use crate::guest::{disjoint, le, Guest, HEADER_SIZE};
 use crate::handles::{
-    decode, HandleTable, InstanceTag, FAMILY_ASSET_REQUEST, FAMILY_MATERIAL, FAMILY_MESH,
+    decode, HandleTable, InstanceId, FAMILY_ASSET_REQUEST, FAMILY_MATERIAL, FAMILY_MESH,
     FAMILY_TEXTURE,
 };
 use crate::records::*;
@@ -193,7 +193,7 @@ pub mod lifecycle {
 
 /// Wasmtime store data: everything one guest instance can reach.
 pub struct HostState {
-    tag: InstanceTag,
+    instance: InstanceId,
     policy: CapabilityPolicy,
     config: HostConfig,
     last_time_us: i64,
@@ -211,17 +211,17 @@ pub struct HostState {
 }
 
 impl HostState {
-    /// New per-instance state. Fails if 63 instances are already live.
-    pub fn new(policy: CapabilityPolicy, config: HostConfig) -> anyhow::Result<Self> {
-        let tag = InstanceTag::acquire()
-            .ok_or_else(|| anyhow::anyhow!("RESOURCE_LIMIT: 63 live instances per host"))?;
-        Ok(Self {
-            tag,
+    /// New per-instance state. Handles live in the host-wide slot tables
+    /// (see [`crate::handles`]); dropping the state frees its slots.
+    pub fn new(policy: CapabilityPolicy, config: HostConfig) -> Self {
+        let instance = InstanceId::next();
+        Self {
+            instance,
             policy,
-            meshes: HandleTable::new(FAMILY_MESH, config.gpu_budget),
-            textures: HandleTable::new(FAMILY_TEXTURE, config.gpu_budget),
-            materials: HandleTable::new(FAMILY_MATERIAL, config.gpu_budget),
-            requests: HandleTable::new(FAMILY_ASSET_REQUEST, config.max_pending_assets),
+            meshes: HandleTable::new(FAMILY_MESH, instance, config.gpu_budget),
+            textures: HandleTable::new(FAMILY_TEXTURE, instance, config.gpu_budget),
+            materials: HandleTable::new(FAMILY_MATERIAL, instance, config.gpu_budget),
+            requests: HandleTable::new(FAMILY_ASSET_REQUEST, instance, config.max_pending_assets),
             config,
             last_time_us: 0,
             input: VecDeque::new(),
@@ -231,14 +231,14 @@ impl HostState {
             packets: Vec::new(),
             assets: HashMap::new(),
             worlds: HashMap::new(),
-        })
+        }
     }
 
     // ----- embedder API --------------------------------------------------
 
-    /// This instance's handle tag.
-    pub fn instance_tag(&self) -> u8 {
-        self.tag.get()
+    /// This instance's identity in the host-wide handle tables.
+    pub fn instance_id(&self) -> InstanceId {
+        self.instance
     }
 
     /// Changes a family's policy. Wasmtime only lets the embedder do this
@@ -461,9 +461,7 @@ impl HostState {
     ) -> Status<i32> {
         let (d, out) = Self::gpu_desc(g, desc_ptr, desc_len, out_ptr, &MESH_DESC)?;
         validate_mesh(&d)?;
-        let h = self
-            .meshes
-            .insert(self.tag.get(), GpuResource { desc: d })?;
+        let h = self.meshes.insert(GpuResource { desc: d })?;
         g.put_u32(out, h);
         Ok(SUCCESS)
     }
@@ -486,9 +484,7 @@ impl HostState {
         if le::u32(&d, 20) != 0 || want != d.len() as u64 {
             return Err(INVALID_ARGUMENT);
         }
-        let handle = self
-            .textures
-            .insert(self.tag.get(), GpuResource { desc: d })?;
+        let handle = self.textures.insert(GpuResource { desc: d })?;
         g.put_u32(out, handle);
         Ok(SUCCESS)
     }
@@ -507,11 +503,9 @@ impl HostState {
         }
         let tex = le::u32(&d, 8);
         if tex != 0 {
-            self.textures.get(self.tag.get(), tex)?;
+            self.textures.get(tex)?;
         }
-        let handle = self
-            .materials
-            .insert(self.tag.get(), GpuResource { desc: d })?;
+        let handle = self.materials.insert(GpuResource { desc: d })?;
         g.put_u32(out, handle);
         Ok(SUCCESS)
     }
@@ -519,11 +513,10 @@ impl HostState {
     /// `host_gpu_destroy`.
     pub fn op_gpu_destroy(&mut self, handle: i32) -> Status<i32> {
         let h = handle as u32;
-        let tag = self.tag.get();
         match decode(h).family {
-            FAMILY_MESH => self.meshes.remove(tag, h)?,
-            FAMILY_TEXTURE => self.textures.remove(tag, h)?,
-            FAMILY_MATERIAL => self.materials.remove(tag, h)?,
+            FAMILY_MESH => self.meshes.remove(h)?,
+            FAMILY_TEXTURE => self.textures.remove(h)?,
+            FAMILY_MATERIAL => self.materials.remove(h)?,
             _ => return Err(STALE_HANDLE),
         };
         Ok(SUCCESS)
@@ -582,11 +575,10 @@ impl HostState {
                 return Err(INVALID_ARGUMENT);
             }
         }
-        let tag = self.tag.get();
         for i in 0..items as usize {
             let at = item0 + i * RENDER_ITEM.size;
-            self.meshes.get(tag, le::u32(&b, at))?;
-            self.materials.get(tag, le::u32(&b, at + 4))?;
+            self.meshes.get(le::u32(&b, at))?;
+            self.materials.get(le::u32(&b, at + 4))?;
         }
         Ok(RecordedPacket {
             frame_id: le::u64(&b, 16),
@@ -612,14 +604,11 @@ impl HostState {
         let hash: [u8; 32] = g.bytes[hr].try_into().unwrap();
         self.requests.check_budget()?;
         let deadline_us = self.now_us().saturating_add(self.config.asset_timeout_us);
-        let h = self.requests.insert(
-            self.tag.get(),
-            AssetRequest {
-                hash,
-                deadline_us,
-                state: AssetState::Requested,
-            },
-        )?;
+        let h = self.requests.insert(AssetRequest {
+            hash,
+            deadline_us,
+            state: AssetState::Requested,
+        })?;
         g.put_u32(out.start, h);
         Ok(SUCCESS)
     }
@@ -639,18 +628,18 @@ impl HostState {
         disjoint(&buf, &res)?;
         let cancel_flag = crate::abi::spec().async_ops.cancel_flag;
         let hdr = g.check_out(&res, RESULT_RECORD.size, cancel_flag)?;
-        let (tag, h) = (self.tag.get(), handle as u32);
-        self.requests.get(tag, h)?;
+        let h = handle as u32;
+        self.requests.get(h)?;
 
         if hdr.flags & cancel_flag != 0 {
-            self.requests.remove(tag, h)?;
+            self.requests.remove(h)?;
             g.write_result(&res, SUCCESS, 0, 0, lifecycle::CONSUMED);
             return Ok(SUCCESS);
         }
 
         let now = self.now_us();
         let latency = self.config.asset_latency_polls;
-        let req = self.requests.get_mut(tag, h)?;
+        let req = self.requests.get_mut(h)?;
         let polls = match req.state {
             AssetState::Requested => 1,
             AssetState::Pending { polls } => polls + 1,
@@ -694,12 +683,12 @@ impl HostState {
                     return Ok(BUFFER_TOO_SMALL);
                 }
                 g.bytes[buf.start..buf.start + bytes.len()].copy_from_slice(&bytes);
-                self.requests.remove(tag, h)?;
+                self.requests.remove(h)?;
                 g.write_result(&res, SUCCESS, n, n, lifecycle::CONSUMED);
                 Ok(SUCCESS)
             }
             AssetState::Failed(code) => {
-                self.requests.remove(tag, h)?;
+                self.requests.remove(h)?;
                 g.write_result(&res, code, 0, 0, lifecycle::CONSUMED);
                 Ok(code)
             }

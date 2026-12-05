@@ -259,7 +259,7 @@ pub fn new_linker(engine: &Engine) -> anyhow::Result<Linker<HostState>> {
     add_to_linker(&mut linker)?;
     let mut scratch = Store::new(
         engine,
-        HostState::new(CapabilityPolicy::undecided(), HostConfig::default())?,
+        HostState::new(CapabilityPolicy::undecided(), HostConfig::default()),
     );
     let problems = diff_against_abi(&registered_signatures(&linker, &mut scratch));
     anyhow::ensure!(problems.is_empty(), "ABI divergence: {problems:#?}");

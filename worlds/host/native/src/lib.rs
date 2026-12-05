@@ -4,8 +4,9 @@
 //! * [`linker::new_linker`] registers all 16 imports and refuses to build
 //!   if any registration differs from the TOML.
 //! * [`HostState`] is the per-instance store data: capability policy,
-//!   generation-tagged resource tables, the headless GPU fake, the input
-//!   queue, the in-memory asset and world stores, and the monotonic clock.
+//!   its entries in the host-wide, owner-tracked handle tables, the headless
+//!   GPU fake, the input queue, the in-memory asset and world stores, and
+//!   the monotonic clock.
 //!
 //! See `README.md` for what is implemented and what is Unavailable.
 //!
@@ -13,7 +14,7 @@
 //! use vudo_world_host_native::{linker::new_linker, CapabilityPolicy, HostConfig, HostState};
 //! let engine = wasmtime::Engine::default();
 //! let linker = new_linker(&engine).unwrap();
-//! let state = HostState::new(CapabilityPolicy::grant_all(), HostConfig::default()).unwrap();
+//! let state = HostState::new(CapabilityPolicy::grant_all(), HostConfig::default());
 //! let mut store = wasmtime::Store::new(&engine, state);
 //! let module = wasmtime::Module::new(&engine, r#"(module
 //!     (import "vudo_world_v1" "host_time_monotonic_us" (func $t (result i64)))
