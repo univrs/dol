@@ -4,11 +4,14 @@ use crate::arena::{Arena, ArenaError, ArenaLayout};
 use crate::effects::{CommitRecord, EffectClass, EffectId, EffectIntent, EffectSink};
 use crate::fixed::{ArithError, Fixed, Vec3};
 use crate::ids::{BranchId, EntityId, InstanceId, SnapshotId, WorldId};
-use crate::manifest::{ManifestError, WorldManifest, MAX_SPEED};
+use crate::manifest::{ManifestError, SpatialConfig, WorldManifest, MAX_SPEED};
 use crate::render::{self, PacketParams, ABI_MAX_RENDER_ITEMS, ABI_MAX_RENDER_LIGHTS};
 use crate::rng::Rng;
 use crate::schedule::{build_order, Phase, ScheduleError, SystemDecl};
 use crate::snapshot::{self, RestoreError};
+use crate::spatial::{
+    self, Spatial, SpatialError, TransformA, WorldPosA, MAX_HIERARCHY_DEPTH_LIMIT,
+};
 
 /// Accounting size of the world record (tick u64, rng u64, gravity 3×i32,
 /// 4 reserved). Alignment 8.
@@ -16,6 +19,11 @@ pub const STATE_RECORD_BYTES: u64 = 32;
 /// Accounting size of one entity slot record (= snapshot slot record).
 /// Alignment 4.
 pub const SLOT_RECORD_BYTES: u32 = 36;
+/// Extra accounting bytes per slot in a spatial world (= snapshot 1.1
+/// spatial record, `SPEC.md` §10.9). Alignment 4.
+pub const SPATIAL_RECORD_BYTES: u32 = 136;
+/// Id of the HierarchyPropagation system every spatial world must schedule.
+pub const PROPAGATE_SYSTEM_ID: &str = "core.hierarchy.propagate";
 /// Accounting size of one frozen input record (player 32, sequence u32,
 /// command tag u32, payload 24; the tick is implicit). Alignment 8.
 pub const INPUT_RECORD_BYTES: u32 = 64;
@@ -35,10 +43,20 @@ pub const RENDER_ELEMENT_ALIGN: u32 = 4;
 pub use crate::render::RENDER_LIGHT_BYTES;
 
 /// Charge one full state image (world record, then `max_entities` slot
-/// records) to `arena`. Returns the address of slot 0.
-fn charge_state(arena: &mut Arena, max_entities: u32) -> Result<u32, ArenaError> {
+/// records of `slot_bytes` each) to `arena`. Returns the address of slot 0.
+fn charge_state(arena: &mut Arena, max_entities: u32, slot_bytes: u32) -> Result<u32, ArenaError> {
     arena.alloc(STATE_RECORD_BYTES, 8)?;
-    arena.alloc_array(max_entities as u64, SLOT_RECORD_BYTES, 4)
+    arena.alloc_array(max_entities as u64, slot_bytes, 4)
+}
+
+/// Accounting slot record size: 36, plus 136 in a spatial world.
+pub fn slot_record_bytes(manifest: &WorldManifest) -> u32 {
+    SLOT_RECORD_BYTES
+        + if manifest.spatial.is_some() {
+            SPATIAL_RECORD_BYTES
+        } else {
+            0
+        }
 }
 
 /// The single v1 component pair carried by every live entity.
@@ -55,6 +73,8 @@ pub struct Body {
 pub(crate) struct Slot {
     pub(crate) generation: u32,
     pub(crate) body: Option<Body>,
+    /// Spatial component; only on live entities of spatial worlds.
+    pub(crate) spatial: Option<Spatial>,
 }
 
 /// Entity handle failure.
@@ -73,6 +93,8 @@ pub struct WorldState {
     pub(crate) slots: Vec<Slot>,
     pub(crate) gravity: Vec3,
     pub(crate) rng: Rng,
+    /// Manifest spatial configuration (immutable; selects snapshot 1.1).
+    pub(crate) spatial: Option<SpatialConfig>,
 }
 
 impl WorldState {
@@ -82,15 +104,186 @@ impl WorldState {
             slots: Vec::with_capacity(manifest.budgets.max_entities as usize),
             gravity: manifest.gravity,
             rng: Rng::from_state(manifest.rng_seed),
+            spatial: manifest.spatial,
         }
     }
 
     /// Overwrite `self` with `other`, reusing `self`'s slot capacity.
-    fn copy_from(&mut self, other: &WorldState) {
+    pub(crate) fn copy_from(&mut self, other: &WorldState) {
         self.tick = other.tick;
         self.slots.clone_from(&other.slots);
         self.gravity = other.gravity;
         self.rng = other.rng;
+        self.spatial = other.spatial;
+    }
+
+    /// True if the manifest enables spatial components.
+    pub fn is_spatial(&self) -> bool {
+        self.spatial.is_some()
+    }
+
+    /// Spatial component of a live entity. Stale handles are
+    /// `Entity(Stale)`; a live entity without one is `NotSpatial`.
+    pub fn spatial(&self, id: EntityId) -> Result<&Spatial, TickError> {
+        self.body(id)?;
+        self.slots[id.index as usize]
+            .spatial
+            .as_ref()
+            .ok_or(TickError::Spatial(SpatialError::NotSpatial(id)))
+    }
+
+    /// Mutable spatial component (kind, local transform, spin). The parent
+    /// link changes only through [`set_parent`](Self::set_parent) and the
+    /// global transform only through HierarchyPropagation.
+    pub fn spatial_mut(&mut self, id: EntityId) -> Result<&mut Spatial, TickError> {
+        self.body(id)?;
+        self.slots[id.index as usize]
+            .spatial
+            .as_mut()
+            .ok_or(TickError::Spatial(SpatialError::NotSpatial(id)))
+    }
+
+    /// Live entities with a spatial component, in canonical order.
+    pub fn spatial_entities(&self) -> impl Iterator<Item = (EntityId, &Spatial)> + '_ {
+        self.slots.iter().enumerate().filter_map(|(i, s)| match s {
+            Slot {
+                generation,
+                body: Some(_),
+                spatial: Some(sp),
+            } => Some((
+                EntityId {
+                    index: i as u32,
+                    generation: *generation,
+                },
+                sp,
+            )),
+            _ => None,
+        })
+    }
+
+    /// Number of live spatial components.
+    pub fn spatial_count(&self) -> usize {
+        self.slots.iter().filter(|s| s.spatial.is_some()).count()
+    }
+
+    fn max_depth(&self) -> Result<u32, TickError> {
+        self.spatial
+            .map(|c| c.max_hierarchy_depth)
+            .ok_or(TickError::Spatial(SpatialError::Disabled))
+    }
+
+    /// Spawn a spatial entity (zero body plus a spatial component). The
+    /// local position is normalized; the global transform is recomputed by
+    /// the next HierarchyPropagation. `parent` must be a live spatial
+    /// entity. Callers inside a tick use [`TickCtx::spawn_spatial`], which
+    /// also enforces the slot budget.
+    pub fn spawn_spatial(
+        &mut self,
+        parent: Option<EntityId>,
+        mut local: TransformA,
+        kind: u32,
+        spin_rate: i32,
+    ) -> Result<EntityId, TickError> {
+        self.max_depth()?;
+        if let Some(p) = parent {
+            self.spatial(p)?;
+        }
+        local.pos = WorldPosA::new(local.pos.sector, local.pos.local)?;
+        let id = self.spawn(Body::default());
+        let mut sp = Spatial::new(kind, local);
+        sp.parent = parent;
+        sp.spin_rate = spin_rate;
+        self.slots[id.index as usize].spatial = Some(sp);
+        Ok(id)
+    }
+
+    /// Re-parent `child` (`None` = make it a root), keeping its local
+    /// transform (its world pose changes). Rejects a parent that is
+    /// `child` itself or one of its descendants (`Cycle`).
+    pub fn set_parent(
+        &mut self,
+        child: EntityId,
+        parent: Option<EntityId>,
+    ) -> Result<(), TickError> {
+        let max_depth = self.max_depth()?;
+        self.spatial(child)?;
+        if let Some(p) = parent {
+            // Walk up from the new parent; meeting `child` means a cycle.
+            let mut cur = Some(p);
+            let mut steps = 0;
+            while let Some(c) = cur {
+                if c == child {
+                    return Err(TickError::Spatial(SpatialError::Cycle { child, parent: p }));
+                }
+                steps += 1;
+                if steps > max_depth + 1 {
+                    return Err(TickError::Spatial(SpatialError::TooDeep(p)));
+                }
+                cur = self.spatial(c)?.parent;
+            }
+        }
+        self.slots[child.index as usize]
+            .spatial
+            .as_mut()
+            .expect("checked")
+            .parent = parent;
+        Ok(())
+    }
+
+    /// Global transform of slot `index`, computed from locals only (`SPEC.md`
+    /// §10.6): walk the parent chain (every link a live spatial entity with
+    /// the recorded generation, at most `max_hierarchy_depth` links), then
+    /// compose from the root down. A root's global is its local, verbatim.
+    /// The result does not depend on evaluation order.
+    pub(crate) fn compute_global(&self, index: usize) -> Result<TransformA, TickError> {
+        let max_depth = self.max_depth()? as usize;
+        let id = EntityId {
+            index: index as u32,
+            generation: self.slots[index].generation,
+        };
+        let mut chain = [0usize; MAX_HIERARCHY_DEPTH_LIMIT as usize + 1];
+        let mut n = 0;
+        let mut cur = index;
+        loop {
+            chain[n] = cur;
+            n += 1;
+            let sp = self.slots[cur]
+                .spatial
+                .as_ref()
+                .ok_or(TickError::Spatial(SpatialError::NotSpatial(id)))?;
+            let Some(p) = sp.parent else { break };
+            if n > max_depth {
+                return Err(TickError::Spatial(SpatialError::TooDeep(id)));
+            }
+            if self.spatial(p).is_err() {
+                return Err(TickError::LawViolation {
+                    law: "parent_valid",
+                    entity: id,
+                });
+            }
+            cur = p.index as usize;
+        }
+        let local = |k: usize| self.slots[chain[k]].spatial.as_ref().expect("walked").local;
+        let mut g = local(n - 1);
+        for k in (0..n - 1).rev() {
+            g = g.compose(&local(k))?;
+        }
+        Ok(g)
+    }
+
+    /// HierarchyPropagation: recompute every global transform in canonical
+    /// order (the order does not change the result).
+    pub(crate) fn propagate(&mut self) -> Result<usize, TickError> {
+        let mut n = 0;
+        for i in 0..self.slots.len() {
+            if self.slots[i].body.is_none() || self.slots[i].spatial.is_none() {
+                continue;
+            }
+            let g = self.compute_global(i)?;
+            self.slots[i].spatial.as_mut().expect("checked").global = g;
+            n += 1;
+        }
+        Ok(n)
     }
 
     /// Committed logical tick (during a tick: the tick being computed).
@@ -149,6 +342,7 @@ impl WorldState {
             Some(Slot {
                 generation,
                 body: Some(b),
+                ..
             }) if *generation == id.generation => Ok(b),
             _ => Err(EntityError::Stale(id)),
         }
@@ -160,6 +354,7 @@ impl WorldState {
             Some(Slot {
                 generation,
                 body: Some(b),
+                ..
             }) if *generation == id.generation => Ok(b),
             _ => Err(EntityError::Stale(id)),
         }
@@ -174,6 +369,7 @@ impl WorldState {
                 self.slots.push(Slot {
                     generation: 0,
                     body: None,
+                    spatial: None,
                 });
                 self.slots.len() - 1
             }
@@ -186,15 +382,21 @@ impl WorldState {
         }
     }
 
-    /// Despawn a live entity and bump its slot generation (checked).
-    pub fn despawn(&mut self, id: EntityId) -> Result<(), EntityError> {
+    /// Despawn a live entity and bump its slot generation (checked). An
+    /// entity that is still the parent of a spatial entity cannot be
+    /// despawned (`HasChildren`; never the case in a non-spatial world).
+    pub fn despawn(&mut self, id: EntityId) -> Result<(), TickError> {
         self.body(id)?;
+        if self.spatial_entities().any(|(_, s)| s.parent == Some(id)) {
+            return Err(TickError::Spatial(SpatialError::HasChildren(id)));
+        }
         let slot = &mut self.slots[id.index as usize];
         slot.generation = slot
             .generation
             .checked_add(1)
             .ok_or(EntityError::GenerationExhausted(id))?;
         slot.body = None;
+        slot.spatial = None;
         Ok(())
     }
 }
@@ -219,6 +421,38 @@ pub enum Command {
         class: EffectClass,
         /// Payload.
         payload: u64,
+    },
+    /// Spawn a spatial entity (spatial worlds only, `SPEC.md` §10.8).
+    SpawnSpatial {
+        /// Parent (a live spatial entity) or `None` for a root.
+        parent: Option<EntityId>,
+        /// Local transform (position normalized on spawn).
+        local: TransformA,
+        /// Kind tag.
+        kind: u32,
+        /// Spin per tick (binary angle units, 2^32 per turn).
+        spin_rate: i32,
+    },
+    /// Hierarchy edit: re-parent `child` (`None` = root). Cycles are
+    /// rejected.
+    SetParent {
+        /// Entity to move in the hierarchy.
+        child: EntityId,
+        /// New parent.
+        parent: Option<EntityId>,
+    },
+    /// Authoritative camera-relative movement: displace `entity`'s local
+    /// position by [`spatial::move_delta`]`(heading, intent, speed)` and,
+    /// when it moves, set its local rotation to face `heading`.
+    Move {
+        /// Moving entity (spatial).
+        entity: EntityId,
+        /// Quantized heading, 2^16 units per turn (0 faces −Z).
+        heading: u16,
+        /// [`spatial::intent`] bits; reserved bits must be zero.
+        intent: u8,
+        /// Q16.16 metres per tick, `0 ≤ speed ≤ MAX_SPEED`.
+        speed: Fixed,
     },
 }
 
@@ -252,8 +486,13 @@ pub enum InputError {
         /// Sequence.
         sequence: u32,
     },
-    /// A velocity component exceeds `MAX_SPEED`.
+    /// A velocity component exceeds `MAX_SPEED` (or a `Move` speed is
+    /// outside `[0, MAX_SPEED]`).
     SpeedLimit,
+    /// A spatial command in a world without the spatial extension.
+    SpatialDisabled,
+    /// A `Move` with reserved intent bits set.
+    InvalidIntent,
 }
 
 /// Any failure before commit. The tick is discarded.
@@ -284,6 +523,8 @@ pub enum TickError {
     TickOverflow,
     /// An arena could not satisfy a tick-lifetime allocation (RESOURCE_LIMIT).
     ResourceLimit(ArenaError),
+    /// Spatial or hierarchy failure (`SPEC.md` §10).
+    Spatial(SpatialError),
 }
 
 impl From<ArenaError> for TickError {
@@ -355,11 +596,37 @@ impl TickCtx<'_> {
     /// is free and the slot table already holds `max_entities` slots, so the
     /// reserved slot storage never grows.
     pub fn spawn(&mut self, body: Body) -> Result<EntityId, TickError> {
+        self.check_slot_budget()?;
+        Ok(self.state.spawn(body))
+    }
+
+    fn check_slot_budget(&self) -> Result<(), TickError> {
         let slots = &self.state.slots;
         if slots.len() >= self.max_slots as usize && slots.iter().all(|s| s.body.is_some()) {
             return Err(TickError::EntityBudget);
         }
-        Ok(self.state.spawn(body))
+        Ok(())
+    }
+
+    /// [`WorldState::spawn_spatial`] into the candidate, with the same
+    /// `EntityBudget` rule as [`spawn`](Self::spawn).
+    pub fn spawn_spatial(
+        &mut self,
+        parent: Option<EntityId>,
+        local: TransformA,
+        kind: u32,
+        spin_rate: i32,
+    ) -> Result<EntityId, TickError> {
+        self.check_slot_budget()?;
+        self.state.spawn_spatial(parent, local, kind, spin_rate)
+    }
+
+    /// HierarchyPropagation over the candidate (`core.hierarchy.propagate`):
+    /// recompute every global transform, charging 1 fuel per spatial entity.
+    pub fn propagate_hierarchy(&mut self) -> Result<(), TickError> {
+        let n = self.state.spatial_count();
+        self.consume_fuel(n as u64)?;
+        self.state.propagate().map(|_| ())
     }
 }
 
@@ -566,6 +833,7 @@ pub struct World {
     failures: Vec<FailureRecord>,
     persistent: Arena,
     slot_table: u32,
+    slot_bytes: u32,
     scratch: Scratch,
     frame: PresentationFrame,
 }
@@ -586,6 +854,22 @@ pub(crate) fn check_laws(state: &WorldState, manifest: &WorldManifest) -> Result
             });
         }
     }
+    // Spatial laws (`SPEC.md` §10.10). Parent validity and depth are
+    // enforced by HierarchyPropagation, which every spatial world runs.
+    for (id, sp) in state.spatial_entities() {
+        for t in [&sp.local, &sp.global] {
+            let law = if !t.pos.is_normalized() {
+                "position_normalized"
+            } else if !t.rot.is_unit() {
+                "rotation_normalized"
+            } else if t.scale <= Fixed::ZERO {
+                "scale_positive"
+            } else {
+                continue;
+            };
+            return Err(TickError::LawViolation { law, entity: id });
+        }
+    }
     Ok(())
 }
 
@@ -598,7 +882,7 @@ pub(crate) fn check_state_budgets(
     if state.slots.len() > b.max_entities as usize {
         return Err(TickError::EntityBudget);
     }
-    if state.live_count() * 2 > b.max_components as usize {
+    if state.live_count() * 2 + state.spatial_count() > b.max_components as usize {
         return Err(TickError::ComponentBudget);
     }
     Ok(())
@@ -621,6 +905,11 @@ impl World {
                 )));
             }
         }
+        if manifest.spatial.is_some() && !systems.iter().any(|s| s.decl.id == PROPAGATE_SYSTEM_ID) {
+            return Err(InitError::Schedule(ScheduleError::MissingSystem(
+                PROPAGATE_SYSTEM_ID.to_string(),
+            )));
+        }
         let decls: Vec<SystemDecl> = systems.iter().map(|s| s.decl.clone()).collect();
         let order = build_order(&decls).map_err(InitError::Schedule)?;
         let systems = order.into_iter().map(|i| systems[i].clone()).collect();
@@ -629,11 +918,13 @@ impl World {
         // Persistent: the committed state image, reserved once at its maximum
         // size, so slot addresses never move.
         let mut persistent = layout.persistent;
-        let slot_table = charge_state(&mut persistent, b.max_entities).map_err(InitError::Arena)?;
+        let slot_bytes = slot_record_bytes(&manifest);
+        let slot_table =
+            charge_state(&mut persistent, b.max_entities, slot_bytes).map_err(InitError::Arena)?;
         // Simulation and frame start empty; prove their fixed per-tick and
         // per-frame charges fit so a well-formed world cannot fail on them.
         let mut probe = layout.simulation;
-        charge_state(&mut probe, b.max_entities).map_err(InitError::Arena)?;
+        charge_state(&mut probe, b.max_entities, slot_bytes).map_err(InitError::Arena)?;
         let mut probe = layout.frame;
         probe
             .alloc(FRAME_HEADER_BYTES, FRAME_HEADER_ALIGN)
@@ -663,6 +954,7 @@ impl World {
             failures: Vec::new(),
             persistent,
             slot_table,
+            slot_bytes,
             scratch,
             frame,
         })
@@ -732,7 +1024,7 @@ impl World {
     /// world's lifetime. `None` if `index ≥ max_entities`.
     pub fn slot_address(&self, index: u32) -> Option<u32> {
         (index < self.manifest.budgets.max_entities)
-            .then(|| self.slot_table + index * SLOT_RECORD_BYTES)
+            .then(|| self.slot_table + index * self.slot_bytes)
     }
     /// Current capacities of the kernel-owned hot-path buffers.
     pub fn hot_path_capacities(&self) -> HotPathCapacities {
@@ -765,6 +1057,7 @@ impl World {
                 slots: Vec::new(),
                 gravity: Vec3::ZERO,
                 rng: Rng::from_state(0),
+                spatial: None,
             },
             staged: Vec::new(),
             effects: Vec::new(),
@@ -833,7 +1126,7 @@ impl World {
     ) -> Result<SnapshotId, TickError> {
         let b = &self.manifest.budgets;
         // 2. Load last committed state into the candidate image.
-        charge_state(&mut s.sim, b.max_entities)?;
+        charge_state(&mut s.sim, b.max_entities, self.slot_bytes)?;
         s.candidate.copy_from(&self.committed);
         s.candidate.tick = tick;
         // 3. Freeze inputs into the simulation arena, then validate.
@@ -859,6 +1152,21 @@ impl World {
             };
             if !v.within(MAX_SPEED) {
                 return Err(TickError::Input(InputError::SpeedLimit));
+            }
+            let spatial_cmd = matches!(
+                r.command,
+                Command::SpawnSpatial { .. } | Command::SetParent { .. } | Command::Move { .. }
+            );
+            if spatial_cmd && self.manifest.spatial.is_none() {
+                return Err(TickError::Input(InputError::SpatialDisabled));
+            }
+            if let Command::Move { intent, speed, .. } = r.command {
+                if intent & !spatial::intent::ALL != 0 {
+                    return Err(TickError::Input(InputError::InvalidIntent));
+                }
+                if speed < Fixed::ZERO || speed > MAX_SPEED {
+                    return Err(TickError::Input(InputError::SpeedLimit));
+                }
             }
         }
         let frozen: &[InputRecord] = inputs;
@@ -968,8 +1276,12 @@ impl World {
     fn fill_packet(&mut self, params: &PacketParams) -> Result<(), FrameError> {
         render::validate_params(params)?;
         self.fill_frame()?;
+        let n_spatial = params
+            .spatial
+            .as_ref()
+            .map_or(0, |v| render::spatial_item_count(&self.committed, v));
         let f = &mut self.frame;
-        let items = f.items.len() + params.extra_items.len();
+        let items = f.items.len() + n_spatial + params.extra_items.len();
         if items > f.max_items as usize || items > ABI_MAX_RENDER_ITEMS {
             return Err(FrameError::RenderItemLimit);
         }
@@ -977,8 +1289,10 @@ impl World {
         if lights > f.max_lights as usize || lights > ABI_MAX_RENDER_LIGHTS {
             return Err(FrameError::RenderLightLimit);
         }
+        // Spatial items and extra items: 48 bytes each, contiguous after
+        // the Presentation-system items (§8.3).
         f.arena.alloc_array(
-            params.extra_items.len() as u64,
+            (n_spatial + params.extra_items.len()) as u64,
             RENDER_ITEM_BYTES as u32,
             RENDER_ELEMENT_ALIGN,
         )?;
@@ -995,7 +1309,13 @@ impl World {
         };
         f.packet.resize(start + len, 0);
         f.start = start;
-        render::encode(&mut f.packet[start..], params, &f.items, &self.previous);
+        render::encode(
+            &mut f.packet[start..],
+            params,
+            &f.items,
+            &self.committed,
+            &self.previous,
+        );
         Ok(())
     }
 

@@ -105,6 +105,24 @@ This test runs the committed guest `worlds/spirits/cube/cube.wasm` (see its READ
 
 `cube-spirit` is a dev-dependency, used only for the replay. A changed `cube.wasm` must be rebuilt with `worlds/spirits/cube/build.sh`, and CI checks for drift.
 
+Since P5 the cube runs on the shared Spirit runtime and exports the 17 runtime exports (`c01`; see `worlds/spirits/runtime/README.md`). Its golden hash did not change.
+
+## P5: the orrery Spirit (`tests/spirit_orrery.rs`)
+
+This test runs the committed `worlds/spirits/orrery/orrery.wasm`, a spatial world with 1,064 entities across sectors (see its README). The scripted session is 700 `frame()` calls and 14 `tick()` calls with a manual clock. It walks, runs and strafes relative to the camera heading, orbits, zooms to 10^10 m, toggles the God view, pans and follows. The session is described in `worlds/conformance/spirit_orrery/README.md`.
+
+| test | evidence |
+|------|----------|
+| `o01_imports_and_exports_are_exact` | Same six imports as the cube. Exports: the 17 runtime exports (`memory init tick frame state_hash_ptr world_tick snapshot snapshot_ptr scratch_ptr restore input_log_ptr input_log_len set_replay set_focus inspect inspect_ptr render_status`). |
+| `o02_scripted_session_validates_and_matches_golden` | All 700 packets pass host validation, each with 1,025 spatial items and 2 lights. The camera sector follows the eye, and the final hash at tick 739 matches `spirit_orrery/script_state_hash.hex`. |
+| `o03_render_denied_or_unavailable_gives_same_hash` | Same tick, hash, snapshot and log with render DENIED or UNAVAILABLE. |
+| `o04_headless_and_in_guest_replay_of_the_log` | The `VCIL` v2 log replays natively (`orrery_spirit::replay`) and in a fresh guest through `set_replay` to the same hash. A corrupted log is rejected. |
+| `o05_snapshot_restore_continue_equals_uninterrupted` | A snapshot restored through `scratch_ptr` + `restore` into a fresh instance continues for 200 ticks exactly like the original. Its restarted log replays from the snapshot. A truncated snapshot is rejected without changing anything. |
+| `o06_focus_inspect_and_camera_never_change_the_hash` | Three variants add `set_focus`/`inspect` calls and presentation-only camera input. The views differ, but the hash and log do not. As a control, removing the orbit that sets the walking heading changes the hash. |
+| `o07_inspector_frame_matches_golden` | InspectorFrame v1 at tick 121: header, record kinds and flags, and the SHA-256 of the bytes against `spirit_orrery/inspector_frame_t121_sha256.hex`. `inspect` does not change the hash. |
+
+`orrery-spirit` and `spirit-runtime` are dev-dependencies, used only for replay.
+
 ## What P3b must do (univrs-vudo)
 
 P3b means the VUDO VM linker (`vudo/vudo_vm/src/linker.rs`) and the browser host (`vudo-host.ts`).
@@ -136,5 +154,6 @@ P3b means the VUDO VM linker (`vudo/vudo_vm/src/linker.rs`) and the browser host
 ## Open items before Freeze C
 
 - O3 (resolved, ABI review 2026-12-05): RenderPacket v1 is 184 bytes, not the provisional 176, because of the common Header and `interpolation_alpha` with 8-byte alignment. The offset table is in the TOML and checked by `a02`. Since P4 the kernel encoder (`worlds/kernel/SPEC.md` §9) writes it, and the cube Spirit submits it through this host.
+- O2 (decided, P5): the authoritative quaternion is four `i32` components (xyzw) in Q2.30. Rounding is half up, and products are exact in `i128`. Normalization is deterministic integer: isqrt, then a rounded division. Yaw comes from a 39-step integer CORDIC. The spec is `worlds/kernel/SPEC.md` §10.3–§10.5, with goldens in `worlds/conformance/spatial/`. The InspectorFrame `rot` field uses this encoding.
 - v1 has no `host_asset_cancel` import. Cancellation is a ResultRecord flag on `host_asset_poll`. A dedicated import would be an additive extension.
 - Physics records (WorldPosA, Q16.16) are defined but have no implementation to exercise them.

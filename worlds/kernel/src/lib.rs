@@ -22,6 +22,7 @@ pub mod render;
 pub mod rng;
 pub mod schedule;
 pub mod snapshot;
+pub mod spatial;
 pub mod systems;
 
 pub use arena::{Arena, ArenaError, ArenaLayout, LayoutError, Lifetime};
@@ -35,7 +36,9 @@ pub use kernel::{
     InputError, InputRecord, PresentationFrame, System, SystemFn, TickCtx, TickError, TickReport,
     World, WorldState,
 };
+pub use manifest::SpatialConfig;
 pub use manifest::{Budgets, ManifestError, WorldManifest};
 pub use render::{EntityStyle, PacketParams, RenderItem, RenderLight};
 pub use schedule::{Access, Phase, ScheduleError, SystemDecl};
 pub use snapshot::RestoreError;
+pub use spatial::{QuatA, Spatial, SpatialError, TransformA, WorldPosA};

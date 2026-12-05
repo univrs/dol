@@ -70,6 +70,7 @@ fn params<'a>(extra: &'a [RenderItem], lights: &'a [RenderLight]) -> PacketParam
         },
         extra_items: extra,
         lights,
+        spatial: None,
     }
 }
 

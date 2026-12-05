@@ -2,22 +2,33 @@
 //! (RFC 0.2.2 §7.3, §8). Exact byte layout: `SPEC.md` §3.
 
 use crate::fixed::Vec3;
-use crate::ids::{tagged_hash, BranchId, InstanceId, SnapshotId, WorldId, STATE_TAG};
+use crate::ids::{tagged_hash, BranchId, EntityId, InstanceId, SnapshotId, WorldId, STATE_TAG};
 use crate::kernel::{check_laws, check_state_budgets, Body, Slot, TickError, WorldState};
 use crate::manifest::{WorldManifest, PROFILE_A_ID, PROFILE_A_VERSION};
 use crate::rng::Rng;
+use crate::spatial::{QuatA, Spatial, TransformA, WorldPosA, ROOT_INDEX};
+use crate::Fixed;
 use sha2::{Digest, Sha256};
 
 /// Snapshot record magic.
 pub const SNAPSHOT_MAGIC: [u8; 4] = *b"VWSN";
 /// Snapshot record major version.
 pub const SNAPSHOT_MAJOR: u16 = 1;
-/// Snapshot record minor version.
+/// Snapshot record minor version of a world without the spatial extension.
 pub const SNAPSHOT_MINOR: u16 = 0;
+/// Snapshot record minor version of a spatial world (1.1: spatial section).
+pub const SNAPSHOT_MINOR_SPATIAL: u16 = 1;
 /// World Kernel major version (transition function `F`).
 pub const KERNEL_MAJOR: u16 = 1;
-/// World Kernel minor version.
+/// World Kernel minor version (worlds without the spatial extension).
 pub const KERNEL_MINOR: u16 = 0;
+/// World Kernel minor version of spatial worlds (1.1 = 1.0 + spatial
+/// commands, spin and HierarchyPropagation).
+pub const KERNEL_MINOR_SPATIAL: u16 = 1;
+/// Spatial section header (snapshot 1.1): spatial_count u32, reserved u32.
+pub const SPATIAL_HEADER_LEN: usize = 8;
+/// One spatial record (snapshot 1.1, `SPEC.md` §10.9).
+pub const SPATIAL_LEN: usize = 136;
 /// Length of the fixed header before the slot table.
 pub const HEADER_LEN: usize = 168;
 /// Length of one slot record.
@@ -52,7 +63,11 @@ pub enum RestoreError {
     LiveCountMismatch,
     /// Reconstructed state violates a world law or budget.
     Invalid(TickError),
-    /// Bytes are not the canonical encoding of the decoded state.
+    /// Spatial record at this position of the spatial section is malformed
+    /// (order, index, liveness, or root sentinel).
+    InvalidSpatial(u32),
+    /// Bytes are not the canonical encoding of the decoded state (including
+    /// stored global transforms that differ from HierarchyPropagation).
     NonCanonical,
     /// Recomputed hash differs from the declared hash.
     HashMismatch,
@@ -85,11 +100,31 @@ fn put_vec3(out: &mut impl Out, v: Vec3) {
     }
 }
 
+fn put_transform(out: &mut impl Out, t: &TransformA) {
+    for v in t.pos.sector {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    for v in t.pos.local {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    for v in t.rot.raw() {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(&t.scale.raw().to_le_bytes());
+}
+
+/// Body length for `slots` slot records and `spatial` spatial records
+/// (`None` = no spatial section, snapshot 1.0).
+fn body_len(slots: usize, spatial: Option<usize>) -> usize {
+    HEADER_LEN + SLOT_LEN * slots + spatial.map_or(0, |m| SPATIAL_HEADER_LEN + SPATIAL_LEN * m)
+}
+
 /// Canonical body: every snapshot byte except the trailing hash.
 fn encode_body(world: &WorldId, inst: &InstanceId, br: &BranchId, s: &WorldState) -> Vec<u8> {
-    let mut out = Vec::with_capacity(HEADER_LEN + SLOT_LEN * s.slots.len() + HASH_LEN);
+    let spatial = s.is_spatial().then(|| s.spatial_count());
+    let mut out = Vec::with_capacity(body_len(s.slots.len(), spatial) + HASH_LEN);
     write_body(&mut out, world, inst, br, s);
-    debug_assert_eq!(out.len(), HEADER_LEN + SLOT_LEN * s.slots.len());
+    debug_assert_eq!(out.len(), body_len(s.slots.len(), spatial));
     out
 }
 
@@ -100,9 +135,15 @@ fn write_body(
     br: &BranchId,
     s: &WorldState,
 ) {
+    let spatial = s.is_spatial();
+    let (minor, kernel_minor) = if spatial {
+        (SNAPSHOT_MINOR_SPATIAL, KERNEL_MINOR_SPATIAL)
+    } else {
+        (SNAPSHOT_MINOR, KERNEL_MINOR)
+    };
     out.extend_from_slice(&SNAPSHOT_MAGIC);
     out.extend_from_slice(&SNAPSHOT_MAJOR.to_le_bytes());
-    out.extend_from_slice(&SNAPSHOT_MINOR.to_le_bytes());
+    out.extend_from_slice(&minor.to_le_bytes());
     out.extend_from_slice(&[0u8; 8]);
     out.extend_from_slice(&world.0);
     out.extend_from_slice(&inst.0);
@@ -111,7 +152,7 @@ fn write_body(
     out.extend_from_slice(&PROFILE_A_ID.to_le_bytes());
     out.extend_from_slice(&PROFILE_A_VERSION.to_le_bytes());
     out.extend_from_slice(&KERNEL_MAJOR.to_le_bytes());
-    out.extend_from_slice(&KERNEL_MINOR.to_le_bytes());
+    out.extend_from_slice(&kernel_minor.to_le_bytes());
     out.extend_from_slice(&[0u8; 4]);
     out.extend_from_slice(&s.rng.state().to_le_bytes());
     put_vec3(out, s.gravity);
@@ -126,6 +167,26 @@ fn write_body(
         let b = slot.body.unwrap_or_default();
         put_vec3(out, b.position);
         put_vec3(out, b.velocity);
+    }
+    if !spatial {
+        return;
+    }
+    // Snapshot 1.1 spatial section (`SPEC.md` §10.9).
+    out.extend_from_slice(&(s.spatial_count() as u32).to_le_bytes());
+    out.extend_from_slice(&[0u8; 4]);
+    for (i, slot) in s.slots.iter().enumerate() {
+        let Some(sp) = &slot.spatial else { continue };
+        out.extend_from_slice(&(i as u32).to_le_bytes());
+        out.extend_from_slice(&sp.kind.to_le_bytes());
+        let (pi, pg) = sp
+            .parent
+            .map_or((ROOT_INDEX, 0), |p| (p.index, p.generation));
+        out.extend_from_slice(&pi.to_le_bytes());
+        out.extend_from_slice(&pg.to_le_bytes());
+        put_transform(out, &sp.local);
+        put_transform(out, &sp.global);
+        out.extend_from_slice(&sp.spin_phase.to_le_bytes());
+        out.extend_from_slice(&sp.spin_rate.to_le_bytes());
     }
 }
 
@@ -180,6 +241,20 @@ impl Reader<'_> {
     fn vec3(&mut self) -> Vec3 {
         Vec3::from_raw(self.i32(), self.i32(), self.i32())
     }
+    fn i64(&mut self) -> i64 {
+        i64::from_le_bytes(self.take())
+    }
+    fn transform(&mut self) -> TransformA {
+        let sector = [self.i64(), self.i64(), self.i64()];
+        let local = [self.i32(), self.i32(), self.i32()];
+        let rot = QuatA::from_raw([self.i32(), self.i32(), self.i32(), self.i32()]);
+        let scale = Fixed::from_raw(self.i32());
+        TransformA {
+            pos: WorldPosA { sector, local },
+            rot,
+            scale,
+        }
+    }
     fn reserved<const N: usize>(&mut self) -> Result<(), RestoreError> {
         let at = self.pos;
         match self.take::<N>().iter().position(|&x| x != 0) {
@@ -208,8 +283,14 @@ pub(crate) fn decode_and_verify(
     if major != SNAPSHOT_MAJOR {
         return Err(RestoreError::UnsupportedMajor(major));
     }
+    let spatial = manifest.spatial.is_some();
+    let (want_minor, want_kernel_minor) = if spatial {
+        (SNAPSHOT_MINOR_SPATIAL, KERNEL_MINOR_SPATIAL)
+    } else {
+        (SNAPSHOT_MINOR, KERNEL_MINOR)
+    };
     let minor = r.u16();
-    if minor != SNAPSHOT_MINOR {
+    if minor != want_minor {
         return Err(RestoreError::UnsupportedMinor(minor));
     }
     r.reserved::<8>()?;
@@ -227,7 +308,7 @@ pub(crate) fn decode_and_verify(
     {
         return Err(RestoreError::ProfileMismatch);
     }
-    if r.u16() != KERNEL_MAJOR || r.u16() != KERNEL_MINOR {
+    if r.u16() != KERNEL_MAJOR || r.u16() != want_kernel_minor {
         return Err(RestoreError::KernelMismatch);
     }
     r.reserved::<4>()?;
@@ -239,7 +320,20 @@ pub(crate) fn decode_and_verify(
     if slot_count > manifest.budgets.max_entities {
         return Err(RestoreError::TooManySlots);
     }
-    if bytes.len() != HEADER_LEN + SLOT_LEN * slot_count as usize + HASH_LEN {
+    let slots_end = HEADER_LEN + SLOT_LEN * slot_count as usize;
+    let spatial_count = if spatial {
+        if bytes.len() < slots_end + SPATIAL_HEADER_LEN + HASH_LEN {
+            return Err(RestoreError::BadLength);
+        }
+        let c = u32::from_le_bytes(bytes[slots_end..slots_end + 4].try_into().expect("4"));
+        if c > slot_count {
+            return Err(RestoreError::BadLength);
+        }
+        Some(c as usize)
+    } else {
+        None
+    };
+    if bytes.len() != body_len(slot_count as usize, spatial_count) + HASH_LEN {
         return Err(RestoreError::BadLength);
     }
     // 3. Canonical representation; 4. reconstruct.
@@ -261,7 +355,40 @@ pub(crate) fn decode_and_verify(
             0 if body == Body::default() => None,
             _ => return Err(bad),
         };
-        slots.push(Slot { generation, body });
+        slots.push(Slot {
+            generation,
+            body,
+            spatial: None,
+        });
+    }
+    if let Some(count) = spatial_count {
+        r.u32(); // spatial_count, read above
+        r.reserved::<4>()?;
+        let mut next = 0u32;
+        for k in 0..count {
+            let index = r.u32();
+            let bad = RestoreError::InvalidSpatial(k as u32);
+            // Ascending, unique, on a live slot.
+            if index < next || index >= slot_count || slots[index as usize].body.is_none() {
+                return Err(bad);
+            }
+            next = index + 1;
+            let kind = r.u32();
+            let (pi, pg) = (r.u32(), r.u32());
+            let parent = match (pi, pg) {
+                (ROOT_INDEX, 0) => None,
+                (ROOT_INDEX, _) => return Err(bad),
+                (index, generation) => Some(EntityId { index, generation }),
+            };
+            let local = r.transform();
+            let global = r.transform();
+            let mut sp = Spatial::new(kind, local);
+            sp.parent = parent;
+            sp.global = global;
+            sp.spin_phase = r.u32();
+            sp.spin_rate = r.i32();
+            slots[index as usize].spatial = Some(sp);
+        }
     }
     let declared = SnapshotId(r.take());
     let state = WorldState {
@@ -269,11 +396,21 @@ pub(crate) fn decode_and_verify(
         slots,
         gravity,
         rng,
+        spatial: manifest.spatial,
     };
     if state.live_count() != live_count as usize {
         return Err(RestoreError::LiveCountMismatch);
     }
     check_laws(&state, manifest).map_err(RestoreError::Invalid)?;
+    // Globals must be exactly what HierarchyPropagation computes from the
+    // locals (this also validates parents, depth and acyclicity).
+    for (i, slot) in state.slots.iter().enumerate() {
+        let Some(sp) = &slot.spatial else { continue };
+        let g = state.compute_global(i).map_err(RestoreError::Invalid)?;
+        if g != sp.global {
+            return Err(RestoreError::NonCanonical);
+        }
+    }
     check_state_budgets(&state, manifest).map_err(RestoreError::Invalid)?;
     // 5. Recompute from the reconstructed state; 6. compare.
     let body = encode_body(world_id, &inst, &branch, &state);

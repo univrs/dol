@@ -105,6 +105,7 @@ fn packet_params(lights: &[RenderLight]) -> PacketParams<'_> {
         },
         extra_items: &[],
         lights,
+        spatial: None,
     }
 }
 

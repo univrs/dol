@@ -11,8 +11,10 @@ use crate::ids::{tagged_hash, WorldId, MANIFEST_TAG};
 pub const MANIFEST_MAGIC: [u8; 4] = *b"VWMF";
 /// Manifest record major version.
 pub const MANIFEST_MAJOR: u16 = 1;
-/// Manifest record minor version.
+/// Manifest record minor version without the spatial extension.
 pub const MANIFEST_MINOR: u16 = 0;
+/// Manifest record minor version with the spatial extension (1.1).
+pub const MANIFEST_MINOR_SPATIAL: u16 = 1;
 /// Profile A (fixed-point Q16.16, SplitMix64, SHA-256) identifier.
 pub const PROFILE_A_ID: u32 = 1;
 /// Profile A version.
@@ -79,7 +81,22 @@ pub struct WorldManifest {
     pub gravity: Vec3,
     /// Initial PRNG state.
     pub rng_seed: u64,
+    /// Spatial extension (RFC 0003 §12, `SPEC.md` §10). `None` encodes the
+    /// manifest as record 1.0, byte-identical to kernel 1.0; `Some` encodes
+    /// record 1.1 and enables spatial components (snapshot 1.1).
+    pub spatial: Option<SpatialConfig>,
 }
+
+/// Manifest 1.1 spatial extension. Appended after the name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpatialConfig {
+    /// Longest permitted parent chain: a root has depth 0, its child depth
+    /// 1, and so on. `1..=MAX_HIERARCHY_DEPTH_LIMIT` (32).
+    pub max_hierarchy_depth: u32,
+}
+
+/// Size of the manifest 1.1 spatial extension block.
+pub const MANIFEST_SPATIAL_LEN: usize = 8;
 
 /// Manifest validation failure.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,6 +117,8 @@ pub enum ManifestError {
     InvalidBounds,
     /// A gravity component exceeds [`MAX_SPEED`].
     InvalidGravity,
+    /// `max_hierarchy_depth` is 0 or above the kernel limit (32).
+    InvalidHierarchyDepth,
 }
 
 impl WorldManifest {
@@ -133,6 +152,13 @@ impl WorldManifest {
         if !self.gravity.within(MAX_SPEED) {
             return Err(ManifestError::InvalidGravity);
         }
+        if let Some(c) = self.spatial {
+            if c.max_hierarchy_depth == 0
+                || c.max_hierarchy_depth > crate::spatial::MAX_HIERARCHY_DEPTH_LIMIT
+            {
+                return Err(ManifestError::InvalidHierarchyDepth);
+            }
+        }
         Ok(())
     }
 
@@ -143,7 +169,12 @@ impl WorldManifest {
         let mut out = Vec::with_capacity(MANIFEST_FIXED_LEN + self.name.len());
         out.extend_from_slice(&MANIFEST_MAGIC);
         out.extend_from_slice(&MANIFEST_MAJOR.to_le_bytes());
-        out.extend_from_slice(&MANIFEST_MINOR.to_le_bytes());
+        let minor = if self.spatial.is_some() {
+            MANIFEST_MINOR_SPATIAL
+        } else {
+            MANIFEST_MINOR
+        };
+        out.extend_from_slice(&minor.to_le_bytes());
         for v in [
             self.profile_id,
             self.profile_version,
@@ -171,6 +202,10 @@ impl WorldManifest {
         out.extend_from_slice(&0u16.to_le_bytes()); // reserved
         debug_assert_eq!(out.len(), MANIFEST_FIXED_LEN);
         out.extend_from_slice(self.name.as_bytes());
+        if let Some(c) = self.spatial {
+            out.extend_from_slice(&c.max_hierarchy_depth.to_le_bytes());
+            out.extend_from_slice(&0u32.to_le_bytes()); // reserved
+        }
         out
     }
 
@@ -207,6 +242,7 @@ mod tests {
             bounds: Fixed::from_raw(10 << 16),
             gravity: Vec3::ZERO,
             rng_seed: 7,
+            spatial: None,
         }
     }
 

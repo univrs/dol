@@ -30,6 +30,7 @@ fn main() {
         bounds: Fixed::from_raw(10 << 16),
         gravity: Vec3::ZERO,
         rng_seed: 0,
+        spatial: None,
     };
     let world_id = manifest.world_id();
     let instance = InstanceId::derive(&world_id, &HostId([0; 32]), 0);

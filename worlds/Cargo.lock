@@ -40,6 +40,7 @@ dependencies = [
 name = "cube-spirit"
 version = "0.1.0"
 dependencies = [
+ "spirit-runtime",
  "world-kernel",
 ]
 
@@ -70,6 +71,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
+name = "orrery-spirit"
+version = "0.1.0"
+dependencies = [
+ "spirit-runtime",
+ "world-kernel",
+]
+
+[[package]]
 name = "sha2"
 version = "0.10.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -78,6 +87,13 @@ dependencies = [
  "cfg-if",
  "cpufeatures",
  "digest",
+]
+
+[[package]]
+name = "spirit-runtime"
+version = "0.1.0"
+dependencies = [
+ "world-kernel",
 ]
 
 [[package]]

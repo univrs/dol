@@ -2,6 +2,8 @@
 
 RFC 0003 Phase P4, "Minimal presentation: cube, camera, input". One gold cube on a teal ground plane. WASD or the arrow keys move it, and dragging with the primary pointer button orbits the camera. The guest runs the Track A reference kernel (`worlds/kernel`) inside the module, imports only from `vudo_world_v1`, and follows the `world.core.v1` export convention.
 
+Since P5 the cube is built on the shared Spirit runtime (`../runtime`). `src/content.rs` implements `Content`, and the runtime supplies the exports, the frame loop, logging, snapshot/restore/replay and the inspector. The port did not change the world: the golden state hash is the same.
+
 The P4 exit criterion is "presentation works without changing kernel hashes". `worlds/host/native/tests/spirit_cube.rs` checks it against the committed binary.
 
 ## Artifact
@@ -9,7 +11,7 @@ The P4 exit criterion is "presentation works without changing kernel hashes". `w
 | | |
 |---|---|
 | File | `worlds/spirits/cube/cube.wasm` (committed) |
-| SHA-256 | `175edd981e93077d8ed426226294a2e9496e9301c4333f6efe699c7c8ada15e2` |
+| SHA-256 | `4756eb70bff874b5fddb3a47ceaca33016c3f0562e68b956cc1f421aa05564e1` |
 | Toolchain | Rust 1.99.1, `wasm32-unknown-unknown` (pinned in `rust-toolchain.toml`) |
 | WASM features | MVP + sign-extension, bulk-memory, mutable-global, saturating float-to-int, multi-value, reference-types (rustc defaults; Wasmtime 27 and current browsers accept them) |
 | std | Minimal `std`. The kernel uses `alloc` collections and `sha2`, and on `wasm32-unknown-unknown` std adds no imports. `#![no_std]` would need its own allocator and panic handler and was not worth it. |
@@ -32,7 +34,7 @@ The output is byte-identical on rebuild and in any checkout path. This was check
 - `build.sh` remaps the `worlds/` and `$CARGO_HOME` prefixes in panic-location strings to `/worlds` and `/cargo`.
 - The Cargo workspace root is `worlds/Cargo.toml`, not this directory. Cargo hashes a path dependency's location into symbol names. Relative to `worlds/`, the kernel is always `kernel`. From this directory it would be an absolute path, and function order in the module would change.
 
-Panic-location strings include kernel line numbers. So **any edit to `worlds/kernel/src` or to this crate changes `cube.wasm`**. Rebuild, commit the new binary and update the SHA-256 above. CI runs `./build.sh --check` and fails on drift.
+Panic-location strings include kernel line numbers. So **any edit to `worlds/kernel/src`, `worlds/spirits/runtime/src` or this crate changes `cube.wasm`**. Rebuild, commit the new binary and update the SHA-256 above. CI runs `./build.sh --check` and fails on drift.
 
 ## Imports (all `vudo_world_v1`, TOML signatures)
 
@@ -62,6 +64,9 @@ The cube does not call `host_pointer_lock`, `host_capability_query`, `host_gpu_d
 | `input_log_ptr` | `() -> i32` | Pointer to the `VCIL` kernel-input log (below). |
 | `input_log_len` | `() -> i32` | Length of that log in bytes. |
 | `render_status` | `() -> i32` | Status of the last render-family call: resource creation in `init`, then each `host_gpu_submit`. 0 means packets are being accepted. |
+| `scratch_ptr`, `restore`, `set_replay` | `(len: i32) -> i32` | P5 runtime exports: restore a snapshot, or replay a `VCIL` log, from a host-filled guest buffer (`../runtime/README.md`) |
+| `set_focus` | `(index, generation: i32) -> i32` | Presentation only. A live entity is accepted (the orbit camera always targets the cube). |
+| `inspect`, `inspect_ptr` | `() -> i32` | InspectorFrame v1: one kind-0 body record for the cube |
 
 Pointers stay valid until the next call into the guest, so read them right away. Exports must not be re-entered.
 
@@ -149,6 +154,8 @@ Record i (32 bytes at 48 + 32·i)
 Each record becomes one `InputRecord { tick, player: [0xC0; 32], sequence: 0, command }`.
 
 To replay a browser session headlessly, save the log bytes and call `cube_spirit::sim::replay(&bytes)` (rlib). It needs no host and no capabilities. The resulting `World::state_hash()` and `snapshot()` equal the guest's. `replay` rejects wrong magic, version or record size, a wrong length, `dropped ≠ 0`, unknown kinds, nonzero reserved or unused fields, a foreign `world_id`, tick gaps, and kernel-rejected ticks.
+
+The log restarts after a successful `restore` (its first record is the restored tick + 1). `spirit_runtime::replay::replay_from(Some(snapshot), log)` replays such a log.
 
 ## World (`src/sim.rs`)
 

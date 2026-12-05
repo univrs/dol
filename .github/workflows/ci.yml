@@ -367,6 +367,7 @@ jobs:
             worlds/host/native/target
             worlds/target
             worlds/spirits/cube/target
+            worlds/spirits/orrery/target
           key: ${{ runner.os }}-worlds-cargo-${{ hashFiles('**/Cargo.toml') }}
           restore-keys: |
             ${{ runner.os }}-worlds-cargo-
@@ -378,7 +379,7 @@ jobs:
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
           cargo test --release
-      - name: Native reference host (vudo_world_v1 ABI conformance + P4 cube Spirit)
+      - name: Native reference host (vudo_world_v1 ABI conformance + cube and orrery Spirits)
         working-directory: worlds/host/native
         run: |
           cargo fmt --check
@@ -391,6 +392,23 @@ jobs:
         run: rustup toolchain install 1.99.1 --profile minimal --target wasm32-unknown-unknown --component rustfmt,clippy
       - name: Cube Spirit (P4 guest, reproducible cube.wasm)
         working-directory: worlds/spirits/cube
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --target wasm32-unknown-unknown --lib -- -D warnings
+          cargo test
+          ./build.sh --check
+      # P5: the shared Spirit runtime and the orrery Spirit (reproducible
+      # orrery.wasm, same drift check).
+      - name: Spirit runtime (P5 shared guest runtime)
+        working-directory: worlds/spirits/runtime
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --target wasm32-unknown-unknown --lib -- -D warnings
+          cargo test
+      - name: Orrery Spirit (P5 guest, reproducible orrery.wasm)
+        working-directory: worlds/spirits/orrery
         run: |
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings

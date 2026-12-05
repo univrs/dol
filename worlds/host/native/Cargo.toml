@@ -21,3 +21,6 @@ anyhow = "1"
 [dev-dependencies]
 # P4: headless replay of the cube Spirit's kernel-input log (tests/spirit_cube.rs).
 cube-spirit = { path = "../../spirits/cube" }
+# P5: headless replay of the orrery Spirit's log (tests/spirit_orrery.rs).
+orrery-spirit = { path = "../../spirits/orrery" }
+spirit-runtime = { path = "../../spirits/runtime" }

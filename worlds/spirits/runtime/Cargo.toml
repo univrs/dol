@@ -1,0 +1,12 @@
+[package]
+name = "spirit-runtime"
+version = "0.1.0"
+edition = "2021"
+description = "Shared world Spirit runtime: world.core.v1 exports, the guest-owned §3.5 loop, input, RenderPacket submission, snapshot/restore/replay, VCIL logs, InspectorFrame, meshes and cameras."
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Workspace: worlds/Cargo.toml (see the reproducible-build notes there).
+
+[dependencies]
+world-kernel = { path = "../../kernel" }
