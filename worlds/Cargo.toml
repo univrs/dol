@@ -1,0 +1,23 @@
+# Cargo workspace for the Spirit guests (worlds/spirits/*) only.
+#
+# Why it lives here and not in each Spirit: Cargo hashes a path dependency's
+# location into its symbol names. Relative to this root the kernel is
+# always "kernel", so cube.wasm is byte-identical in any checkout path
+# (worlds/spirits/cube/README.md, "Reproducible build"). From a Spirit's own
+# directory the kernel would be an absolute path.
+#
+# worlds/kernel and worlds/host/native keep their own [workspace] tables and
+# are excluded; building them is unaffected by this file.
+
+[workspace]
+resolver = "2"
+members = ["spirits/cube"]
+exclude = ["kernel", "host/native"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+strip = true

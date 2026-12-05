@@ -5,6 +5,7 @@ use crate::effects::{CommitRecord, EffectClass, EffectId, EffectIntent, EffectSi
 use crate::fixed::{ArithError, Fixed, Vec3};
 use crate::ids::{BranchId, EntityId, InstanceId, SnapshotId, WorldId};
 use crate::manifest::{ManifestError, WorldManifest, MAX_SPEED};
+use crate::render::{self, PacketParams, ABI_MAX_RENDER_ITEMS, ABI_MAX_RENDER_LIGHTS};
 use crate::rng::Rng;
 use crate::schedule::{build_order, Phase, ScheduleError, SystemDecl};
 use crate::snapshot::{self, RestoreError};
@@ -21,12 +22,17 @@ pub const INPUT_RECORD_BYTES: u32 = 64;
 /// Accounting size of one staged effect (class u8, 7 reserved, payload u64).
 /// Alignment 8.
 pub const STAGED_EFFECT_BYTES: u64 = 16;
-/// Accounting size of the presentation frame header (RenderPacket v1
-/// provisional header, §14.2). Alignment 16.
-pub const FRAME_HEADER_BYTES: u64 = 176;
-/// Accounting size of one render item (RenderPacket v1 provisional item,
-/// §14.2). Alignment 16.
+/// RenderPacket v1 header (`vudo-world-v1.toml` `RenderPacket.size`, ABI
+/// review 2026-12-05: 184, not the RFC 0002 provisional 176). Alignment 8.
+pub const FRAME_HEADER_BYTES: u64 = 184;
+/// Alignment of the frame header charge (TOML `RenderPacket.align`).
+pub const FRAME_HEADER_ALIGN: u32 = 8;
+/// One RenderItem (TOML `RenderItem.size`). Alignment 4, so items follow
+/// the 184-byte header with no padding.
 pub const RENDER_ITEM_BYTES: u64 = 48;
+/// Alignment of render item and render light charges (TOML `align`).
+pub const RENDER_ELEMENT_ALIGN: u32 = 4;
+pub use crate::render::RENDER_LIGHT_BYTES;
 
 /// Charge one full state image (world record, then `max_entities` slot
 /// records) to `arena`. Returns the address of slot 0.
@@ -393,6 +399,11 @@ pub enum FrameError {
     RenderItemLimit,
     /// The frame arena is exhausted (RESOURCE_LIMIT).
     ResourceLimit(ArenaError),
+    /// More than `max_lights` (or the ABI maximum of 256) lights.
+    RenderLightLimit,
+    /// Packet parameters violate the RenderPacket v1 producer rules
+    /// (non-finite float, alpha outside `[0, 1]`, unknown light kind).
+    InvalidPresentation,
 }
 
 impl From<ArenaError> for FrameError {
@@ -408,17 +419,45 @@ pub struct PresentationFrame {
     items: Vec<(EntityId, Vec3)>,
     arena: Arena,
     max_items: u32,
+    max_lights: u32,
     pending: bool,
+    /// RenderPacket bytes (`SPEC.md` §9) at `packet[start..]`, which is
+    /// 8-byte aligned; empty unless a packet was built.
+    packet: Vec<u8>,
+    start: usize,
+    packet_addr: u32,
 }
 
 impl PresentationFrame {
-    fn new(arena: Arena, max_items: u32) -> PresentationFrame {
+    fn new(arena: Arena, max_items: u32, max_lights: u32) -> PresentationFrame {
+        // Largest packet the budgets allow, capped by the arena that must
+        // hold it, plus 7 bytes to place the packet on an 8-byte boundary.
+        let largest = render::packet_len(
+            (max_items as usize).min(ABI_MAX_RENDER_ITEMS),
+            (max_lights as usize).min(ABI_MAX_RENDER_LIGHTS),
+        );
         PresentationFrame {
             items: Vec::with_capacity(max_items as usize),
             arena,
             max_items,
+            max_lights,
             pending: false,
+            packet: Vec::with_capacity(largest.min(arena.capacity() as usize) + 7),
+            start: 0,
+            packet_addr: 0,
         }
+    }
+
+    /// The RenderPacket v1 bytes of the pending frame, 8-byte aligned in
+    /// memory. Empty for frames built with [`World::build_frame`].
+    pub fn packet(&self) -> &[u8] {
+        &self.packet[self.start..]
+    }
+
+    /// Logical frame-arena address of the packet's first byte (the header
+    /// charge). Meaningful only while [`packet`](Self::packet) is non-empty.
+    pub fn packet_address(&self) -> u32 {
+        self.packet_addr
     }
 
     /// Extracted render items, in system order then canonical entity order.
@@ -432,7 +471,7 @@ impl PresentationFrame {
         if self.items.len() >= self.max_items as usize {
             return Err(FrameError::RenderItemLimit);
         }
-        self.arena.alloc(RENDER_ITEM_BYTES, 16)?;
+        self.arena.alloc(RENDER_ITEM_BYTES, RENDER_ELEMENT_ALIGN)?;
         self.items.push((entity, position));
         Ok(())
     }
@@ -440,6 +479,8 @@ impl PresentationFrame {
     /// Arena-local frame reset.
     fn clear(&mut self) {
         self.items.clear();
+        self.packet.clear();
+        self.start = 0;
         self.arena.reset();
         self.pending = false;
     }
@@ -460,6 +501,10 @@ pub struct HotPathCapacities {
     pub effect_intents: usize,
     /// Presentation frame items.
     pub frame_items: usize,
+    /// Previous committed slot table (presentation interpolation).
+    pub previous_slots: usize,
+    /// RenderPacket byte buffer.
+    pub frame_packet_bytes: usize,
 }
 
 /// Tick-lifetime storage, reused across ticks.
@@ -513,6 +558,9 @@ pub struct World {
     branch_id: BranchId,
     systems: Vec<System>,
     committed: WorldState,
+    /// Committed state of the tick before `committed` (presentation
+    /// interpolation only; never hashed or snapshotted).
+    previous: WorldState,
     committed_hash: SnapshotId,
     epoch: u64,
     failures: Vec<FailureRecord>,
@@ -588,7 +636,7 @@ impl World {
         charge_state(&mut probe, b.max_entities).map_err(InitError::Arena)?;
         let mut probe = layout.frame;
         probe
-            .alloc(FRAME_HEADER_BYTES, 16)
+            .alloc(FRAME_HEADER_BYTES, FRAME_HEADER_ALIGN)
             .map_err(InitError::Arena)?;
         let scratch = Scratch {
             candidate: WorldState::initial(&manifest),
@@ -596,8 +644,9 @@ impl World {
             effects: Vec::with_capacity(b.max_staged_effects as usize),
             sim: layout.simulation,
         };
-        let frame = PresentationFrame::new(layout.frame, b.max_render_items);
+        let frame = PresentationFrame::new(layout.frame, b.max_render_items, b.max_lights);
         let committed = WorldState::initial(&manifest);
+        let previous = WorldState::initial(&manifest);
         let world_id = manifest.world_id();
         let branch_id = BranchId::root(&instance_id);
         let committed_hash = snapshot::state_hash(&world_id, &instance_id, &branch_id, &committed);
@@ -608,6 +657,7 @@ impl World {
             branch_id,
             systems,
             committed,
+            previous,
             committed_hash,
             epoch: 0,
             failures: Vec::new(),
@@ -637,6 +687,12 @@ impl World {
     /// Last committed state.
     pub fn state(&self) -> &WorldState {
         &self.committed
+    }
+    /// Committed state of the tick before [`state`](Self::state): the
+    /// interpolation start for presentation. Equal to `state()` after
+    /// initialization and after a restore. Not authoritative output.
+    pub fn previous_state(&self) -> &WorldState {
+        &self.previous
     }
     /// Last committed WorldTick.
     pub fn tick(&self) -> u64 {
@@ -686,6 +742,8 @@ impl World {
             staged_effects: self.scratch.staged.capacity(),
             effect_intents: self.scratch.effects.capacity(),
             frame_items: self.frame.items.capacity(),
+            previous_slots: self.previous.slots.capacity(),
+            frame_packet_bytes: self.frame.packet.capacity(),
         }
     }
 
@@ -720,9 +778,12 @@ impl World {
         };
         let report = match result {
             Ok(hash) => {
-                // 9. COMMIT: the candidate becomes committed; the previous
-                // committed buffer becomes the next tick's candidate.
+                // 9. COMMIT: the candidate becomes committed, the old
+                // committed state becomes `previous` (presentation
+                // interpolation), and the old previous buffer becomes the
+                // next tick's candidate. Buffer rotation, no copy.
                 std::mem::swap(&mut self.committed, &mut scratch.candidate);
+                std::mem::swap(&mut self.previous, &mut scratch.candidate);
                 self.committed_hash = hash;
                 let commit = CommitRecord {
                     tick: self.committed.tick,
@@ -870,12 +931,71 @@ impl World {
     }
 
     fn fill_frame(&mut self) -> Result<(), FrameError> {
-        self.frame.arena.alloc(FRAME_HEADER_BYTES, 16)?;
+        self.frame.packet_addr = self
+            .frame
+            .arena
+            .alloc(FRAME_HEADER_BYTES, FRAME_HEADER_ALIGN)?;
         for s in &self.systems {
             if let SystemFn::Presentation(f) = s.run {
                 f(&self.committed, &mut self.frame)?;
             }
         }
+        Ok(())
+    }
+
+    /// Build a frame like [`build_frame`](Self::build_frame) and encode it as
+    /// a RenderPacket v1 (`SPEC.md` §9) into the frame arena: header, the
+    /// Presentation systems' entity items, `params.extra_items`, then
+    /// `params.lights`, contiguous. Entity translations interpolate between
+    /// [`previous_state`](Self::previous_state) and the committed state with
+    /// `params.alpha`. Same pending/confirm rules and failure handling as
+    /// `build_frame`; never touches authoritative state or its hash.
+    pub fn build_render_packet(
+        &mut self,
+        params: &PacketParams,
+    ) -> Result<&PresentationFrame, FrameError> {
+        if self.frame.pending {
+            return Err(FrameError::NotConsumed);
+        }
+        if let Err(e) = self.fill_packet(params) {
+            self.frame.clear();
+            return Err(e);
+        }
+        self.frame.pending = true;
+        Ok(&self.frame)
+    }
+
+    fn fill_packet(&mut self, params: &PacketParams) -> Result<(), FrameError> {
+        render::validate_params(params)?;
+        self.fill_frame()?;
+        let f = &mut self.frame;
+        let items = f.items.len() + params.extra_items.len();
+        if items > f.max_items as usize || items > ABI_MAX_RENDER_ITEMS {
+            return Err(FrameError::RenderItemLimit);
+        }
+        let lights = params.lights.len();
+        if lights > f.max_lights as usize || lights > ABI_MAX_RENDER_LIGHTS {
+            return Err(FrameError::RenderLightLimit);
+        }
+        f.arena.alloc_array(
+            params.extra_items.len() as u64,
+            RENDER_ITEM_BYTES as u32,
+            RENDER_ELEMENT_ALIGN,
+        )?;
+        f.arena.alloc_array(
+            lights as u64,
+            RENDER_LIGHT_BYTES as u32,
+            RENDER_ELEMENT_ALIGN,
+        )?;
+        let len = render::packet_len(items, lights);
+        f.packet.clear();
+        let start = match f.packet.as_ptr().align_offset(8) {
+            s if s < 8 => s,
+            _ => 0,
+        };
+        f.packet.resize(start + len, 0);
+        f.start = start;
+        render::encode(&mut f.packet[start..], params, &f.items, &self.previous);
         Ok(())
     }
 
@@ -909,6 +1029,7 @@ impl World {
         self.instance_id = instance;
         self.branch_id = branch;
         self.committed.copy_from(&state);
+        self.previous.copy_from(&state);
         self.committed_hash = hash;
         self.epoch += 1;
         Ok(hash)

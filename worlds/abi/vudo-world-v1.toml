@@ -597,7 +597,7 @@ align = 8
 variable = 0
 direction = "out"
 fields = ["kind:u16@0", "modifiers:u16@2", "code:u32@4", "sequence:u32@8", "reserved:u32@12", "timestamp_us:i64@16", "x:i32@24", "y:i32@28"]
-notes = "kind: 1 key_down, 2 key_up, 3 pointer_move, 4 button_down, 5 button_up, 6 wheel, 7 focus. sequence is per-instance, strictly increasing. timestamp_us uses the host_time_monotonic_us clock. x,y: pixels (pointer_move: delta when pointer-locked), wheel: 1/1000 line, focus: x = 1 gained, 0 lost."
+notes = "kind: 1 key_down, 2 key_up, 3 pointer_move, 4 button_down, 5 button_up, 6 wheel, 7 focus. sequence is per-instance, strictly increasing. timestamp_us uses the host_time_monotonic_us clock. x,y: pixels (pointer_move: delta when pointer-locked), wheel: 1/1000 line, focus: x = 1 gained, 0 lost. Key events: code = USB HID usage ID, Keyboard/Keypad page 0x07 (e.g. W 0x1A, A 0x04, S 0x16, D 0x07, Right 0x4F, Left 0x50, Down 0x51, Up 0x52). Browser hosts map from KeyboardEvent.code (physical key), never .key. Pointer: x,y absolute surface pixels unless pointer-locked; button = DOM MouseEvent.button numbering (0 primary, 1 middle, 2 secondary). Decided in P4 (2026-12-05)."
 
 [[world_v1.records]]
 name = "MeshDesc"
@@ -640,7 +640,7 @@ variable = 1
 direction = "in"
 fields = ["header:Header@0", "item_count:u32@8", "light_count:u32@12", "frame_id:u64@16", "camera_sector:i64[3]@24", "view_matrix:f32[16]@48", "projection_matrix:f32[16]@112", "interpolation_alpha:f32@176", "reserved:u32@180"]
 tail = "item_count x RenderItem (stride 48) at offset 184, then light_count x RenderLight (stride 32) at 184 + 48 x item_count"
-notes = "O3 resolved in ABI review (2026-12-05): header is 184 bytes. That is 8 more than the RFC 0002 provisional 176, because of the common 8-byte Header at offset 0. It ends on an 8-byte boundary, so the 48-byte items stay aligned. Header.size = 184 + 48 x item_count + 32 x light_count = packet_len, computed with checked arithmetic. Matrices column-major. All floats finite. interpolation_alpha in [0, 1]. Every item names a live mesh and a live material of this instance. The host copies the packet before returning and never retains a guest pointer (§14.2)."
+notes = "O3 resolved in ABI review (2026-12-05): header is 184 bytes. That is 8 more than the RFC 0002 provisional 176, because of the common 8-byte Header at offset 0. It ends on an 8-byte boundary, so the 48-byte items stay aligned. Header.size = 184 + 48 x item_count + 32 x light_count = packet_len, computed with checked arithmetic. Matrices column-major, right-handed, column vectors. projection_matrix maps clip-space z to [0, 1] (WebGPU/wgpu convention); a backend with a [-1, 1] clip range (WebGL2) must remap z itself. Translations are metres relative to the origin of camera_sector (1024 m sectors). Colour bytes: byte 0 = R. All floats finite. interpolation_alpha in [0, 1]. Every item names a live mesh and a live material of this instance. The host copies the packet before returning and never retains a guest pointer (§14.2)."
 
 [[world_v1.records]]
 name = "RenderItem"

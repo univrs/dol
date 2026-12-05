@@ -1,7 +1,7 @@
 # World Kernel v1 — Track A Reference Specification
 
 Status: P1 draft (RFC 0.2.2 milestone "World Kernel v1 — Headless, Deterministic, Restorable"),
-plus the P2 Memory Model v1 draft (§8).
+plus the P2 Memory Model v1 draft (§8) and the P4 RenderPacket v1 encoder (§9).
 Kernel version 1.0, snapshot record 1.0, manifest record 1.0, Profile A id 1 version 1.
 
 This document is the normative byte-level contract for the Track A reference kernel in
@@ -54,7 +54,7 @@ CBOR (RFC §9.3) is deferred; this encoding is what `WorldId` v1 hashes.
 | 44 | 4 | u32 | max_components | enforced: 2 × live ≤ max |
 | 48 | 4 | u32 | max_staged_effects | enforced per tick |
 | 52 | 4 | u32 | max_render_items | enforced per frame (§8.5) |
-| 56 | 4 | u32 | max_lights | declared only (host) |
+| 56 | 4 | u32 | max_lights | enforced per RenderPacket (§9.4) |
 | 60 | 4 | u32 | max_uploads_per_frame | declared only (host) |
 | 64 | 8 | u64 | max_fuel_per_tick | enforced |
 | 72 | 4 | i32 | bounds (Q16.16 raw) | 0 < bounds ≤ 16384.0 |
@@ -270,6 +270,10 @@ Golden files are lowercase hex with a trailing newline.
 | `worlds/conformance/world_hash/ten_thousand_ticks.hex` | state hash after the 10,000-tick script |
 | `worlds/conformance/world_hash/small_world.hex` | state hash of the small world |
 | `worlds/conformance/world_snapshot/small_world.hex` | full snapshot bytes of the small world |
+| `worlds/conformance/render_packet/small_world_tick3.hex` | RenderPacket v1 bytes, §9.4 scenario |
+
+The cube Spirit golden (`worlds/conformance/spirit_cube/`) is checked by
+`worlds/host/native/tests/spirit_cube.rs`; see that directory's README.
 
 Fixture manifest (`tests/common/mod.rs::manifest`): name `"conformance.small"`, profile 1/1,
 60 Hz, catch-up 4, pages 16, arenas 65536 each, max_entities 16, max_components 32,
@@ -357,8 +361,15 @@ formats):
 | Slot record | 36 | 4 | = snapshot slot record (§3.2) |
 | Input record | 64 | 8 | player 32, sequence u32, command tag u32, payload 24 (tick implicit after freeze) |
 | Staged effect | 16 | 8 | class u8, 7 reserved, payload u64 |
-| Frame header | 176 | 16 | RenderPacket v1 provisional header (RFC §14.2) |
-| Render item | 48 | 16 | RenderPacket v1 provisional item (RFC §14.2) |
+| Frame header | 184 | 8 | RenderPacket v1 header (TOML `RenderPacket`, §9) |
+| Render item | 48 | 4 | RenderPacket v1 item (TOML `RenderItem`, §9) |
+| Render light | 32 | 4 | RenderPacket v1 light (TOML `RenderLight`, §9) |
+
+These three are the frozen wire sizes of `worlds/abi/vudo-world-v1.toml`, not just budgeting
+strides: the P2 draft used the RFC 0002 provisional 176-byte header with 16-byte alignment,
+which P4 replaced with the 184-byte header the ABI review accepted. With 8/4/4 alignment
+the items and lights follow the header with no padding, so a packet occupies exactly
+`[base, base + packet_len)` of the frame arena.
 
 A **state image** is one state record followed by `max_entities` slot records.
 
@@ -369,7 +380,8 @@ A **state image** is one state record followed by `max_entities` slot records.
   `n_inputs × 64` (before sorting and validation), then 16 per staged effect at staging
   time (after the `max_staged_effects` check). Any failure is `ResourceLimit` → the tick
   fails via the §5.3 failure path with a `FailureRecord`; committed state is unchanged.
-- **Frame** (per `build_frame`): 176 for the header, then 48 per render item.
+- **Frame** (per `build_frame`): 184 for the header, then 48 per render item. A
+  `build_render_packet` (§9) then charges 48 per extra (static) item and 32 per light.
 
 `initialize` rejects (`InitError::Arena`) a manifest whose persistent arena cannot hold the
 state image, whose simulation arena cannot hold the state image (every tick would fail),
@@ -394,6 +406,7 @@ into the frame arena. Each item is appended with `PresentationFrame::push`, whic
 - Any other build failure discards the partial frame and resets the frame arena; no frame
   is pending afterwards.
 - Frames never affect authoritative state, the hash, or the other arenas.
+- `build_render_packet(params)` (§9) follows the same pending/confirm/failure rules.
 
 ### 8.6 Hot paths (Track A reading of M5)
 
@@ -427,3 +440,90 @@ Track B conforms to the memory model when, for the same manifest and inputs:
 
 Track B may lay out bytes inside a charge however it likes, but MUST NOT allocate outside
 these arenas after initialization.
+
+## 9. RenderPacket v1 encoder (P4, RFC 0003 §14.2)
+
+`World::build_render_packet(&PacketParams)` (`src/render.rs`) builds a frame from
+**committed** state and encodes it as the `vudo_world_v1` RenderPacket v1 record, exactly
+as `[[world_v1.records]]` `RenderPacket`, `RenderItem` and `RenderLight` in
+`worlds/abi/vudo-world-v1.toml` declare (test `r02` parses the TOML offsets). The packet
+bytes are the frame arena contents (§8.3): header at the arena's header charge, then the
+items, then the lights. `PresentationFrame::packet()` returns them 8-byte aligned in
+memory; the host copies them in `host_gpu_submit`, then the guest calls
+`confirm_frame_consumed()`.
+
+### 9.1 Profiles
+
+This is the only kernel module that uses floating point (Profile B, RFC 0003 §4.1). It
+reads `World::state()` and `World::previous_state()` and writes only the frame. Test `r06`
+fails if any other `src/` file mentions a float type. Nothing in `PacketParams` (camera,
+alpha, frame id, handles, lights) can reach the snapshot, the hash, or `WorldId`; test `r05`
+builds packets with arbitrary values on every tick of the 3,000-tick script and compares
+hashes and snapshots with a world that builds none (§21.1 item 10 on real packets).
+
+### 9.2 Layout
+
+| Offset | Field | Encoding |
+|---:|---|---|
+| 0 | Header.version | u16 = 1 |
+| 2 | Header.flags | u16 = 0 |
+| 4 | Header.size | u32 = `184 + 48·item_count + 32·light_count` |
+| 8 | item_count | u32: entity items, then `extra_items` |
+| 12 | light_count | u32 |
+| 16 | frame_id | u64 (caller's counter) |
+| 24 | camera_sector | 3 × i64 |
+| 48 | view_matrix | 16 × f32, column-major `m[col*4+row]` |
+| 112 | projection_matrix | 16 × f32, column-major |
+| 176 | interpolation_alpha | f32 in `[0, 1]` |
+| 180 | reserved | u32 = 0 |
+| 184 + 48·i | RenderItem i | mesh u32, material u32, translation 3×f32, rotation 4×f32 (xyzw), scale 3×f32 |
+| 184 + 48·n + 32·j | RenderLight j | kind u32 (1 directional, 2 point), color_rgba8 u32 (byte 0 = R), vector 3×f32, intensity f32, range f32, reserved u32 = 0 |
+
+All values little-endian. Floats are IEEE-754 binary32 bit patterns.
+
+### 9.3 Items and interpolation
+
+Entity items come from the Presentation systems (`core.present.extract`: canonical
+entity order) and all use `params.entity` (mesh, material, scale) with the identity
+rotation `(0, 0, 0, 1)`: v1 bodies have no authoritative rotation. `params.extra_items`
+(static scenery such as a ground plane) follow, unchanged.
+
+Translations are metres relative to the origin of `camera_sector` (sector edge 1024 m,
+RFC 0003 §12.2). v1 bodies live in sector (0, 0, 0). Per axis, with raw Q16.16 values:
+
+```
+origin = camera_sector · 1024 · 2^16                    (exact, i128)
+c = cur − origin,  p = (prev − origin) if the entity existed last tick else c
+t = f32( (f64(p) + f64(c − p) · f64(alpha)) / 65536 )
+```
+
+`prev` is the entity's position in `previous_state()`, the committed state of the tick
+before the current one (the kernel rotates three state buffers on commit, so there is no
+copy and no allocation). It equals the current state after `initialize` and after
+`restore`; a failed tick changes neither. The sector delta is computed in integers before
+any float conversion, as §12.2 requires. `alpha = 0` renders the previous tick exactly,
+`alpha = 1` the current one. `render::presentation_translation` exposes the same function
+for guest cameras that follow an entity.
+
+### 9.4 Producer rules and errors
+
+Checked before anything is charged or written:
+
+| Condition | Error |
+|---|---|
+| A view/projection/scale/extra-item/light float is NaN or infinite; `alpha` not in `[0, 1]`; light kind not 1 or 2 | `InvalidPresentation` |
+| entity items + extra items > `max_render_items` or > 65,536 | `RenderItemLimit` |
+| lights > `max_lights` or > 256 | `RenderLightLimit` (the manifest's `max_lights` is now enforced per frame) |
+| frame arena exhausted | `ResourceLimit` |
+| a frame is pending | `NotConsumed` |
+
+Any error leaves no frame pending and the frame arena reset (except `NotConsumed`, which
+leaves the pending frame intact). The byte buffer is reserved at `initialize`
+(`min(frame_arena_bytes, 184 + 48·max_render_items + 32·max_lights) + 7`), so building a
+packet allocates nothing (`m09`).
+
+Golden (`r01`, `worlds/conformance/render_packet/small_world_tick3.hex`): the §6 fixture
+world at tick 3, `frame_id` 42, `camera_sector` (1, 0, −1), the `VIEW`/`PROJECTION`
+constants of `tests/render_conformance.rs`, `alpha` 0.25, entity style mesh `0x04000001`,
+material `0x0C000001`, scale 1; one extra ground item (mesh `0x04000002`, material
+`0x0C000002`, scale (32, 1, 32)); one directional light. 408 bytes.

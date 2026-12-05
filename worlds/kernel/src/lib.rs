@@ -5,7 +5,9 @@
 //! the shared fixtures in `worlds/conformance/`. Byte layouts, hash inputs,
 //! and arithmetic decisions are specified in `SPEC.md`.
 //!
-//! No floating point is used anywhere in this crate.
+//! Authoritative code uses no floating point. The only floats are in
+//! [`render`], the Profile B RenderPacket encoder (RFC 0003 §4.1), which
+//! reads committed state and never writes it.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -16,6 +18,7 @@ pub mod fixed;
 pub mod ids;
 pub mod kernel;
 pub mod manifest;
+pub mod render;
 pub mod rng;
 pub mod schedule;
 pub mod snapshot;
@@ -33,5 +36,6 @@ pub use kernel::{
     World, WorldState,
 };
 pub use manifest::{Budgets, ManifestError, WorldManifest};
+pub use render::{EntityStyle, PacketParams, RenderItem, RenderLight};
 pub use schedule::{Access, Phase, ScheduleError, SystemDecl};
 pub use snapshot::RestoreError;

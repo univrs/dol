@@ -91,6 +91,20 @@ When a slot that has reached generation 1023 is freed, the slot is retired rathe
 
 The shared fixtures and their format are in `worlds/conformance/abi/` (see its README).
 
+## P4: the cube Spirit (`tests/spirit_cube.rs`)
+
+This test runs the committed guest `worlds/spirits/cube/cube.wasm` (see its README for the exports, the input contract and the `VCIL` log). Each run instantiates it with this host and a `Clock::manual()`. It feeds a scripted session through `HostState::push_input`, then calls `frame()` 600 times and `tick()` 12 times against the headless fake GPU.
+
+| test | evidence |
+|------|----------|
+| `c01_imports_and_exports_are_exact` | Imports are exactly six `vudo_world_v1` functions from the TOML, and the linker's TOML check accepts them. Exports are `memory init tick frame state_hash_ptr world_tick snapshot snapshot_ptr input_log_ptr input_log_len render_status`. |
+| `c02_scripted_session_validates_and_matches_golden` | Every `host_gpu_submit` returns SUCCESS. The host records only packets that pass its full validation (copy, header, counts, sizes, finite floats, alpha, live handles), and all 600 are recorded. Frame ids are sequential, alpha is in [0, 1), and the cube stays on the ground and inside the bounds. The final hash matches `worlds/conformance/spirit_cube/script_state_hash.hex` at tick 634. |
+| `c03_render_denied_or_unavailable_gives_same_hash` | With `world.render.v1` DENIED or UNAVAILABLE, no resources or packets are created and `render_status` is -1 or -3. The tick, the hash and the snapshot are the same as the granted run (§11.2). |
+| `c04_headless_replay_of_kernel_input_log` | `cube_spirit::sim::replay` on the guest's log, natively and with no host, reproduces the hash and snapshot. A corrupted log is rejected. |
+| `c05_mouse_look_never_changes_the_hash` | Three different orbit/wheel event streams change the view matrix but not the hash or the input log. As a control, denying input changes the hash. |
+
+`cube-spirit` is a dev-dependency, used only for the replay. A changed `cube.wasm` must be rebuilt with `worlds/spirits/cube/build.sh`, and CI checks for drift.
+
 ## What P3b must do (univrs-vudo)
 
 P3b means the VUDO VM linker (`vudo/vudo_vm/src/linker.rs`) and the browser host (`vudo-host.ts`).
@@ -121,6 +135,6 @@ P3b means the VUDO VM linker (`vudo/vudo_vm/src/linker.rs`) and the browser host
 
 ## Open items before Freeze C
 
-- O3: RenderPacket v1 is 184 bytes, not the provisional 176, because of the common Header and `interpolation_alpha` with 8-byte alignment. The offset table is in the TOML and checked by `a02`. It needs sign-off.
+- O3 (resolved, ABI review 2026-12-05): RenderPacket v1 is 184 bytes, not the provisional 176, because of the common Header and `interpolation_alpha` with 8-byte alignment. The offset table is in the TOML and checked by `a02`. Since P4 the kernel encoder (`worlds/kernel/SPEC.md` §9) writes it, and the cube Spirit submits it through this host.
 - v1 has no `host_asset_cancel` import. Cancellation is a ResultRecord flag on `host_asset_poll`. A dedicated import would be an additive extension.
 - Physics records (WorldPosA, Q16.16) are defined but have no implementation to exercise them.

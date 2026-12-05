@@ -17,3 +17,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 anyhow = "1"
+
+[dev-dependencies]
+# P4: headless replay of the cube Spirit's kernel-input log (tests/spirit_cube.rs).
+cube-spirit = { path = "../../spirits/cube" }

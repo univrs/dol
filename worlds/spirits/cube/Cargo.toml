@@ -1,0 +1,18 @@
+[package]
+name = "cube-spirit"
+version = "0.1.0"
+edition = "2021"
+description = "RFC 0003 P4 minimal presentation guest: one cube, WASD input, orbit camera, vudo_world_v1 imports only."
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Workspace: worlds/Cargo.toml (Spirits only, never the repository root
+# package). It holds Cargo.lock and the release profile.
+
+[lib]
+# cdylib = cube.wasm (wasm32-unknown-unknown); rlib = the same world setup and
+# log replay for native hosts and tests.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+world-kernel = { path = "../../kernel" }

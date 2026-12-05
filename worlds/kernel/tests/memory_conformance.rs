@@ -90,6 +90,24 @@ fn spawns(tick: u64, n: u32) -> Vec<InputRecord> {
         .collect()
 }
 
+/// Arbitrary valid RenderPacket parameters (presentation only).
+fn packet_params(lights: &[RenderLight]) -> PacketParams<'_> {
+    PacketParams {
+        frame_id: 1,
+        camera_sector: [0; 3],
+        view: [1.0; 16],
+        projection: [0.5; 16],
+        alpha: 0.5,
+        entity: EntityStyle {
+            mesh: 1,
+            material: 2,
+            scale: [1.0; 3],
+        },
+        extra_items: &[],
+        lights,
+    }
+}
+
 fn emit(tick: u64, seq: u32) -> InputRecord {
     input(
         tick,
@@ -136,8 +154,8 @@ fn m01_exact_limit_allocation() {
         Err(InitError::Arena(e)) if limit(Lifetime::Persistent)(&e)
     ));
 
-    // Frame: header + exactly 3 items (16-byte aligned; frame base is
-    // 65536 + sim, a multiple of 16 here).
+    // Frame: header + exactly 3 items (header 8-aligned, items 4-aligned and
+    // contiguous after the 184-byte header; frame base is 65536 + sim).
     let frame = (FRAME_HEADER_BYTES + 3 * RENDER_ITEM_BYTES) as u32;
     let mut w = init(with_arenas(65536, 65536, frame)).unwrap();
     w.execute_tick(spawns(1, 3), &mut sink).unwrap();
@@ -491,6 +509,16 @@ fn m09_no_hidden_hot_path_allocation() {
     let caps = w.hot_path_capacities();
     assert_eq!(caps.committed_slots, caps.candidate_slots);
     assert!(caps.committed_slots >= 16 && caps.staged_effects >= 8 && caps.frame_items >= 64);
+    assert_eq!(caps.previous_slots, caps.committed_slots);
+    // Largest packet: 184 + 64 items + 4 lights, plus 7 alignment bytes.
+    assert!(caps.frame_packet_bytes >= 184 + 48 * 64 + 32 * 4 + 7);
+    let lights = [world_kernel::RenderLight {
+        kind: world_kernel::render::LIGHT_POINT,
+        color_rgba8: 0xFFFF_FFFF,
+        vector: [1.0, 2.0, 3.0],
+        intensity: 1.0,
+        range: 10.0,
+    }; 4];
     let mut sink = CountSink::default();
 
     // Fill every buffer to its manifest maximum: 16 entities, 8 effects,
@@ -511,7 +539,15 @@ fn m09_no_hidden_hot_path_allocation() {
         };
         let before = allocs();
         w.execute_tick(inputs, &mut sink).unwrap();
-        let f = w.build_frame().unwrap().items().len();
+        // Alternate plain frames and full RenderPackets (max lights).
+        let f = if t.is_multiple_of(2) {
+            w.build_frame().unwrap().items().len()
+        } else {
+            w.build_render_packet(&packet_params(&lights))
+                .unwrap()
+                .items()
+                .len()
+        };
         w.confirm_frame_consumed().unwrap();
         assert_eq!(allocs() - before, 0, "allocations in tick/frame {t}");
         assert_eq!(f, 16);
