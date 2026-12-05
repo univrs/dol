@@ -18,6 +18,10 @@
 //! children's offsets, which span sectors out to 1.3·10^9 m. Moons are
 //! children of their planet (through a pivot); their offsets and sizes are
 //! stored in planet radii, so the planet's scale carries them.
+//!
+//! This file is the algorithm. Every number it uses (manifest, budgets,
+//! kinds, the planet catalogue, star, ground and belt) is declared in
+//! `world.dol` and generated into [`crate::world_dol`] (RFC 0004 D0).
 
 use spirit_runtime::log::{self, LogRecord, PLAYER};
 use world_kernel::manifest::{PROFILE_A_ID, PROFILE_A_VERSION};
@@ -29,54 +33,29 @@ use world_kernel::{
     WorldManifest, WorldPosA,
 };
 
-/// Spatial kinds (InspectorFrame `kind`).
-pub mod kind {
-    /// The star.
-    pub const STAR: u32 = 1;
-    /// A planet.
-    pub const PLANET: u32 = 2;
-    /// A moon.
-    pub const MOON: u32 = 3;
-    /// An asteroid.
-    pub const ASTEROID: u32 = 4;
-    /// The player avatar.
-    pub const AVATAR: u32 = 5;
-    /// The ground patch.
-    pub const GROUND: u32 = 6;
-    /// An invisible frame: orbit pivot or tilt (not drawn).
-    pub const FRAME: u32 = 7;
-}
+pub use crate::world_dol::avatar::{RUN_RAW, WALK_RAW};
+pub use crate::world_dol::kinds as kind;
+use crate::world_dol::{belt, catalogue, entities, ground, manifest as m, star, NAME};
 
 /// Host identity for the instance id (fixed, as for the cube).
 pub const HOST: HostId = HostId([0; 32]);
-/// The ground patch.
+/// The ground patch (`world.dol` `orrery.entities.ground`).
 pub const GROUND: EntityId = EntityId {
-    index: 0,
+    index: entities::GROUND,
     generation: 0,
 };
-/// The avatar.
+/// The avatar (`orrery.entities.avatar`).
 pub const AVATAR: EntityId = EntityId {
-    index: 1,
+    index: entities::AVATAR,
     generation: 0,
 };
-/// The star.
+/// The star (`orrery.entities.star`).
 pub const STAR: EntityId = EntityId {
-    index: 2,
+    index: entities::STAR,
     generation: 0,
 };
-/// Walking speed: 0.1 m per tick (6 m/s), Q16.16 raw.
-pub const WALK_RAW: i32 = 6554;
-/// Running speed (Shift): 0.4 m per tick (24 m/s).
-pub const RUN_RAW: i32 = 4 * WALK_RAW;
-/// Asteroids per band, and bands.
-pub const ASTEROIDS_PER_BAND: u32 = 125;
-/// Asteroid bands.
-pub const BANDS: u32 = 8;
-/// Ground patch centre, metres (x = 512 m is exactly the +x sector edge:
-/// it normalizes to sector 1, local −512 m).
-pub const GROUND_METRES: [i64; 3] = [512, -20480, 70000];
-/// Ground patch edge, metres (uniform scale of the unit quad).
-pub const GROUND_EDGE_M: i32 = 64;
+/// Ground patch centre, metres (`world.dol` `orrery.ground.centre_m`).
+pub const GROUND_METRES: [i64; 3] = [ground::CENTRE_M.0, ground::CENTRE_M.1, ground::CENTRE_M.2];
 
 const ONE: i32 = 1 << 16;
 
@@ -97,85 +76,8 @@ pub struct Planet {
     pub moons: &'static [(i64, i32, i64)],
 }
 
-/// The catalogue (deterministic world content).
-pub const PLANETS: [Planet; 8] = [
-    Planet {
-        orbit_m: 20_000_000,
-        period: 3_600,
-        radius_m: 2_500,
-        spin: 1_800,
-        incl: 7,
-        moons: &[],
-    },
-    Planet {
-        orbit_m: 45_000_000,
-        period: 7_200,
-        radius_m: 6_000,
-        spin: -2_400,
-        incl: 34,
-        moons: &[(200_000, 900, 900)],
-    },
-    Planet {
-        orbit_m: 90_000_000,
-        period: 12_000,
-        radius_m: 6_400,
-        spin: 600,
-        incl: 0,
-        moons: &[(380_000, 1_700, 1_600)],
-    },
-    Planet {
-        orbit_m: 160_000_000,
-        period: 20_000,
-        radius_m: 3_400,
-        spin: 640,
-        incl: 18,
-        moons: &[(90_000, 600, 500), (230_000, 500, -1_300)],
-    },
-    Planet {
-        orbit_m: 400_000_000,
-        period: 40_000,
-        radius_m: 30_000,
-        spin: 300,
-        incl: 13,
-        moons: &[
-            (420_000, 1_800, 700),
-            (670_000, 1_500, 1_100),
-            (1_070_000, 2_600, 2_000),
-            (1_880_000, 2_400, 3_600),
-        ],
-    },
-    Planet {
-        orbit_m: 650_000_000,
-        period: 60_000,
-        radius_m: 26_000,
-        spin: 320,
-        incl: 25,
-        moons: &[
-            (530_000, 800, 800),
-            (1_220_000, 2_500, 2_400),
-            (3_560_000, 700, -6_000),
-        ],
-    },
-    Planet {
-        orbit_m: 900_000_000,
-        period: 90_000,
-        radius_m: 16_000,
-        spin: -450,
-        incl: 8,
-        moons: &[(130_000, 400, 700), (580_000, 800, 1_900)],
-    },
-    Planet {
-        orbit_m: 1_300_000_000,
-        period: 130_000,
-        radius_m: 15_000,
-        spin: 430,
-        incl: 18,
-        moons: &[(350_000, 1_350, -1_000)],
-    },
-];
-
-/// Asteroid belt: inner and outer radius (m), inclination (0.1°).
-pub const BELT: (i64, i64, i64) = (220_000_000, 290_000_000, 20);
+/// The catalogue, innermost first (`world.dol` `orrery.catalogue`).
+pub const PLANETS: [Planet; 8] = catalogue::PLANETS;
 
 /// Binary-angle spin per tick for a period in ticks (negative =
 /// retrograde): `round(2^32 / period)`, wrapping as i32.
@@ -202,32 +104,41 @@ fn ratio_raw(num: i64, den: i64) -> i32 {
     (((num << 17) + den) / (2 * den)) as i32
 }
 
-/// The orrery manifest (budgets sized for 1,064 entities with headroom).
+/// The world RNG seed (`world.dol` `orrery.manifest.rng_seed_hex`).
+pub const RNG_SEED: u64 = match u64::from_str_radix(m::RNG_SEED_HEX, 16) {
+    Ok(seed) => seed,
+    Err(_) => panic!("world.dol: orrery.manifest.rng_seed_hex is not hex"),
+};
+/// Gravity (`orrery.manifest.gravity_raw`): zero.
+pub const GRAVITY: Vec3 = Vec3::from_raw(m::GRAVITY_RAW.0, m::GRAVITY_RAW.1, m::GRAVITY_RAW.2);
+
+/// The orrery manifest (`world.dol` `orrery.manifest`, `orrery.budgets`).
 pub fn manifest() -> WorldManifest {
+    use crate::world_dol::budgets as b;
     WorldManifest {
-        name: "spirit.orrery".to_string(),
+        name: NAME.to_string(),
         profile_id: PROFILE_A_ID,
         profile_version: PROFILE_A_VERSION,
-        tick_rate_hz: 60,
-        max_catchup_steps: 4,
+        tick_rate_hz: m::FIXED_HZ,
+        max_catchup_steps: m::MAX_CATCHUP_STEPS,
         budgets: Budgets {
-            initial_wasm_pages: 16,
-            persistent_arena_bytes: 294_912,
-            simulation_arena_bytes: 294_912,
-            frame_arena_bytes: 81_920,
-            max_entities: 1536,
-            max_components: 4608,
-            max_staged_effects: 1,
-            max_render_items: 1536,
-            max_lights: 4,
-            max_uploads_per_frame: 16,
-            max_fuel_per_tick: 8192,
+            initial_wasm_pages: b::INITIAL_WASM_PAGES,
+            persistent_arena_bytes: b::PERSISTENT_ARENA_BYTES,
+            simulation_arena_bytes: b::SIMULATION_ARENA_BYTES,
+            frame_arena_bytes: b::FRAME_ARENA_BYTES,
+            max_entities: b::MAX_ENTITIES,
+            max_components: b::MAX_COMPONENTS,
+            max_staged_effects: b::MAX_STAGED_EFFECTS,
+            max_render_items: b::MAX_RENDER_ITEMS,
+            max_lights: b::MAX_LIGHTS,
+            max_uploads_per_frame: b::MAX_UPLOADS_PER_FRAME,
+            max_fuel_per_tick: b::MAX_FUEL_PER_TICK,
         },
-        bounds: Fixed::ONE,
-        gravity: Vec3::ZERO,
-        rng_seed: 0x0DDE_5EED_0000_0005,
+        bounds: Fixed::from_raw(m::BOUNDS_RAW),
+        gravity: GRAVITY,
+        rng_seed: RNG_SEED,
         spatial: Some(SpatialConfig {
-            max_hierarchy_depth: 8,
+            max_hierarchy_depth: m::MAX_HIERARCHY_DEPTH,
         }),
     }
 }
@@ -306,7 +217,7 @@ fn genesis(ctx: &mut TickCtx) -> Result<(), TickError> {
     spawn(
         ctx,
         None,
-        scaled(ground, GROUND_EDGE_M * ONE),
+        scaled(ground, ground::EDGE_M * ONE),
         kind::GROUND,
         0,
     )?;
@@ -315,9 +226,9 @@ fn genesis(ctx: &mut TickCtx) -> Result<(), TickError> {
     spawn(
         ctx,
         None,
-        scaled(WorldPosA::ORIGIN, 30_000 * ONE),
+        scaled(WorldPosA::ORIGIN, star::RADIUS_M * ONE),
         kind::STAR,
-        rate(7_200),
+        rate(star::SPIN_PERIOD),
     )?;
     for p in &PLANETS {
         let t = spawn(
@@ -371,32 +282,34 @@ fn genesis(ctx: &mut TickCtx) -> Result<(), TickError> {
     let belt = spawn(
         ctx,
         None,
-        frame(WorldPosA::ORIGIN, tilt(BELT.2)),
+        frame(WorldPosA::ORIGIN, tilt(belt::INCL)),
         kind::FRAME,
         0,
     )?;
-    for b in 0..BANDS as i64 {
-        let inner = BELT.0 + (BELT.1 - BELT.0) * b / BANDS as i64;
-        let outer = BELT.0 + (BELT.1 - BELT.0) * (b + 1) / BANDS as i64;
+    let (belt_in, belt_out, bands) = (belt::INNER_M, belt::OUTER_M, i64::from(belt::BANDS));
+    for b in 0..bands {
+        let inner = belt_in + (belt_out - belt_in) * b / bands;
+        let outer = belt_in + (belt_out - belt_in) * (b + 1) / bands;
         // Inner bands are faster (differential rotation).
         let band = spawn(
             ctx,
             Some(belt),
             TransformA::IDENTITY,
             kind::FRAME,
-            rate(26_000 + 2_500 * b),
+            rate(belt::BAND_PERIOD + belt::BAND_PERIOD_STEP * b),
         )?;
-        for _ in 0..ASTEROIDS_PER_BAND {
+        for _ in 0..belt::ASTEROIDS_PER_BAND {
             let r = uniform(ctx, inner, outer);
             let theta = ctx.state.rng_mut().next_u64() as u32;
-            let y = uniform(ctx, -1_500_000, 1_500_001);
+            let y = uniform(ctx, -belt::HALF_THICKNESS_M, belt::HALF_THICKNESS_M + 1);
             let (s, c) = sin_cos(theta);
             let r_raw = i128::from(r) << 16;
             let x = (r_raw * i128::from(c) + (1 << 29)) >> 30;
             let z = (r_raw * i128::from(s) + (1 << 29)) >> 30;
             let pos = WorldPosA::ORIGIN.checked_add_raw([x, i128::from(y) << 16, z])?;
-            let size = uniform(ctx, 150, 900) as i32;
-            let tumble = uniform(ctx, 240, 1_200) * if uniform(ctx, 0, 2) == 0 { 1 } else { -1 };
+            let size = uniform(ctx, belt::SIZE_M.0, belt::SIZE_M.1) as i32;
+            let (t_lo, t_hi) = belt::TUMBLE_PERIOD;
+            let tumble = uniform(ctx, t_lo, t_hi) * if uniform(ctx, 0, 2) == 0 { 1 } else { -1 };
             spawn(
                 ctx,
                 Some(band),

@@ -423,6 +423,11 @@ fn o01_imports_and_exports_are_exact() {
             "world_tick"
         ]
     );
+    world_dol_declares(
+        &module,
+        &orrery_spirit::world_dol::manifest::EXPORTS,
+        &orrery_spirit::world_dol::manifest::CAPABILITIES,
+    );
     let _ = Orrery::boot(CapabilityPolicy::grant_all(), &[]);
 }
 
@@ -626,4 +631,29 @@ fn o07_inspector_frame_matches_golden() {
     assert_eq!(o.inspect(), f);
     let digest: [u8; 32] = Sha256::digest(&f).into();
     assert_golden("spirit_orrery/inspector_frame_t121_sha256.hex", &digest);
+}
+
+/// RFC 0004 D0: `world.dol` declares exactly the module's exports (plus its
+/// memory) and the capability families of its imports (C1 names:
+/// `world.render.v1` → `world_render`).
+fn world_dol_declares(module: &Module, exports: &[&str], capabilities: &[&str]) {
+    let mut want: Vec<&str> = exports.to_vec();
+    want.push("memory");
+    want.sort_unstable();
+    let mut got: Vec<&str> = module.exports().map(|e| e.name()).collect();
+    got.sort_unstable();
+    assert_eq!(got, want, "world.dol manifest.exports");
+    let families: BTreeSet<String> = module
+        .imports()
+        .map(|i| {
+            let f = spec()
+                .functions
+                .iter()
+                .find(|f| f.name == i.name())
+                .unwrap();
+            f.family.trim_end_matches(".v1").replace('.', "_")
+        })
+        .collect();
+    let declared: BTreeSet<String> = capabilities.iter().map(|c| c.to_string()).collect();
+    assert_eq!(families, declared, "world.dol manifest.capabilities");
 }

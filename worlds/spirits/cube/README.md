@@ -33,6 +33,7 @@ The output is byte-identical on rebuild and in any checkout path. This was check
 - `worlds/Cargo.lock` pins `sha2` and its dependencies.
 - `build.sh` remaps the `worlds/` and `$CARGO_HOME` prefixes in panic-location strings to `/worlds` and `/cargo`.
 - The Cargo workspace root is `worlds/Cargo.toml`, not this directory. Cargo hashes a path dependency's location into symbol names. Relative to `worlds/`, the kernel is always `kernel`. From this directory it would be an absolute path, and function order in the module would change.
+- The `build.rs` build-dependency `world-dol` uses the published `dol = "=0.8.3"` parser, not a path to the repository root. Build dependencies also feed the symbol-name hash, and the repository root is outside `worlds/`, so a path there would be hashed as an absolute path.
 
 Panic-location strings include kernel line numbers. So **any edit to `worlds/kernel/src`, `worlds/spirits/runtime/src` or this crate changes `cube.wasm`**. Rebuild, commit the new binary and update the SHA-256 above. CI runs `./build.sh --check` and fails on drift.
 
@@ -157,7 +158,15 @@ To replay a browser session headlessly, save the log bytes and call `cube_spirit
 
 The log restarts after a successful `restore` (its first record is the restored tick + 1). `spirit_runtime::replay::replay_from(Some(snapshot), log)` replays such a log.
 
-## World (`src/sim.rs`)
+## World (`world.dol`, RFC 0004 D0)
+
+The world is declared in DOL in [`world.dol`](world.dol): the body shape, the manifest facts (name and version from the `module` header, 60 Hz, catch-up, seed, bounds, gravity, the exports and the capability families), the budgets, the cube entity, its speed and spawn point, and the look (colours, materials, ground scale, sun). `build.rs` parses it with `metadol` through `../world-dol` and writes the consts to `$OUT_DIR/world_dol.rs`, which `src/lib.rs` includes as `cube_spirit::world_dol`. The Rust code holds no copy of these values. A malformed `world.dol` fails the build with `world.dol:<line>:<column>: <problem>`.
+
+`tests/world_dol.rs` compares the compiled manifest and constants with a fresh parse of `world.dol`, and checks the malformed-file errors. `worlds/host/native/tests/spirit_cube.rs` (`c01`) checks the declared exports and capability families against `cube.wasm`. To check the file with the DOL tools: `cargo run --features cli --bin dol-check -- worlds/spirits/cube/world.dol --typecheck` from the repository root.
+
+The behaviour (input mapping, camera, packet) stays in Rust until the DOL compiler can target `vudo_world_v1` (RFC 0004 D2/D3).
+
+## World (`src/sim.rs`, values from `world.dol`)
 
 - Manifest `spirit.cube`: Profile A 1/1, 60 Hz, catch-up 4, 1 page.
 - Arenas: 16 KiB each.

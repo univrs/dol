@@ -1,0 +1,24 @@
+[package]
+name = "world-dol"
+version = "0.1.0"
+edition = "2021"
+description = "RFC 0004 D0: reads a Spirit's world.dol with metadol and generates the Rust consts the Spirit includes. A build-dependency of the Track A Spirits."
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Workspace: worlds/Cargo.toml. Used from build.rs and tests only; never
+# linked into a Spirit's .wasm.
+
+[dependencies]
+# The published DOL parser (package `dol`, library `metadol`), parser only:
+# no default features (cli, serde and wasm stay off).
+#
+# Pinned from crates.io rather than `path = "../../.."` on purpose. A build
+# dependency feeds the Spirit's `-C metadata` hash, and Cargo hashes a path
+# dependency outside this workspace (the repository root is outside
+# worlds/) by its absolute path. The symbol names, and with them the
+# function order in the LTO'd .wasm, would then depend on where the
+# repository is checked out, and `build.sh --check` would fail in CI. A
+# registry version hashes the same everywhere. Bump together with the
+# released `dol` version.
+metadol = { package = "dol", version = "=0.8.3", default-features = false }

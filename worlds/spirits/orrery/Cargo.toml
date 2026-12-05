@@ -17,3 +17,11 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 world-kernel = { path = "../../kernel" }
 spirit-runtime = { path = "../runtime" }
+
+[build-dependencies]
+# RFC 0004 D0: build.rs generates the world consts from world.dol.
+world-dol = { path = "../world-dol" }
+
+[dev-dependencies]
+# tests/world_dol.rs: world.dol vs the compiled consts, malformed world.dol.
+world-dol = { path = "../world-dol" }

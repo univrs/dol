@@ -75,13 +75,13 @@ impl Content for Cube {
                 material: 0,
                 translation: [0.0; 3],
                 rotation: IDENTITY_ROTATION,
-                scale: [32.0, 1.0, 32.0],
+                scale: [GROUND_SCALE.0, GROUND_SCALE.1, GROUND_SCALE.2],
             }],
             sun: [RenderLight {
                 kind: LIGHT_DIRECTIONAL,
-                color_rgba8: mesh::SUN_RGBA8,
-                vector: [-0.4, -1.0, -0.3],
-                intensity: 1.0,
+                color_rgba8: SUN_RGBA8,
+                vector: [SUN_DIR.0, SUN_DIR.1, SUN_DIR.2],
+                intensity: look::SUN_INTENSITY,
                 range: 0.0,
             }],
             eye: [0.0; 3],
@@ -108,8 +108,8 @@ impl Content for Cube {
     fn create_resources(&mut self, gpu: &mut dyn Gpu) -> Result<(), i32> {
         let cube_mesh = gpu.mesh(&mesh::cube())?;
         let ground_mesh = gpu.mesh(&mesh::ground())?;
-        let cube_material = gpu.material(&mesh::material(mesh::CUBE_RGBA8, 64, 112))?;
-        let ground_material = gpu.material(&mesh::material(mesh::GROUND_RGBA8, 0, 230))?;
+        let cube_material = gpu.material(&material(CUBE_RGBA8, CUBE_PBR))?;
+        let ground_material = gpu.material(&material(GROUND_RGBA8, GROUND_PBR))?;
         self.ground[0].mesh = ground_mesh;
         self.ground[0].material = ground_material;
         self.render = Some(RenderHandles {
@@ -179,6 +179,37 @@ impl Content for Cube {
             self.focus = None;
         }
     }
+}
+
+// The world.dol `cube.look` table. Kept below the impls so the panic
+// locations above, and so the cube.wasm bytes, did not move when the values
+// left Rust. Vectors are used element-wise and colours as scalar consts:
+// both compile to the same immediates as the literals they replaced.
+use crate::world_dol::look;
+
+/// sRGB bytes → opaque RGBA8.
+const fn rgb(c: (u8, u8, u8)) -> u32 {
+    mesh::rgba8(c.0, c.1, c.2)
+}
+
+/// Cube colour (`cube.look.cube_rgb`).
+const CUBE_RGBA8: u32 = rgb(look::CUBE_RGB);
+/// Cube (metallic, roughness).
+const CUBE_PBR: (u8, u8) = look::CUBE_MATERIAL;
+/// Ground colour (`cube.look.ground_rgb`).
+const GROUND_RGBA8: u32 = rgb(look::GROUND_RGB);
+/// Ground (metallic, roughness).
+const GROUND_PBR: (u8, u8) = look::GROUND_MATERIAL;
+/// Sun colour (`cube.look.sun_rgb`).
+const SUN_RGBA8: u32 = rgb(look::SUN_RGB);
+/// Ground scale (`cube.look.ground_scale`).
+const GROUND_SCALE: (f32, f32, f32) = look::GROUND_SCALE;
+/// Sun direction (`cube.look.sun_direction`).
+const SUN_DIR: (f32, f32, f32) = look::SUN_DIRECTION;
+
+/// A material from a colour and (metallic, roughness).
+fn material(rgba8: u32, (metallic, roughness): (u8, u8)) -> [u32; 6] {
+    mesh::material(rgba8, metallic, roughness)
 }
 
 #[cfg(test)]

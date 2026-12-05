@@ -8,6 +8,8 @@
 //!   `Move` command, and the manifest.
 //! * [`content`]: the God's-eye camera (log zoom 1 m … 10^10 m, orbit, pan
 //!   across sectors, follow, top-down view), kind styles and lights.
+//! * [`world_dol`]: the world definition, generated from `world.dol`
+//!   (manifest, budgets, kinds, the planet catalogue, belt and look tables).
 //!
 //! See `README.md` for the controls, exports and build.
 
@@ -15,6 +17,13 @@
 
 pub mod content;
 pub mod world;
+
+/// The orrery as declared in `world.dol` (RFC 0004 D0): consts generated
+/// by `build.rs`. Edit `world.dol`, not this module.
+pub mod world_dol {
+    use crate::world::Planet;
+    include!(concat!(env!("OUT_DIR"), "/world_dol.rs"));
+}
 
 pub use spirit_runtime::status;
 
