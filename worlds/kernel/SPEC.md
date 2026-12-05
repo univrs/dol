@@ -1,6 +1,7 @@
 # World Kernel v1 — Track A Reference Specification
 
-Status: P1 draft (RFC 0.2.2 milestone "World Kernel v1 — Headless, Deterministic, Restorable").
+Status: P1 draft (RFC 0.2.2 milestone "World Kernel v1 — Headless, Deterministic, Restorable"),
+plus the P2 Memory Model v1 draft (§8).
 Kernel version 1.0, snapshot record 1.0, manifest record 1.0, Profile A id 1 version 1.
 
 This document is the normative byte-level contract for the Track A reference kernel in
@@ -52,7 +53,7 @@ CBOR (RFC §9.3) is deferred; this encoding is what `WorldId` v1 hashes.
 | 40 | 4 | u32 | max_entities | ≤ 2^20; enforced as slot capacity |
 | 44 | 4 | u32 | max_components | enforced: 2 × live ≤ max |
 | 48 | 4 | u32 | max_staged_effects | enforced per tick |
-| 52 | 4 | u32 | max_render_items | declared only (host) |
+| 52 | 4 | u32 | max_render_items | enforced per frame (§8.5) |
 | 56 | 4 | u32 | max_lights | declared only (host) |
 | 60 | 4 | u32 | max_uploads_per_frame | declared only (host) |
 | 64 | 8 | u64 | max_fuel_per_tick | enforced |
@@ -188,11 +189,17 @@ out of range, dead, or has a different generation; stale handles are rejected.
 `execute_tick(inputs, sink)` computes logical tick `T = committed_tick + 1`:
 
 1. BEGIN.
-2. Candidate = clone of the committed state, `candidate.tick = T`.
-3. Inputs are sorted by `(tick, player_key_bytes, sequence)` and frozen. Every record must
+2. Candidate = copy of the committed state, `candidate.tick = T`. The state image is
+   charged to the simulation arena (§8.3).
+3. The input buffer is charged to the simulation arena (§8.3), then inputs are sorted
+   (stable) by `(tick, player_key_bytes, sequence)` and frozen. Every record must
    have `tick == T` (late/early input policy: **Reject**); duplicate `(player, sequence)` is
    rejected; Spawn/SetVelocity velocities must be within ±4.0 per axis.
 4. Authoritative systems run sequentially in schedule order (§5.4) on the candidate.
+   A Spawn that needs a new slot when the slot table already holds `max_entities`
+   slots fails immediately with `EntityBudget` (the slot table never grows past its
+   reservation). Each staged effect is charged to the simulation arena after the
+   `max_staged_effects` check.
 5. Staged effects receive ids `(InstanceId, BranchId, T, sequence)`, sequence = staging order.
 6. World laws: every live position axis in `[-bounds, bounds]`; every live velocity axis
    in `[-4.0, 4.0]`.
@@ -208,7 +215,9 @@ out of range, dead, or has a different generation; stale handles are rejected.
 Any failure in steps 1–8 drops the candidate and the staged effects, leaves the committed
 state and hash untouched, increments `ExecutionEpoch`, and appends a `FailureRecord`
 `(epoch, attempted tick, error)`. A successful restore also increments the epoch.
-Stale entity handles in commands fail the tick.
+Stale entity handles in commands fail the tick. An arena allocation failure is
+`TickError::ResourceLimit` (RESOURCE_LIMIT) and takes this same path. After commit or
+rollback the simulation arena is reset.
 
 Core systems (`src/systems.rs`), in schedule order:
 
@@ -235,7 +244,8 @@ by a (possibly transitive) dependency path, otherwise the schedule is rejected w
 `UnorderedConflict`. The id tie-break never silently orders conflicting systems.
 
 **Presentation isolation.** Presentation systems MUST NOT declare writes (rejected), and
-their body type is `fn(&WorldState, &mut PresentationFrame)`: it cannot obtain mutable
+their body type is `fn(&WorldState, &mut PresentationFrame) -> Result<(), FrameError>`
+(they run in `build_frame`, §8.5): it cannot obtain mutable
 access to authoritative state. Authoritative bodies in the Presentation phase, or
 Presentation bodies in an authoritative phase, are rejected at `initialize`.
 Declared reads/writes are used for scheduling only; per-access runtime enforcement for
@@ -289,3 +299,131 @@ Any change to the bytes of §2/§3, the hash input, the arithmetic rules, the PR
 scheduling rules, or the core systems changes golden vectors and requires a new kernel,
 profile, or record version. Golden files can be regenerated with
 `WORLD_KERNEL_BLESS=1 cargo test` only as part of such a version bump.
+
+## 8. Memory model (RFC §6, Memory Model v1 draft)
+
+Track A allocates with Rust, so its arenas are an **accounting model**: every byte the
+kernel needs during a tick or frame is charged to a budgeted arena at a logical address
+in the world's declared linear memory. Track B MUST reproduce the same layout, the same
+charges in the same order, and the same failures, using real linear memory. Arenas are
+not authoritative state: they are not in the snapshot, the state hash, or `WorldId`.
+No golden vector depends on them.
+
+### 8.1 Layout
+
+Linear memory budget `M = initial_wasm_pages × 65536` bytes. The manifest check
+(`ArenasExceedMemory`, §2) guarantees `persistent + simulation + frame ≤ M`. The v1 layout
+is contiguous, in this order, starting at logical address 0:
+
+| Arena | Base | Capacity | Lifetime | Reset |
+|---|---|---|---|---|
+| Persistent | `0` | `persistent_arena_bytes` | world instance | never by the kernel (world destruction) |
+| Simulation | `persistent_arena_bytes` | `simulation_arena_bytes` | one tick | after commit **and** after rollback |
+| Frame | `persistent + simulation` | `frame_arena_bytes` | one frame | when the host confirms consumption |
+
+Arenas never overlap (an empty arena overlaps nothing). An explicit placement
+(`ArenaLayout::new`) is rejected if two arenas share a byte (`Overlap`) or one ends past
+`M` (`ExceedsMemory`). A layout whose frame base would be exactly 2^32 (only possible
+with an empty frame arena and `M = 2^32`) is rejected as `ArenasExceedMemory`.
+Address 0 is a valid persistent address, not a null sentinel.
+
+### 8.2 Allocation rule
+
+Each arena has `base`, `capacity`, `cursor` (bytes used), and a `high_water` mark
+(largest cursor ever, not cleared by reset). `alloc(size, align)`:
+
+1. `align` must be a power of two in `1..=4096`, else `InvalidAlignment` (never rounded).
+2. `addr = ceil((base + cursor) / align) · align` — alignment is on the **absolute**
+   logical address, and padding is consumed.
+3. Fail with `ResourceLimit` unless `addr + size ≤ base + capacity` and `addr < 2^32`.
+   All arithmetic is done without wraparound (Track A: 64-bit; Track B MUST use checked
+   or widened arithmetic — the current DOL bump allocator's missing wrap guard is exactly
+   what this forbids). Zero-size requests are valid and follow the same rule.
+4. On success `cursor = addr + size − base`; on failure nothing changes.
+
+`alloc_array(count, stride, align)` computes `count × stride` with overflow checking;
+overflow is `ResourceLimit`. Failure is always a returned error, never an address; the
+kernel never panics on an arena failure. Reset is arena-local (`cursor = 0`); there is no
+general heap rewind (§6.4).
+
+### 8.3 Charges
+
+Accounting sizes are fixed per record kind (they are budgeting strides, not frozen wire
+formats):
+
+| Record | Bytes | Align | Contents |
+|---|---:|---:|---|
+| State record | 32 | 8 | tick u64, rng u64, gravity 3×i32, 4 reserved |
+| Slot record | 36 | 4 | = snapshot slot record (§3.2) |
+| Input record | 64 | 8 | player 32, sequence u32, command tag u32, payload 24 (tick implicit after freeze) |
+| Staged effect | 16 | 8 | class u8, 7 reserved, payload u64 |
+| Frame header | 176 | 16 | RenderPacket v1 provisional header (RFC §14.2) |
+| Render item | 48 | 16 | RenderPacket v1 provisional item (RFC §14.2) |
+
+A **state image** is one state record followed by `max_entities` slot records.
+
+- **Persistent** (at `initialize`, once): one state image. Slot `i`'s record lives at
+  `32 + 36·i` for `i < max_entities` for the whole world lifetime; spawn, despawn, failed
+  ticks, and restore never move it. Persistent cursor after init = `32 + 36·max_entities`.
+- **Simulation** (per tick, in this order): one state image (the candidate), then
+  `n_inputs × 64` (before sorting and validation), then 16 per staged effect at staging
+  time (after the `max_staged_effects` check). Any failure is `ResourceLimit` → the tick
+  fails via the §5.3 failure path with a `FailureRecord`; committed state is unchanged.
+- **Frame** (per `build_frame`): 176 for the header, then 48 per render item.
+
+`initialize` rejects (`InitError::Arena`) a manifest whose persistent arena cannot hold the
+state image, whose simulation arena cannot hold the state image (every tick would fail),
+or whose frame arena cannot hold the header.
+
+### 8.4 Tick lifetime
+
+The simulation arena is reset at the end of every `execute_tick`, after publishing on
+commit and after recording the failure on rollback. Between ticks its cursor is 0.
+
+### 8.5 Frame lifetime and presentation
+
+`build_frame()` runs the Presentation systems against **committed** state only and writes
+into the frame arena. Each item is appended with `PresentationFrame::push`, which enforces
+`max_render_items` (`RenderItemLimit`) and charges the frame arena (`ResourceLimit`).
+
+- While a built frame is pending, `build_frame()` returns `NotConsumed` and the pending
+  frame is unchanged. Ticks may run while a frame is pending; they never touch the frame.
+- `confirm_frame_consumed()` is the host's statement that it copied the frame (RFC §14.2:
+  the host copies before returning and keeps no pointer into guest memory). It resets the
+  frame arena. Without a pending frame it returns `NoFrame`.
+- Any other build failure discards the partial frame and resets the frame arena; no frame
+  is pending afterwards.
+- Frames never affect authoritative state, the hash, or the other arenas.
+
+### 8.6 Hot paths (Track A reading of M5)
+
+After `initialize`, a tick or frame performs **no heap allocation** in kernel-owned code.
+Hot-path buffers are reserved at init from the manifest maxima: committed and candidate
+slot tables (`max_entities`), staged effects and effect intents (`max_staged_effects`),
+and frame items (`max_render_items`). The candidate is overwritten in place and swapped
+with the committed state on commit; inputs are sorted in place with a stable insertion
+sort; the state hash is streamed into SHA-256 without a buffer; systems iterate slots in
+place. `World::hot_path_capacities()` exposes the buffer capacities, and test `m09`
+checks both that they never change and, with a counting global allocator, that a
+committed tick and a frame allocate nothing. Excluded: the caller's input `Vec`
+(host-owned, charged to the simulation arena), `EffectSink` implementations (host side),
+`snapshot()`/`restore()` (not hot paths), and the `failures()` diagnostic log, which
+grows by one record per failed tick.
+
+### 8.7 Track A / Track B contract
+
+Track B conforms to the memory model when, for the same manifest and inputs:
+
+1. Its three arenas have the bases and capacities of §8.1 inside a linear memory of at
+   least `initial_wasm_pages` pages.
+2. It charges §8.3 in the same order, with the same alignment rule, so cursors and
+   high-water marks after each tick and frame equal Track A's.
+3. Every allocation failure surfaces as RESOURCE_LIMIT through the tick failure path
+   (§6.5): no null dereference, no partial commit, committed state still valid.
+4. Simulation resets after commit and rollback; frame resets only on host confirmation;
+   persistent never resets; no general heap rewind exists.
+5. Over 216,000 ticks with one frame each (test `m08`), every cursor stays within its
+   capacity and returns to its post-init value per lifetime.
+
+Track B may lay out bytes inside a charge however it likes, but MUST NOT allocate outside
+these arenas after initialization.

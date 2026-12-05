@@ -6,6 +6,7 @@ use crate::ids::{tagged_hash, BranchId, InstanceId, SnapshotId, WorldId, STATE_T
 use crate::kernel::{check_laws, check_state_budgets, Body, Slot, TickError, WorldState};
 use crate::manifest::{WorldManifest, PROFILE_A_ID, PROFILE_A_VERSION};
 use crate::rng::Rng;
+use sha2::{Digest, Sha256};
 
 /// Snapshot record magic.
 pub const SNAPSHOT_MAGIC: [u8; 4] = *b"VWSN";
@@ -57,7 +58,28 @@ pub enum RestoreError {
     HashMismatch,
 }
 
-fn put_vec3(out: &mut Vec<u8>, v: Vec3) {
+/// Byte sink for the canonical body: a `Vec` (snapshot) or a running hash
+/// (state hash, no buffer).
+trait Out {
+    fn extend_from_slice(&mut self, b: &[u8]);
+    fn push(&mut self, b: u8) {
+        self.extend_from_slice(&[b]);
+    }
+}
+
+impl Out for Vec<u8> {
+    fn extend_from_slice(&mut self, b: &[u8]) {
+        Vec::extend_from_slice(self, b);
+    }
+}
+
+impl Out for Sha256 {
+    fn extend_from_slice(&mut self, b: &[u8]) {
+        self.update(b);
+    }
+}
+
+fn put_vec3(out: &mut impl Out, v: Vec3) {
     for c in [v.x, v.y, v.z] {
         out.extend_from_slice(&c.raw().to_le_bytes());
     }
@@ -66,6 +88,18 @@ fn put_vec3(out: &mut Vec<u8>, v: Vec3) {
 /// Canonical body: every snapshot byte except the trailing hash.
 fn encode_body(world: &WorldId, inst: &InstanceId, br: &BranchId, s: &WorldState) -> Vec<u8> {
     let mut out = Vec::with_capacity(HEADER_LEN + SLOT_LEN * s.slots.len() + HASH_LEN);
+    write_body(&mut out, world, inst, br, s);
+    debug_assert_eq!(out.len(), HEADER_LEN + SLOT_LEN * s.slots.len());
+    out
+}
+
+fn write_body(
+    out: &mut impl Out,
+    world: &WorldId,
+    inst: &InstanceId,
+    br: &BranchId,
+    s: &WorldState,
+) {
     out.extend_from_slice(&SNAPSHOT_MAGIC);
     out.extend_from_slice(&SNAPSHOT_MAJOR.to_le_bytes());
     out.extend_from_slice(&SNAPSHOT_MINOR.to_le_bytes());
@@ -80,21 +114,19 @@ fn encode_body(world: &WorldId, inst: &InstanceId, br: &BranchId, s: &WorldState
     out.extend_from_slice(&KERNEL_MINOR.to_le_bytes());
     out.extend_from_slice(&[0u8; 4]);
     out.extend_from_slice(&s.rng.state().to_le_bytes());
-    put_vec3(&mut out, s.gravity);
+    put_vec3(out, s.gravity);
     out.extend_from_slice(&[0u8; 4]);
     out.extend_from_slice(&(s.slots.len() as u32).to_le_bytes());
     out.extend_from_slice(&(s.live_count() as u32).to_le_bytes());
-    debug_assert_eq!(out.len(), HEADER_LEN);
     for (i, slot) in s.slots.iter().enumerate() {
         out.extend_from_slice(&(i as u32).to_le_bytes());
         out.extend_from_slice(&slot.generation.to_le_bytes());
         out.push(slot.body.is_some() as u8);
         out.extend_from_slice(&[0u8; 3]);
         let b = slot.body.unwrap_or_default();
-        put_vec3(&mut out, b.position);
-        put_vec3(&mut out, b.velocity);
+        put_vec3(out, b.position);
+        put_vec3(out, b.velocity);
     }
-    out
 }
 
 fn hash_body(body: &[u8]) -> SnapshotId {
@@ -103,8 +135,13 @@ fn hash_body(body: &[u8]) -> SnapshotId {
 
 /// Authoritative state hash:
 /// `SHA-256("vudo.world.state.v1" || 0x00 || canonical_body)`.
+/// Streams the body into the hash: no buffer is allocated.
 pub fn state_hash(world: &WorldId, inst: &InstanceId, br: &BranchId, s: &WorldState) -> SnapshotId {
-    hash_body(&encode_body(world, inst, br, s))
+    let mut h = Sha256::new();
+    h.update(STATE_TAG);
+    h.update([0u8]);
+    write_body(&mut h, world, inst, br, s);
+    SnapshotId(h.finalize().into())
 }
 
 /// Snapshot bytes: canonical body followed by its 32-byte state hash.
