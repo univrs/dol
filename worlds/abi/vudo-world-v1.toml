@@ -432,7 +432,7 @@ status = "BUFFER_TOO_SMALL"
 # ---------------------------------------------------------------------------
 # Handles (§10.8). u32 carried as i32. Bit layout, LSB = bit 0:
 #   index      bits  0..15  slot in the host-wide, per-family slot table
-#   generation bits 16..25  bumped when a slot is freed (1..1023)
+#   generation bits 16..25  starts at 0, bumped when a slot is freed (0..1023)
 #   family     bits 26..31  resource family (0 = null)
 # Revised in ABI review (2026-12-05), replacing 16 index | 6 gen | 6 instance
 # | 4 family. A 6-bit generation retires a slot after 63 reuses, so terrain
@@ -442,7 +442,7 @@ status = "BUFFER_TOO_SMALL"
 # keeps ONE slot table per family shared by all VM instances in the process,
 # and every slot records its owning instance. A handle used by an instance
 # that does not own the slot is rejected as STALE_HANDLE. The check is exact,
-# not probabilistic. Index space is shared, so at most 65535 live handles per
+# not probabilistic. Index space is shared, so at most 65536 live handles per
 # family per host process.
 # A slot whose generation would pass 1023 is retired, never reused, so a
 # stale handle can never alias a live one (no ABA). Handles are never part of
