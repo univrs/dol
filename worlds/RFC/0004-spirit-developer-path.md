@@ -94,6 +94,8 @@ Dependency order: `D0 ∥ D1a ∥ N1` → `D1b ∥ N2` → `D1c`, `N3` → `N4`,
 
   **Signing rule (blocking).** Every new field must enter `content_hash()` using the `resources` pattern, where an absent field leaves the hash unchanged so existing signatures still verify. Otherwise a relay or host could alter `abi`, `exports` or `fixed_hz` without breaking the signature. `pricing` moves into the hash the same way. Because `pricing` is currently a non-optional `#[serde(default)]` field with non-zero defaults, it becomes `Option<PricingModel>` (absent ⇒ not hashed; effective price = `unwrap_or_default()` at use). Otherwise every pre-D1a signature would break. A golden test pins the hash of a manifest with no `pricing` key to the pre-D1a value. The node side adapts in N2.
 
+  **Encoding (implemented in D1a, univrs/vudo #18).** If `abi`, `pricing`, `world` and `presentation` are all absent, the legacy preimage is used byte for byte (pinned by goldens). Otherwise the hash is SHA-256 over the tag `0xFF "vudo.manifest.content.v2" 0x00` followed by every field, length-prefixed (u64 LE lengths/counts, 0/1 option bytes, LE integers). Plain appends were rejected as forgeable: an appended segment could be moved into the unprefixed `description`. The layout is documented on `spirit_runtime::CONTENT_HASH_V2_TAG`. Manifests signed before D1a with an explicit `[pricing]` table must be re-signed.
+
   Capability names must match the VM's `CapabilityType` World* names exactly: `world_time`, `world_input`, `world_render`, `world_physics`, `world_asset`, `world_storage`, `world_identity`, `world_network`. They are appended at the end of the enum.
 - **C2: `vudo.toml` project config.** One file drives every command:
   - `[build] track = "rust" | "dol"`, plus sources.
