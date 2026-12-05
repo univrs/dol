@@ -1,0 +1,420 @@
+# VUDO world host ABI — source of truth (RFC 0.2.2 §10.3–10.6, §20.1).
+#
+# Two namespaces:
+#   [legacy]    the 16 `vudo` imports shipped in DOL 0.8.3. Frozen. Checked
+#               entry-for-entry (name, params, result, order, pointer params)
+#               against `metadol::wasm::host_abi::HOST_FUNCTIONS` by
+#               tests/worlds_abi_source.rs. Changing one side without the
+#               other fails that test.
+#   [world_v1]  the 16 proposed `vudo_world_v1` imports from §10.6.
+#               status = "proposed": nothing implements them yet, and the
+#               DOL 0.8.3 compiler rejects them (see the same test file).
+#
+# Conventions (§10.4): pointer = i32, length = i32, handle = u32 carried as
+# i32, timestamp = i64, status = i32. No float params or results (§10.1).
+# Variable-length output goes into a caller-supplied result record
+# { status: i32, len: i32 } at (result_ptr, result_len) (§10.5).
+# host_frame_reset is removed from the stable ABI (§6.4) and must not appear.
+#
+# Format note: this file uses a deliberately small TOML subset (tables,
+# arrays of tables, strings, integers, single-line arrays) so the test can
+# parse it without a TOML dependency.
+
+[meta]
+abi = "vudo-world-v1"
+rfc = "docs/research/3D-CREATE-WORLDS-2.2.md"
+dol_version = "0.8.3"
+dol_tag_commit = "698894cb3fa76dcd49aee6cf543b2920d38484ec"
+vm_linker = "univrs-vudo vudo/vudo_vm/src/linker.rs"
+
+# ---------------------------------------------------------------------------
+# Legacy namespace: DOL 0.8.3 `vudo` imports (§10.2). Order = linker
+# registration order = HOST_FUNCTIONS order.
+# ---------------------------------------------------------------------------
+
+[legacy]
+module = "vudo"
+status = "frozen"
+count = 16
+
+[[legacy.functions]]
+name = "host_time_now"
+params = []
+result = "i64"
+ptr_params = []
+str_pairs = []
+notes = "Unix wall-clock nanoseconds (SystemTime), NOT monotonic; -1 on error or denied capability. vudo_vm/src/host/time.rs:17-32, linker.rs:327-345"
+
+[[legacy.functions]]
+name = "host_random_bytes"
+params = ["i32", "i32"]
+result = "i32"
+ptr_params = [0]
+str_pairs = []
+notes = "(buf_ptr, len)"
+
+[[legacy.functions]]
+name = "host_log"
+params = ["i32", "i32", "i32"]
+result = "i32"
+ptr_params = [1]
+str_pairs = [1]
+notes = "(level, msg_ptr, msg_len); README form `host_log(level: i64, msg: string) -> i64` lowers to this"
+
+[[legacy.functions]]
+name = "host_storage_read"
+params = ["i32", "i32", "i32", "i32"]
+result = "i32"
+ptr_params = [0, 2]
+str_pairs = [0]
+notes = "(key_ptr, key_len, val_ptr, val_cap)"
+
+[[legacy.functions]]
+name = "host_storage_write"
+params = ["i32", "i32", "i32", "i32"]
+result = "i32"
+ptr_params = [0, 2]
+str_pairs = [0, 2]
+notes = "(key_ptr, key_len, val_ptr, val_len)"
+
+[[legacy.functions]]
+name = "host_storage_delete"
+params = ["i32", "i32"]
+result = "i32"
+ptr_params = [0]
+str_pairs = [0]
+notes = "(key_ptr, key_len)"
+
+[[legacy.functions]]
+name = "host_network_connect"
+params = ["i32", "i32"]
+result = "i64"
+ptr_params = [0]
+str_pairs = [0]
+notes = "(addr_ptr, addr_len)"
+
+[[legacy.functions]]
+name = "host_network_listen"
+params = ["i32"]
+result = "i64"
+ptr_params = []
+str_pairs = []
+notes = "(port)"
+
+[[legacy.functions]]
+name = "host_network_broadcast"
+params = ["i32", "i32"]
+result = "i64"
+ptr_params = [0]
+str_pairs = [0]
+notes = "(msg_ptr, msg_len)"
+
+[[legacy.functions]]
+name = "host_network_recv"
+params = ["i32", "i32"]
+result = "i32"
+ptr_params = [0]
+str_pairs = []
+notes = "(buf_ptr, buf_cap); non-blocking poll, n>0 bytes written, 0 = no message"
+
+[[legacy.functions]]
+name = "host_credit_balance"
+params = ["i32"]
+result = "i64"
+ptr_params = [0]
+str_pairs = []
+notes = "(account_ptr -> 32-byte id)"
+
+[[legacy.functions]]
+name = "host_credit_transfer"
+params = ["i32", "i32", "i64"]
+result = "i32"
+ptr_params = [0, 1]
+str_pairs = []
+notes = "(from_ptr, to_ptr, amount)"
+
+[[legacy.functions]]
+name = "host_credit_reserve"
+params = ["i32", "i64"]
+result = "i64"
+ptr_params = [0]
+str_pairs = []
+notes = "(account_ptr, amount) -> reservation id"
+
+[[legacy.functions]]
+name = "host_credit_release"
+params = ["i64"]
+result = "i32"
+ptr_params = []
+str_pairs = []
+notes = "(reservation id)"
+
+[[legacy.functions]]
+name = "host_credit_consume"
+params = ["i64"]
+result = "i32"
+ptr_params = []
+str_pairs = []
+notes = "(reservation id)"
+
+[[legacy.functions]]
+name = "host_credit_available"
+params = ["i32"]
+result = "i64"
+ptr_params = [0]
+str_pairs = []
+notes = "(account_ptr)"
+
+# Legacy error codes as implemented by the VM (vudo_vm/src/linker.rs:73-92).
+# Most legacy imports actually return HOST_ERROR = -1 (linker.rs:253) for
+# every failure, which collides with CAPABILITY_DENIED. These codes are NOT
+# the world_v1 status contract below and must not be mixed with it.
+[[legacy.status_codes]]
+code = 0
+name = "SUCCESS"
+
+[[legacy.status_codes]]
+code = -1
+name = "CAPABILITY_DENIED"
+
+[[legacy.status_codes]]
+code = -2
+name = "INVALID_MEMORY"
+
+[[legacy.status_codes]]
+code = -3
+name = "INVALID_PARAMETER"
+
+[[legacy.status_codes]]
+code = -4
+name = "STORAGE_ERROR"
+
+[[legacy.status_codes]]
+code = -5
+name = "NETWORK_ERROR"
+
+[[legacy.status_codes]]
+code = -6
+name = "CREDIT_ERROR"
+
+[[legacy.status_codes]]
+code = -7
+name = "BUFFER_TOO_SMALL"
+
+[[legacy.status_codes]]
+code = -8
+name = "INTERNAL_ERROR"
+
+# ---------------------------------------------------------------------------
+# world_v1 namespace (§10.3, §10.6). Proposed, not implemented anywhere.
+# ---------------------------------------------------------------------------
+
+[world_v1]
+module = "vudo_world_v1"
+status = "proposed"
+count = 16
+
+[[world_v1.functions]]
+name = "host_capability_query"
+family = "core"
+status = "proposed"
+params = ["i32", "i32", "i32", "i32", "i32"]
+result = "i32"
+param_names = ["name_ptr", "name_len", "version", "result_ptr", "result_len"]
+notes = "§10.3 lists no family for discovery; `core` is a placeholder (open question). Result record holds the capability state (§11.1)."
+
+[[world_v1.functions]]
+name = "host_time_monotonic_us"
+family = "world.time.v1"
+status = "proposed"
+params = []
+result = "i64"
+param_names = []
+notes = "Monotonic microseconds. Values are >= 0; a negative value is a status code (e.g. -1 CAPABILITY_DENIED)."
+
+[[world_v1.functions]]
+name = "host_input_poll"
+family = "world.input.v1"
+status = "proposed"
+params = ["i32", "i32", "i32", "i32"]
+result = "i32"
+param_names = ["buf_ptr", "buf_cap", "result_ptr", "result_len"]
+notes = "Caller-owned snapshot buffer; result record carries status and bytes written."
+
+[[world_v1.functions]]
+name = "host_pointer_lock"
+family = "world.input.v1"
+status = "proposed"
+params = ["i32"]
+result = "i32"
+param_names = ["enable"]
+notes = "enable: 0 or 1. Returns status."
+
+[[world_v1.functions]]
+name = "host_surface_info"
+family = "world.render.v1"
+status = "proposed"
+params = ["i32", "i32"]
+result = "i32"
+param_names = ["out_ptr", "out_len"]
+notes = "Writes a versioned SurfaceInfo record; out_len must equal the record size for the requested version."
+
+[[world_v1.functions]]
+name = "host_gpu_create_mesh"
+family = "world.render.v1"
+status = "proposed"
+params = ["i32", "i32", "i32"]
+result = "i32"
+param_names = ["desc_ptr", "desc_len", "handle_out_ptr"]
+notes = "Writes a generation-tagged u32 handle at handle_out_ptr."
+
+[[world_v1.functions]]
+name = "host_gpu_create_texture"
+family = "world.render.v1"
+status = "proposed"
+params = ["i32", "i32", "i32"]
+result = "i32"
+param_names = ["desc_ptr", "desc_len", "handle_out_ptr"]
+notes = "Writes a generation-tagged u32 handle at handle_out_ptr."
+
+[[world_v1.functions]]
+name = "host_gpu_create_material"
+family = "world.render.v1"
+status = "proposed"
+params = ["i32", "i32", "i32"]
+result = "i32"
+param_names = ["desc_ptr", "desc_len", "handle_out_ptr"]
+notes = "Writes a generation-tagged u32 handle at handle_out_ptr."
+
+[[world_v1.functions]]
+name = "host_gpu_destroy"
+family = "world.render.v1"
+status = "proposed"
+params = ["i32"]
+result = "i32"
+param_names = ["handle"]
+notes = "Rejects unknown, destroyed, foreign and stale-generation handles with STALE_HANDLE (§10.8)."
+
+[[world_v1.functions]]
+name = "host_gpu_submit"
+family = "world.render.v1"
+status = "proposed"
+params = ["i32", "i32"]
+result = "i32"
+param_names = ["packet_ptr", "packet_len"]
+notes = "RenderPacket bytes (§14.2); host copies before returning."
+
+[[world_v1.functions]]
+name = "host_physics_move_character"
+family = "world.physics.v1"
+status = "proposed"
+params = ["i32", "i32", "i32", "i32"]
+result = "i32"
+param_names = ["req_ptr", "req_len", "result_ptr", "result_len"]
+notes = "Request and result are versioned records; floats only inside records."
+
+[[world_v1.functions]]
+name = "host_physics_raycast"
+family = "world.physics.v1"
+status = "proposed"
+params = ["i32", "i32", "i32", "i32"]
+result = "i32"
+param_names = ["req_ptr", "req_len", "result_ptr", "result_len"]
+notes = "Request and result are versioned records; floats only inside records."
+
+[[world_v1.functions]]
+name = "host_asset_request"
+family = "world.asset.v1"
+status = "proposed"
+params = ["i32", "i32", "i32"]
+result = "i32"
+param_names = ["hash_ptr", "hash_len", "handle_out_ptr"]
+notes = "Content hash in; generation-tagged request handle out (§10.7)."
+
+[[world_v1.functions]]
+name = "host_asset_poll"
+family = "world.asset.v1"
+status = "proposed"
+params = ["i32", "i32", "i32", "i32", "i32"]
+result = "i32"
+param_names = ["handle", "buf_ptr", "buf_cap", "result_ptr", "result_len"]
+notes = "Returns PENDING (+1) until READY/FAILED; READY copies into the guest buffer."
+
+[[world_v1.functions]]
+name = "host_world_fetch"
+family = "world.network.v1"
+status = "proposed"
+params = ["i32", "i32", "i32", "i32", "i32", "i32"]
+result = "i32"
+param_names = ["world_id_ptr", "world_id_len", "buf_ptr", "buf_cap", "result_ptr", "result_len"]
+notes = "Resolves a WorldId into a bounded output buffer."
+
+[[world_v1.functions]]
+name = "host_crypto_verify"
+family = "world.identity.v1"
+status = "proposed"
+params = ["i32", "i32", "i32", "i32", "i32", "i32", "i32", "i32"]
+result = "i32"
+param_names = ["key_ptr", "key_len", "ctx_ptr", "ctx_len", "msg_ptr", "msg_len", "sig_ptr", "sig_len"]
+notes = "Explicit key, domain context, message and signature records. SUCCESS = valid; distinct status for invalid signature vs bad argument TBD."
+
+# Common status contract (§10.5). Applies to world_v1 only.
+[[world_v1.status_codes]]
+code = 0
+name = "SUCCESS"
+meaning = "Operation completed"
+
+[[world_v1.status_codes]]
+code = -1
+name = "CAPABILITY_DENIED"
+meaning = "Capability exists but is not granted"
+
+[[world_v1.status_codes]]
+code = -2
+name = "INVALID_ARGUMENT"
+meaning = "Invalid pointer, length, record, or argument"
+
+[[world_v1.status_codes]]
+code = -3
+name = "RESOURCE_UNAVAILABLE"
+meaning = "Host cannot currently provide the resource"
+
+[[world_v1.status_codes]]
+code = -4
+name = "RESOURCE_LIMIT"
+meaning = "Declared resource budget exceeded"
+
+[[world_v1.status_codes]]
+code = -5
+name = "VERSION_MISMATCH"
+meaning = "Unsupported ABI or record version"
+
+[[world_v1.status_codes]]
+code = -6
+name = "INTERNAL_ERROR"
+meaning = "Host-side failure"
+
+[[world_v1.status_codes]]
+code = -7
+name = "STALE_HANDLE"
+meaning = "Invalid or expired resource handle"
+
+[[world_v1.status_codes]]
+code = -8
+name = "BUFFER_TOO_SMALL"
+meaning = "Output capacity is insufficient"
+
+[[world_v1.status_codes]]
+code = -9
+name = "OUT_OF_BOUNDS"
+meaning = "Memory range is invalid"
+
+[[world_v1.status_codes]]
+code = -10
+name = "NOT_FOUND"
+meaning = "Requested object does not exist"
+
+[[world_v1.status_codes]]
+code = 1
+name = "PENDING"
+meaning = "Asynchronous operation has not completed"
