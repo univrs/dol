@@ -1,4 +1,4 @@
-> **RFC 0004** · Version 0.1.0 · Status: Draft, under joint review (univrs-dol/vudo session + univrs-network session) · Builds on RFC 0003 (0.2.2)
+> **RFC 0004** · Version 0.1.0 · Status: Accepted 2026-12-05 (joint: univrs-dol/vudo session + univrs-network session); living document, steps updated as they land · Builds on RFC 0003 (0.2.2)
 
 # Spirit Developer Path: `.dol` → `vudo` → local / browser → marketplace → nexus
 
