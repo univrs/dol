@@ -8,8 +8,8 @@
 # status: pass | fail | partial | deferred
 
 [meta]
-rfc = "docs/research/3D-CREATE-WORLDS-2.2.md"
-checklist = "§24 (with 3D-WORLD-RFC-2.0.md §15.1 detail)"
+rfc = "docs/research/3D-CREATE-WORLDS-0.2.2.md"
+checklist = "§24 (with 3D-WORLD-RFC-0.2.1.md §15.1 detail)"
 crate = "dol"
 crate_version = "0.8.3"
 tag = "v0.8.3"

@@ -26,7 +26,7 @@
 
 [meta]
 abi = "vudo-world-v1"
-rfc = "docs/research/3D-CREATE-WORLDS-2.2.md"
+rfc = "docs/research/3D-CREATE-WORLDS-0.2.2.md"
 dol_version = "0.8.3"
 dol_tag_commit = "698894cb3fa76dcd49aee6cf543b2920d38484ec"
 vm_linker = "univrs-vudo vudo/vudo_vm/src/linker.rs"
