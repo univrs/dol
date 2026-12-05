@@ -415,6 +415,12 @@ jobs:
           cargo clippy --target wasm32-unknown-unknown --lib -- -D warnings
           cargo test
           ./build.sh --check
+      - name: world.dol build helper (RFC 0004 D0)
+        working-directory: worlds/spirits/world-dol
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
 
   wasm-target:
 
