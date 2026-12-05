@@ -300,7 +300,7 @@ fn world_v1_lists_the_section_10_6_surface() {
 #[test]
 fn world_v1_follows_abi_conventions() {
     let families: HashSet<&str> = [
-        "core",
+        "world.core.v1",
         "world.time.v1",
         "world.input.v1",
         "world.render.v1",

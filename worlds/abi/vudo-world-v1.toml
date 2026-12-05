@@ -6,14 +6,18 @@
 #               against `metadol::wasm::host_abi::HOST_FUNCTIONS` by
 #               tests/worlds_abi_source.rs. Changing one side without the
 #               other fails that test.
-#   [world_v1]  the 16 proposed `vudo_world_v1` imports from §10.6.
-#               status = "proposed": nothing implements them yet, and the
-#               DOL 0.8.3 compiler rejects them (see the same test file).
+#   [world_v1]  the 16 proposed `vudo_world_v1` imports from §10.6, with
+#               their records, handle encoding, capability states and async
+#               lifecycle. status = "proposed": implemented by the native
+#               reference host worlds/host/native (P3a), which checks its
+#               linker registrations against this file; the DOL 0.8.3
+#               compiler still rejects them (see the same test file).
 #
 # Conventions (§10.4): pointer = i32, length = i32, handle = u32 carried as
 # i32, timestamp = i64, status = i32. No float params or results (§10.1).
-# Variable-length output goes into a caller-supplied result record
-# { status: i32, len: i32 } at (result_ptr, result_len) (§10.5).
+# Every record starts with Header { version u16, flags u16, size u32 }.
+# Variable-length output goes into a caller buffer plus a ResultRecord
+# { Header, status i32, len u32, required u32, state u32 } (§10.5).
 # host_frame_reset is removed from the stable ABI (§6.4) and must not appear.
 #
 # Format note: this file uses a deliberately small TOML subset (tables,
@@ -206,22 +210,513 @@ code = -8
 name = "INTERNAL_ERROR"
 
 # ---------------------------------------------------------------------------
-# world_v1 namespace (§10.3, §10.6). Proposed, not implemented anywhere.
+# world_v1 namespace (§10.3, §10.6). Proposed: concrete signatures, records,
+# handles and lifecycle below are the P3a candidate for Freeze C (§22.3).
+# Nothing here is frozen until the §21.4 gates pass on native AND browser.
+# Reference implementation: worlds/host/native (P3a). Fixtures shared with
+# the browser host: worlds/conformance/abi/fixtures.json.
 # ---------------------------------------------------------------------------
 
 [world_v1]
 module = "vudo_world_v1"
 status = "proposed"
 count = 16
+endianness = "little"
+float_format = "IEEE-754 binary32, little-endian, inside records only (§10.1)"
+matrix_order = "column-major, 16 x f32, m[col*4+row]"
+guest_address_space = "pointers are i32 and must be in [0, 2^31); guest must export memory named memory"
+reserved_rule = "reserved fields and reserved flag bits must be written as zero by the producer and are rejected (INVALID_ARGUMENT) by the host when nonzero on input"
+result_rule = "the return value is always a §10.5 status; byte counts only ever appear in a ResultRecord (len, required), never in the return value"
+output_rule = "the guest pre-fills the Header of every output record with the version it understands; the host validates it, writes only the body, and leaves the header unchanged"
+side_effect_rule = "every pointer, record and handle argument is validated before any state change; a call that returns an error has no effect"
+
+# ---------------------------------------------------------------------------
+# Capability families (§10.3, §11). `query_name` + `version` are the inputs
+# of host_capability_query. world.core.v1 (discovery) cannot be denied:
+# a guest must always be able to learn why something else is unavailable.
+# ---------------------------------------------------------------------------
+
+[[world_v1.families]]
+name = "world.core.v1"
+query_name = "world.core"
+version = 1
+deniable = 0
+notes = "Capability discovery. Always GRANTED. Resolves P0 open question on the family of host_capability_query."
+
+[[world_v1.families]]
+name = "world.time.v1"
+query_name = "world.time"
+version = 1
+deniable = 1
+notes = "Monotonic clock."
+
+[[world_v1.families]]
+name = "world.input.v1"
+query_name = "world.input"
+version = 1
+deniable = 1
+notes = "Input snapshots and pointer lock."
+
+[[world_v1.families]]
+name = "world.render.v1"
+query_name = "world.render"
+version = 1
+deniable = 1
+notes = "Surface info, GPU resources, RenderPacket submission."
+
+[[world_v1.families]]
+name = "world.physics.v1"
+query_name = "world.physics"
+version = 1
+deniable = 1
+notes = "Non-authoritative physics adapter (§13.1)."
+
+[[world_v1.families]]
+name = "world.asset.v1"
+query_name = "world.asset"
+version = 1
+deniable = 1
+notes = "Content-addressed asset retrieval, asynchronous (§10.7)."
+
+[[world_v1.families]]
+name = "world.storage.v1"
+query_name = "world.storage"
+version = 1
+deniable = 1
+notes = "Listed in §10.3; no v1 functions yet (legacy vudo storage is separate). Queryable so manifests can declare it."
+
+[[world_v1.families]]
+name = "world.identity.v1"
+query_name = "world.identity"
+version = 1
+deniable = 1
+notes = "Signature verification (§9.4)."
+
+[[world_v1.families]]
+name = "world.network.v1"
+query_name = "world.network"
+version = 1
+deniable = 1
+notes = "World definition resolution. Distinct from the legacy vudo network imports."
+
+# Capability states (§11.1), as written into CapabilityInfo.state.
+# Precedence when computing the effective state of a family:
+#   not implemented by this host          -> REGISTERED
+#   policy denied                         -> DENIED       (checked before
+#                                            UNAVAILABLE so a denied guest
+#                                            learns nothing about host
+#                                            hardware)
+#   implemented but host cannot provide   -> UNAVAILABLE
+#   policy granted                        -> GRANTED
+#   otherwise (policy undecided)          -> IMPLEMENTED
+# Call behavior: GRANTED runs; IMPLEMENTED and DENIED return
+# CAPABILITY_DENIED; REGISTERED and UNAVAILABLE return RESOURCE_UNAVAILABLE.
+# A guest tells Denied from Unavailable by status (-1 vs -3) and by query.
+[[world_v1.capability_states]]
+code = 0
+name = "UNKNOWN"
+call_status = "NOT_FOUND"
+meaning = "Not part of this ABI (only written by a failed query)"
+
+[[world_v1.capability_states]]
+code = 1
+name = "REGISTERED"
+call_status = "RESOURCE_UNAVAILABLE"
+meaning = "Known to the ABI; this host has no implementation"
+
+[[world_v1.capability_states]]
+code = 2
+name = "IMPLEMENTED"
+call_status = "CAPABILITY_DENIED"
+meaning = "Host implements it; policy has not granted it yet"
+
+[[world_v1.capability_states]]
+code = 3
+name = "GRANTED"
+call_status = "SUCCESS"
+meaning = "Guest may use it"
+
+[[world_v1.capability_states]]
+code = 4
+name = "DENIED"
+call_status = "CAPABILITY_DENIED"
+meaning = "Policy or user has rejected it"
+
+[[world_v1.capability_states]]
+code = 5
+name = "UNAVAILABLE"
+call_status = "RESOURCE_UNAVAILABLE"
+meaning = "Implemented, but the host cannot currently provide it"
+
+# ---------------------------------------------------------------------------
+# Validation order (§10.4). The first failing step decides the status.
+# Memory ranges are checked in parameter order, then record headers in
+# parameter order, then scalars and handles, then the operation itself.
+# ---------------------------------------------------------------------------
+
+[[world_v1.validation]]
+step = 1
+check = "capability gate: family state must be GRANTED (world.core.v1 is always GRANTED)"
+status = "CAPABILITY_DENIED or RESOURCE_UNAVAILABLE per capability_states.call_status"
+
+[[world_v1.validation]]
+step = 2
+check = "guest exports a memory named memory (only for functions with pointer params)"
+status = "OUT_OF_BOUNDS"
+
+[[world_v1.validation]]
+step = 3
+check = "pointer is non-negative"
+status = "OUT_OF_BOUNDS"
+
+[[world_v1.validation]]
+step = 4
+check = "length or capacity is non-negative"
+status = "INVALID_ARGUMENT"
+
+[[world_v1.validation]]
+step = 5
+check = "pointer + length does not overflow u32"
+status = "OUT_OF_BOUNDS"
+
+[[world_v1.validation]]
+step = 6
+check = "pointer + length <= linear memory size (zero-length ranges only need pointer <= size)"
+status = "OUT_OF_BOUNDS"
+
+[[world_v1.validation]]
+step = 7
+check = "pointer is aligned to the record align (skipped for zero-length ranges); two non-empty output ranges of one call do not overlap"
+status = "INVALID_ARGUMENT"
+
+[[world_v1.validation]]
+step = 8
+check = "input record: length >= 8 (Header fits)"
+status = "INVALID_ARGUMENT"
+
+[[world_v1.validation]]
+step = 9
+check = "record version (input) or requested version (output header) is supported; an output range shorter than a Header fails first with BUFFER_TOO_SMALL"
+status = "VERSION_MISMATCH"
+
+[[world_v1.validation]]
+step = 10
+check = "output record: capacity >= record size for that version"
+status = "BUFFER_TOO_SMALL"
+
+[[world_v1.validation]]
+step = 11
+check = "Header.size equals the passed length (input) or the version's record size (output); reserved flag bits are zero"
+status = "INVALID_ARGUMENT"
+
+[[world_v1.validation]]
+step = 12
+check = "record body: counts, sizes, enums, reserved fields, finite floats, ABI maxima"
+status = "INVALID_ARGUMENT"
+
+[[world_v1.validation]]
+step = 13
+check = "handles: null, unknown, destroyed, consumed, wrong family, other instance, stale generation"
+status = "STALE_HANDLE"
+
+[[world_v1.validation]]
+step = 14
+check = "host budgets (live resources, pending requests)"
+status = "RESOURCE_LIMIT"
+
+[[world_v1.validation]]
+step = 15
+check = "variable-length output: caller buffer capacity >= required bytes; nothing is written to the buffer otherwise and the ResultRecord reports required"
+status = "BUFFER_TOO_SMALL"
+
+# ---------------------------------------------------------------------------
+# Handles (§10.8). u32 carried as i32. Bit layout, LSB = bit 0:
+#   index      bits  0..15  slot in the per-instance, per-family table
+#   generation bits 16..21  bumped when a slot is freed
+#   instance   bits 22..27  per-host tag of the owning VM instance (1..63)
+#   family     bits 28..31  resource family (0 = null)
+# Why not 8 family + 8 generation + 16 index: §10.8 requires rejecting
+# handles from another VM instance, which needs instance bits inside the
+# handle; 16 families are plenty for v1 (5 used). A slot whose generation
+# would wrap past 63 is retired, never reused, so a stale handle can never
+# alias a live one (no ABA) at the cost of at most one leaked slot per 64
+# reuses. Hosts assign instance tags round-robin over live instances, so at
+# most 63 instances can be live per host process (else RESOURCE_LIMIT at
+# instantiation). Handles are never part of authoritative state hashes.
+# ---------------------------------------------------------------------------
+
+[world_v1.handles]
+width = 32
+fields = ["index:u16@0", "generation:u6@16", "instance:u6@22", "family:u4@28"]
+null = 0
+max_generation = 63
+max_instance_tags = 63
+max_index = 65535
+
+[[world_v1.handle_families]]
+code = 1
+name = "mesh"
+family = "world.render.v1"
+
+[[world_v1.handle_families]]
+code = 2
+name = "texture"
+family = "world.render.v1"
+
+[[world_v1.handle_families]]
+code = 3
+name = "material"
+family = "world.render.v1"
+
+[[world_v1.handle_families]]
+code = 4
+name = "asset_request"
+family = "world.asset.v1"
+
+[[world_v1.handle_families]]
+code = 5
+name = "physics_body"
+family = "world.physics.v1"
+
+# ---------------------------------------------------------------------------
+# Asynchronous operations (§10.7). Applies to host_asset_request/poll.
+#   REQUESTED  host_asset_request accepted the hash and wrote a handle
+#   PENDING    first poll observed it in flight
+#   READY      bytes are available; stays READY until a poll copies them
+#   FAILED     terminal failure (NOT_FOUND, timeout, integrity)
+#   CONSUMED   handle retired: delivered, failed-and-reported, or cancelled.
+#              Any further use returns STALE_HANDLE.
+# Timeout: every request has a deadline of timeout_us after
+# host_asset_request (host monotonic clock). A request still REQUESTED or
+# PENDING at its deadline becomes FAILED with RESOURCE_UNAVAILABLE.
+# Cancel: a poll whose ResultRecord Header.flags has bit 0 (CANCEL) set
+# retires the request from any non-CONSUMED state. It returns SUCCESS with
+# len 0, required 0, state CONSUMED, and copies nothing.
+# A FAILED result is reported exactly once, then the handle is CONSUMED.
+# A READY result with an undersized buffer returns BUFFER_TOO_SMALL with
+# required set and stays READY.
+# ResultRecord.state reports the lifecycle state after the call.
+# ---------------------------------------------------------------------------
+
+[world_v1.async]
+states = ["NONE", "REQUESTED", "PENDING", "READY", "FAILED", "CONSUMED"]
+state_codes = [0, 1, 2, 3, 4, 5]
+transitions = ["REQUESTED>PENDING", "REQUESTED>FAILED", "PENDING>READY", "PENDING>FAILED", "READY>CONSUMED", "FAILED>CONSUMED", "REQUESTED>CONSUMED", "PENDING>CONSUMED"]
+default_timeout_us = 5000000
+timeout_status = "RESOURCE_UNAVAILABLE"
+cancel_flag = 1
+content_hash = "SHA-256 of the asset bytes, 32 raw bytes"
+
+# ---------------------------------------------------------------------------
+# ABI maxima. Exceeding one is INVALID_ARGUMENT (the record is malformed).
+# Hosts may enforce lower budgets; exceeding a budget is RESOURCE_LIMIT.
+# ---------------------------------------------------------------------------
+
+[world_v1.limits]
+max_capability_name = 64
+max_render_items = 65536
+max_render_lights = 256
+max_mesh_vertices = 1048576
+max_mesh_indices = 3145728
+max_texture_dim = 8192
+max_crypto_context = 255
+content_hash_len = 32
+world_id_len = 32
+ed25519_key_len = 32
+ed25519_sig_len = 64
+
+# ---------------------------------------------------------------------------
+# Records (§7.3, §10.4, §14.2). Field syntax: name:type@offset, where type
+# is u8 u16 u32 i32 u64 i64 f32 Header, optionally with [N]. Fields tile
+# [0, size) exactly; gaps are explicit reserved fields. `size` is the fixed
+# part; variable = 1 records have a tail described in `tail`, and
+# Header.size is then the full byte length. All records start with Header
+# except the array elements InputEvent, RenderItem and RenderLight, which
+# are versioned by their parent. Checked by worlds/host/native tests.
+# ---------------------------------------------------------------------------
+
+[[world_v1.records]]
+name = "Header"
+version = 0
+size = 8
+align = 4
+variable = 0
+direction = "both"
+fields = ["version:u16@0", "flags:u16@2", "size:u32@4"]
+notes = "Common record header. version >= 1. size = total record bytes incl. header and tail. flags are per-record; all bits reserved unless a record defines them."
+
+[[world_v1.records]]
+name = "ResultRecord"
+version = 1
+size = 24
+align = 4
+variable = 0
+direction = "out"
+fields = ["header:Header@0", "status:i32@8", "len:u32@12", "required:u32@16", "state:u32@20"]
+notes = "Variable-length output result (§10.5). status equals the return value. len = bytes written to the caller buffer. required = bytes the full output needs (set on BUFFER_TOO_SMALL too). state = async lifecycle code after the call, 0 for synchronous calls. Header.flags bit 0 = CANCEL (host_asset_poll only)."
+
+[[world_v1.records]]
+name = "CapabilityInfo"
+version = 1
+size = 24
+align = 4
+variable = 0
+direction = "out"
+fields = ["header:Header@0", "state:u32@8", "version:u32@12", "max_version:u32@16", "reserved:u32@20"]
+notes = "state = capability_states code. version echoes the queried major. max_version = highest major of that family this host registers, 0 if the name is unknown."
+
+[[world_v1.records]]
+name = "SurfaceInfo"
+version = 1
+size = 24
+align = 4
+variable = 0
+direction = "out"
+fields = ["header:Header@0", "width_px:u32@8", "height_px:u32@12", "scale_milli:u32@16", "refresh_mhz:u32@20"]
+notes = "Physical pixels. scale_milli = device pixel ratio x 1000. refresh_mhz = refresh rate in millihertz, 0 = unknown."
+
+[[world_v1.records]]
+name = "InputSnapshot"
+version = 1
+size = 16
+align = 8
+variable = 1
+direction = "out"
+fields = ["header:Header@0", "event_count:u32@8", "dropped:u32@12"]
+tail = "event_count x InputEvent, stride 32, at offset 16"
+notes = "Written by the host into the caller buffer (the host writes this header; v1 is the only version). Atomic: either the whole queued snapshot fits and the queue is drained, or BUFFER_TOO_SMALL and nothing is drained. dropped = events lost to host queue overflow since the last successful poll."
+
+[[world_v1.records]]
+name = "InputEvent"
+version = 1
+size = 32
+align = 8
+variable = 0
+direction = "out"
+fields = ["kind:u16@0", "modifiers:u16@2", "code:u32@4", "sequence:u32@8", "reserved:u32@12", "timestamp_us:i64@16", "x:i32@24", "y:i32@28"]
+notes = "kind: 1 key_down, 2 key_up, 3 pointer_move, 4 button_down, 5 button_up, 6 wheel, 7 focus. sequence is per-instance, strictly increasing. timestamp_us uses the host_time_monotonic_us clock. x,y: pixels (pointer_move: delta when pointer-locked), wheel: 1/1000 line, focus: x = 1 gained, 0 lost."
+
+[[world_v1.records]]
+name = "MeshDesc"
+version = 1
+size = 24
+align = 4
+variable = 1
+direction = "in"
+fields = ["header:Header@0", "vertex_format:u32@8", "vertex_count:u32@12", "index_count:u32@16", "reserved:u32@20"]
+tail = "vertex_count x stride(vertex_format) bytes of f32 vertex data, then index_count x u32 indices"
+notes = "vertex_format 1 = position f32[3] (stride 12), 2 = position f32[3] + normal f32[3] + uv f32[2] (stride 32). index_count is a multiple of 3; every index < vertex_count; floats finite."
+
+[[world_v1.records]]
+name = "TextureDesc"
+version = 1
+size = 24
+align = 4
+variable = 1
+direction = "in"
+fields = ["header:Header@0", "width:u32@8", "height:u32@12", "format:u32@16", "reserved:u32@20"]
+tail = "width x height x 4 bytes of pixel data, rows top to bottom"
+notes = "format 1 = RGBA8 sRGB, 2 = RGBA8 linear. 1 <= width, height <= max_texture_dim."
+
+[[world_v1.records]]
+name = "MaterialDesc"
+version = 1
+size = 24
+align = 4
+variable = 0
+direction = "in"
+fields = ["header:Header@0", "base_color_texture:u32@8", "base_color_rgba8:u32@12", "metallic:u8@16", "roughness:u8@17", "alpha_mode:u8@18", "reserved0:u8@19", "reserved1:u32@20"]
+notes = "base_color_texture = texture handle or 0 (none); a nonzero non-live texture handle is STALE_HANDLE. alpha_mode 0 opaque, 1 mask, 2 blend."
+
+[[world_v1.records]]
+name = "RenderPacket"
+version = 1
+size = 184
+align = 8
+variable = 1
+direction = "in"
+fields = ["header:Header@0", "item_count:u32@8", "light_count:u32@12", "frame_id:u64@16", "camera_sector:i64[3]@24", "view_matrix:f32[16]@48", "projection_matrix:f32[16]@112", "interpolation_alpha:f32@176", "reserved:u32@180"]
+tail = "item_count x RenderItem (stride 48) at offset 184, then light_count x RenderLight (stride 32) at 184 + 48 x item_count"
+notes = "O3 candidate. The RFC provisional header was 176 bytes; with the common Header and interpolation_alpha the verified header is 184 (8-byte aligned). Header.size = 184 + 48 x item_count + 32 x light_count = packet_len, computed with checked arithmetic. Matrices column-major. All floats finite. interpolation_alpha in [0, 1]. Every item names a live mesh and a live material of this instance. The host copies the packet before returning and never retains a guest pointer (§14.2)."
+
+[[world_v1.records]]
+name = "RenderItem"
+version = 1
+size = 48
+align = 4
+variable = 0
+direction = "in"
+fields = ["mesh:u32@0", "material:u32@4", "translation:f32[3]@8", "rotation:f32[4]@20", "scale:f32[3]@36"]
+notes = "Presentation transform, camera-relative metres (§12.2). rotation is a quaternion xyzw. Never authoritative."
+
+[[world_v1.records]]
+name = "RenderLight"
+version = 1
+size = 32
+align = 4
+variable = 0
+direction = "in"
+fields = ["kind:u32@0", "color_rgba8:u32@4", "vector:f32[3]@8", "intensity:f32@20", "range:f32@24", "reserved:u32@28"]
+notes = "kind 1 directional (vector = direction), 2 point (vector = camera-relative position)."
+
+[[world_v1.records]]
+name = "MoveCharacterRequest"
+version = 1
+size = 64
+align = 8
+variable = 0
+direction = "in"
+fields = ["header:Header@0", "sector:i64[3]@8", "local:i32[3]@32", "desired_delta:i32[3]@44", "tick_dt_us:u32@56", "flags:u32@60"]
+notes = "WorldPosA (§12.2): sector + Q16.16 local. desired_delta Q16.16 metres. flags bit 0 = jump. Controller parameters come from the world profile, never host defaults (§13.3)."
+
+[[world_v1.records]]
+name = "MoveCharacterResult"
+version = 1
+size = 56
+align = 8
+variable = 0
+direction = "out"
+fields = ["header:Header@0", "grounded:u32@8", "collision_count:u32@12", "sector:i64[3]@16", "local:i32[3]@40", "reserved:u32@52"]
+notes = "Adapter result; non-authoritative until §13.2 conformance passes."
+
+[[world_v1.records]]
+name = "RaycastRequest"
+version = 1
+size = 64
+align = 8
+variable = 0
+direction = "in"
+fields = ["header:Header@0", "sector:i64[3]@8", "local:i32[3]@32", "direction:i32[3]@44", "max_distance:u32@56", "layer_mask:u32@60"]
+notes = "Origin as WorldPosA. direction Q16.16 unit vector. max_distance Q16.16 metres."
+
+[[world_v1.records]]
+name = "RaycastResult"
+version = 1
+size = 32
+align = 4
+variable = 0
+direction = "out"
+fields = ["header:Header@0", "hit:u32@8", "distance:u32@12", "normal:i32[3]@16", "collider:u32@28"]
+notes = "hit 0/1. distance and normal Q16.16. collider = physics_body handle or 0."
+
+# ---------------------------------------------------------------------------
+# Functions (§10.6). params/result are the exact wasm types the linker
+# registers (checked by worlds/host/native). records_in / records_out name
+# the records at the pointer params; "bytes" is an unaligned raw byte range;
+# "u32slot" is a 4-byte aligned u32 output.
+# ---------------------------------------------------------------------------
 
 [[world_v1.functions]]
 name = "host_capability_query"
-family = "core"
+family = "world.core.v1"
 status = "proposed"
 params = ["i32", "i32", "i32", "i32", "i32"]
 result = "i32"
 param_names = ["name_ptr", "name_len", "version", "result_ptr", "result_len"]
-notes = "§10.3 lists no family for discovery; `core` is a placeholder (open question). Result record holds the capability state (§11.1)."
+records_in = ["bytes"]
+records_out = ["CapabilityInfo"]
+statuses = ["SUCCESS", "INVALID_ARGUMENT", "VERSION_MISMATCH", "BUFFER_TOO_SMALL", "OUT_OF_BOUNDS", "NOT_FOUND"]
+notes = "name = family query_name in UTF-8 (1..=64 bytes, no .vN suffix), version = major. Unknown name: NOT_FOUND, state 0, max_version 0. Known name, unsupported major: VERSION_MISMATCH, state 0, max_version set. Both still write CapabilityInfo. Never CAPABILITY_DENIED."
 
 [[world_v1.functions]]
 name = "host_time_monotonic_us"
@@ -230,7 +725,10 @@ status = "proposed"
 params = []
 result = "i64"
 param_names = []
-notes = "Monotonic microseconds. Values are >= 0; a negative value is a status code (e.g. -1 CAPABILITY_DENIED)."
+records_in = []
+records_out = []
+statuses = ["CAPABILITY_DENIED", "RESOURCE_UNAVAILABLE"]
+notes = "Microseconds since an arbitrary per-instance origin, non-decreasing within an instance, >= 0. A negative value is a status code. Not wall-clock and not comparable across instances (legacy host_time_now is wall-clock ns)."
 
 [[world_v1.functions]]
 name = "host_input_poll"
@@ -239,7 +737,10 @@ status = "proposed"
 params = ["i32", "i32", "i32", "i32"]
 result = "i32"
 param_names = ["buf_ptr", "buf_cap", "result_ptr", "result_len"]
-notes = "Caller-owned snapshot buffer; result record carries status and bytes written."
+records_in = []
+records_out = ["InputSnapshot", "ResultRecord"]
+statuses = ["SUCCESS", "CAPABILITY_DENIED", "RESOURCE_UNAVAILABLE", "INVALID_ARGUMENT", "VERSION_MISMATCH", "BUFFER_TOO_SMALL", "OUT_OF_BOUNDS"]
+notes = "Writes InputSnapshot v1 into buf (align 8). ResultRecord.len = bytes written = 16 + 32 x event_count; required = the same even when the buffer is too small."
 
 [[world_v1.functions]]
 name = "host_pointer_lock"
@@ -248,7 +749,10 @@ status = "proposed"
 params = ["i32"]
 result = "i32"
 param_names = ["enable"]
-notes = "enable: 0 or 1. Returns status."
+records_in = []
+records_out = []
+statuses = ["SUCCESS", "CAPABILITY_DENIED", "RESOURCE_UNAVAILABLE", "INVALID_ARGUMENT"]
+notes = "enable: 0 or 1, else INVALID_ARGUMENT. Idempotent."
 
 [[world_v1.functions]]
 name = "host_surface_info"
@@ -257,7 +761,10 @@ status = "proposed"
 params = ["i32", "i32"]
 result = "i32"
 param_names = ["out_ptr", "out_len"]
-notes = "Writes a versioned SurfaceInfo record; out_len must equal the record size for the requested version."
+records_in = []
+records_out = ["SurfaceInfo"]
+statuses = ["SUCCESS", "CAPABILITY_DENIED", "RESOURCE_UNAVAILABLE", "INVALID_ARGUMENT", "VERSION_MISMATCH", "BUFFER_TOO_SMALL", "OUT_OF_BOUNDS"]
+notes = "Guest pre-fills the SurfaceInfo Header with the version it wants."
 
 [[world_v1.functions]]
 name = "host_gpu_create_mesh"
@@ -266,7 +773,10 @@ status = "proposed"
 params = ["i32", "i32", "i32"]
 result = "i32"
 param_names = ["desc_ptr", "desc_len", "handle_out_ptr"]
-notes = "Writes a generation-tagged u32 handle at handle_out_ptr."
+records_in = ["MeshDesc"]
+records_out = ["u32slot"]
+statuses = ["SUCCESS", "CAPABILITY_DENIED", "RESOURCE_UNAVAILABLE", "RESOURCE_LIMIT", "INVALID_ARGUMENT", "VERSION_MISMATCH", "OUT_OF_BOUNDS"]
+notes = "Writes a mesh-family handle at handle_out_ptr. The host copies the descriptor."
 
 [[world_v1.functions]]
 name = "host_gpu_create_texture"
@@ -275,7 +785,10 @@ status = "proposed"
 params = ["i32", "i32", "i32"]
 result = "i32"
 param_names = ["desc_ptr", "desc_len", "handle_out_ptr"]
-notes = "Writes a generation-tagged u32 handle at handle_out_ptr."
+records_in = ["TextureDesc"]
+records_out = ["u32slot"]
+statuses = ["SUCCESS", "CAPABILITY_DENIED", "RESOURCE_UNAVAILABLE", "RESOURCE_LIMIT", "INVALID_ARGUMENT", "VERSION_MISMATCH", "OUT_OF_BOUNDS"]
+notes = "Writes a texture-family handle at handle_out_ptr. The host copies the pixels."
 
 [[world_v1.functions]]
 name = "host_gpu_create_material"
@@ -284,7 +797,10 @@ status = "proposed"
 params = ["i32", "i32", "i32"]
 result = "i32"
 param_names = ["desc_ptr", "desc_len", "handle_out_ptr"]
-notes = "Writes a generation-tagged u32 handle at handle_out_ptr."
+records_in = ["MaterialDesc"]
+records_out = ["u32slot"]
+statuses = ["SUCCESS", "CAPABILITY_DENIED", "RESOURCE_UNAVAILABLE", "RESOURCE_LIMIT", "INVALID_ARGUMENT", "VERSION_MISMATCH", "OUT_OF_BOUNDS", "STALE_HANDLE"]
+notes = "Writes a material-family handle at handle_out_ptr."
 
 [[world_v1.functions]]
 name = "host_gpu_destroy"
@@ -293,7 +809,10 @@ status = "proposed"
 params = ["i32"]
 result = "i32"
 param_names = ["handle"]
-notes = "Rejects unknown, destroyed, foreign and stale-generation handles with STALE_HANDLE (§10.8)."
+records_in = []
+records_out = []
+statuses = ["SUCCESS", "CAPABILITY_DENIED", "RESOURCE_UNAVAILABLE", "STALE_HANDLE"]
+notes = "Accepts mesh, texture and material handles. Rejects null, unknown, destroyed, foreign-instance, other-family and stale-generation handles with STALE_HANDLE (§10.8)."
 
 [[world_v1.functions]]
 name = "host_gpu_submit"
@@ -302,7 +821,10 @@ status = "proposed"
 params = ["i32", "i32"]
 result = "i32"
 param_names = ["packet_ptr", "packet_len"]
-notes = "RenderPacket bytes (§14.2); host copies before returning."
+records_in = ["RenderPacket"]
+records_out = []
+statuses = ["SUCCESS", "CAPABILITY_DENIED", "RESOURCE_UNAVAILABLE", "INVALID_ARGUMENT", "VERSION_MISMATCH", "OUT_OF_BOUNDS", "STALE_HANDLE"]
+notes = "RenderPacket v1 (§14.2). The host copies packet_len bytes first, validates the copy, and keeps only the copy."
 
 [[world_v1.functions]]
 name = "host_physics_move_character"
@@ -311,7 +833,10 @@ status = "proposed"
 params = ["i32", "i32", "i32", "i32"]
 result = "i32"
 param_names = ["req_ptr", "req_len", "result_ptr", "result_len"]
-notes = "Request and result are versioned records; floats only inside records."
+records_in = ["MoveCharacterRequest"]
+records_out = ["MoveCharacterResult"]
+statuses = ["SUCCESS", "CAPABILITY_DENIED", "RESOURCE_UNAVAILABLE", "INVALID_ARGUMENT", "VERSION_MISMATCH", "BUFFER_TOO_SMALL", "OUT_OF_BOUNDS"]
+notes = "Fixed-point records only; no floats cross this boundary."
 
 [[world_v1.functions]]
 name = "host_physics_raycast"
@@ -320,7 +845,10 @@ status = "proposed"
 params = ["i32", "i32", "i32", "i32"]
 result = "i32"
 param_names = ["req_ptr", "req_len", "result_ptr", "result_len"]
-notes = "Request and result are versioned records; floats only inside records."
+records_in = ["RaycastRequest"]
+records_out = ["RaycastResult"]
+statuses = ["SUCCESS", "CAPABILITY_DENIED", "RESOURCE_UNAVAILABLE", "INVALID_ARGUMENT", "VERSION_MISMATCH", "BUFFER_TOO_SMALL", "OUT_OF_BOUNDS"]
+notes = "Fixed-point records only; no floats cross this boundary."
 
 [[world_v1.functions]]
 name = "host_asset_request"
@@ -329,7 +857,10 @@ status = "proposed"
 params = ["i32", "i32", "i32"]
 result = "i32"
 param_names = ["hash_ptr", "hash_len", "handle_out_ptr"]
-notes = "Content hash in; generation-tagged request handle out (§10.7)."
+records_in = ["bytes"]
+records_out = ["u32slot"]
+statuses = ["SUCCESS", "CAPABILITY_DENIED", "RESOURCE_UNAVAILABLE", "RESOURCE_LIMIT", "INVALID_ARGUMENT", "OUT_OF_BOUNDS"]
+notes = "hash_len must be 32 (SHA-256). Writes an asset_request handle in state REQUESTED. SUCCESS means accepted, not fetched."
 
 [[world_v1.functions]]
 name = "host_asset_poll"
@@ -338,7 +869,10 @@ status = "proposed"
 params = ["i32", "i32", "i32", "i32", "i32"]
 result = "i32"
 param_names = ["handle", "buf_ptr", "buf_cap", "result_ptr", "result_len"]
-notes = "Returns PENDING (+1) until READY/FAILED; READY copies into the guest buffer."
+records_in = []
+records_out = ["bytes", "ResultRecord"]
+statuses = ["SUCCESS", "PENDING", "CAPABILITY_DENIED", "RESOURCE_UNAVAILABLE", "INVALID_ARGUMENT", "VERSION_MISMATCH", "BUFFER_TOO_SMALL", "OUT_OF_BOUNDS", "STALE_HANDLE", "NOT_FOUND", "INTERNAL_ERROR"]
+notes = "See [world_v1.async]. PENDING (+1) until READY or FAILED. READY copies into buf and CONSUMES. FAILED reports its status once and CONSUMES."
 
 [[world_v1.functions]]
 name = "host_world_fetch"
@@ -347,7 +881,10 @@ status = "proposed"
 params = ["i32", "i32", "i32", "i32", "i32", "i32"]
 result = "i32"
 param_names = ["world_id_ptr", "world_id_len", "buf_ptr", "buf_cap", "result_ptr", "result_len"]
-notes = "Resolves a WorldId into a bounded output buffer."
+records_in = ["bytes"]
+records_out = ["bytes", "ResultRecord"]
+statuses = ["SUCCESS", "PENDING", "CAPABILITY_DENIED", "RESOURCE_UNAVAILABLE", "INVALID_ARGUMENT", "VERSION_MISMATCH", "BUFFER_TOO_SMALL", "OUT_OF_BOUNDS", "NOT_FOUND"]
+notes = "world_id_len must be 32. Copies the canonical definition bytes into buf. A networked host may return PENDING meaning retry the same call later (idempotent by WorldId); no handle is allocated."
 
 [[world_v1.functions]]
 name = "host_crypto_verify"
@@ -356,7 +893,10 @@ status = "proposed"
 params = ["i32", "i32", "i32", "i32", "i32", "i32", "i32", "i32"]
 result = "i32"
 param_names = ["key_ptr", "key_len", "ctx_ptr", "ctx_len", "msg_ptr", "msg_len", "sig_ptr", "sig_len"]
-notes = "Explicit key, domain context, message and signature records. SUCCESS = valid; distinct status for invalid signature vs bad argument TBD."
+records_in = ["bytes", "bytes", "bytes", "bytes"]
+records_out = []
+statuses = ["SUCCESS", "CAPABILITY_DENIED", "RESOURCE_UNAVAILABLE", "INVALID_ARGUMENT", "OUT_OF_BOUNDS"]
+notes = "Ed25519 over SHA-256(ctx || 0x00 || msg) (§9.4); ctx = domain tag, 1..=255 bytes; key 32, sig 64. SUCCESS = valid. OPEN before freeze: §10.5 has no code for a well-formed signature that does not verify; proposal is a new -11 SIGNATURE_INVALID. Until then hosts must not implement it (P3a native: REGISTERED)."
 
 # Common status contract (§10.5). Applies to world_v1 only.
 [[world_v1.status_codes]]

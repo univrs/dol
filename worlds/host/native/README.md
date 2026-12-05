@@ -1,0 +1,127 @@
+# vudo-world-host-native
+
+This is the native reference host for the `vudo_world_v1` ABI (RFC 0.2.2 Phase P3a). It runs on Wasmtime 27, the same version as the univrs-vudo VM. The crate is standalone and has its own empty `[workspace]`.
+
+```bash
+cd worlds/host/native
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+```
+
+## Source of truth
+
+`worlds/abi/vudo-world-v1.toml` is embedded at build time (`src/abi.rs`). `linker::new_linker` registers all 16 imports, asks Wasmtime for the type of each one, and compares them with the TOML. It returns an error on any of these:
+
+- a differing signature
+- a TOML function that is not registered
+- a registered function the TOML does not declare
+
+This is §20.1. `a02` also checks the following against the host's Rust constants:
+
+- record offset tables (fields tile `[0, size)` with natural alignment)
+- status codes
+- the handle bit layout
+- capability states
+- async state codes
+
+The ABI is still `status = "proposed"`. Freeze C (§22.3) needs the browser half of `a09` green. Until then nothing is frozen, and no Appendix C declaration may be added.
+
+## What is implemented
+
+| function | family | native behaviour |
+|----------|--------|------------------|
+| `host_capability_query` | world.core.v1 | Implemented. Always granted, so a guest can always learn why something else is unavailable. |
+| `host_time_monotonic_us` | world.time.v1 | Implemented. Microseconds since the instance was created, clamped so it never decreases. Not wall-clock, unlike legacy `host_time_now`. |
+| `host_input_poll` | world.input.v1 | Implemented. The embedder queues events with `HostState::push_input`. The snapshot is atomic: it is either written whole or the call returns BUFFER_TOO_SMALL with `required`. |
+| `host_pointer_lock` | world.input.v1 | Implemented headless. It only records the flag. |
+| `host_surface_info` | world.render.v1 | Implemented headless. Values come from `HostConfig::surface`. |
+| `host_gpu_create_mesh/texture/material` | world.render.v1 | Headless fake. Descriptors are fully validated and copied, and a generation-tagged handle is returned. |
+| `host_gpu_destroy` | world.render.v1 | Implemented. Invalidates the handle and bumps the slot generation. |
+| `host_gpu_submit` | world.render.v1 | Headless fake. Copies the packet, then validates the copy, then records it (`HostState::submitted_packets`). It never keeps a guest pointer (§14.2). |
+| `host_asset_request` / `host_asset_poll` | world.asset.v1 | Implemented against an in-memory SHA-256 content store. Supports the full REQUESTED, PENDING, READY/FAILED, CONSUMED lifecycle, plus timeout, cancel and integrity checks. |
+| `host_world_fetch` | world.network.v1 | Implemented against an in-memory WorldId store, synchronously. |
+| `host_physics_move_character` | world.physics.v1 | **Unavailable** (state REGISTERED, returns RESOURCE_UNAVAILABLE). A fake no-collision answer would silently change world semantics (§11.2), and no physics adapter has passed §13.2. |
+| `host_physics_raycast` | world.physics.v1 | **Unavailable**, for the same reason. |
+| `host_crypto_verify` | world.identity.v1 | **Unavailable** (REGISTERED). Ed25519 itself is cheap. The blocker is §10.5: it has no status for "well-formed signature that does not verify". Returning INVALID_ARGUMENT for that would conflate it with malformed input. Proposal: add `-11 SIGNATURE_INVALID` before freeze. |
+
+`world.storage.v1` has no v1 functions. A query reports it as REGISTERED.
+
+## Capability model (§11)
+
+Each instance has a `CapabilityPolicy` (Granted / Denied / Undecided per family) and a set of families the host implements but cannot currently provide (`HostConfig::unavailable`). The effective state is resolved in this order:
+
+1. Not implemented gives **REGISTERED**.
+2. Denied gives **DENIED**. This is checked before unavailability so a denied guest cannot fingerprint host hardware.
+3. Cannot provide gives **UNAVAILABLE**.
+4. Granted gives **GRANTED**.
+5. Anything else gives **IMPLEMENTED**.
+
+Calls return CAPABILITY_DENIED (-1) for IMPLEMENTED or DENIED, and RESOURCE_UNAVAILABLE (-3) for REGISTERED or UNAVAILABLE. `set_policy` and `set_unavailable` can only run between guest calls, which is the §11.3 boundary.
+
+## Handles (§10.8)
+
+A handle is a u32 with this bit layout:
+
+| bits | field |
+|------|-------|
+| 0–15 | index |
+| 16–21 | generation |
+| 22–27 | instance tag |
+| 28–31 | family |
+
+The host rejects null, unknown, destroyed, consumed, wrong-family, other-instance and stale-generation handles with STALE_HANDLE.
+
+When a slot that has reached generation 63 is freed, the slot is retired rather than wrapped, so a handle can never alias a newer one (no ABA). Instance tags are 1–63, assigned round-robin per process, so a host process supports at most 63 live instances.
+
+## Conformance (`tests/abi_conformance.rs`)
+
+| test | §21.4 item | evidence |
+|------|------------|----------|
+| `a01_every_import_links` | 1 | Every import links. Wrong-signature, removed (`host_frame_reset`) and legacy-name imports do not. |
+| `a02_signatures_match_abi_source` | 2 | Linker vs TOML, record tables, codes, and handle layout all match. |
+| `a03_invalid_pointers_rejected` | 3 | Fixtures, a guest without memory, and failed calls that leave no partial side effects. |
+| `a04_invalid_lengths_rejected` | 4 | Fixtures and texture dimensions. |
+| `a05_unsupported_record_versions_rejected` | 5 | Fixtures and output-record versions. |
+| `a06_denial_distinguishable_from_unavailability` | 6 | Fixtures, REGISTERED families, and a runtime policy change. |
+| `a07_stale_handles_rejected` | 7 | Fixtures, cross-instance handles, and forged generations. |
+| `a08_async_operations_follow_contract` | 8 | Fixtures, budget, policy change mid-request, and clock monotonicity. |
+| `a09_native_host_passes_all_shared_fixtures` | 9 (native half) | All 79 fixtures pass and every item is covered. |
+| `a09_browser_host_passes_all_shared_fixtures` | 9 (browser half) | **Ignored**. P3b has not happened. Forcing it with `--ignored` fails on purpose. |
+| `a10_host_copies_render_packet` | 10 | The guest submits and then overwrites the packet inside the same wasm call. The recorded copy is unchanged. |
+
+The shared fixtures and their format are in `worlds/conformance/abi/` (see its README).
+
+## What P3b must do (univrs-vudo)
+
+P3b means the VUDO VM linker (`vudo/vudo_vm/src/linker.rs`) and the browser host (`vudo-host.ts`).
+
+1. **Register the `vudo_world_v1` namespace beside the legacy `vudo` one.** Don't touch the 16 legacy imports. Check the registrations against `worlds/abi/vudo-world-v1.toml` the same way `linker::diff_against_abi` does: fail on any differing, missing or extra function.
+2. **Follow the TOML validation order.** That means `[[world_v1.validation]]` steps 1–15:
+   - Capability gate first.
+   - Then every memory range in parameter order: negative pointer is OUT_OF_BOUNDS, negative length INVALID_ARGUMENT, overflow or bounds OUT_OF_BOUNDS, misalignment INVALID_ARGUMENT. Two non-empty output ranges must not overlap.
+   - Then record headers, then body fields, then handles, then budgets.
+   - A failed validation writes nothing and changes nothing.
+3. **Use the same record layouts and the same handle encoding.**
+   - Records are little-endian with the 8-byte Header and a guest-pre-filled output header.
+   - Handles carry instance tags so cross-instance rejection is deterministic.
+   - The browser host can treat each module instance as one instance tag.
+4. **Implement the same async lifecycle.**
+   - Latency counted in polls, a deadline from the monotonic clock, `ResultRecord.state`, cancel through Header.flags bit 0, and a FAILED result reported once and then CONSUMED.
+   - For fixtures, the browser test harness needs a manual clock and a content store it can seed.
+5. **Copy RenderPackets before returning** from `host_gpu_submit`. Validate the copy, not guest memory.
+6. **Run `worlds/conformance/abi/fixtures.json` unmodified.** Then un-ignore `a09_browser_host_passes_all_shared_fixtures`, or replace it with a check that compares the browser results file against the fixtures.
+7. **Port the native-only checks** listed in the fixtures README:
+   - cross-instance handles
+   - budgets
+   - policy change between calls
+   - a guest without memory
+   - packet copy under mutation
+8. **Decide physics and crypto.**
+   - A browser host may report physics REGISTERED or UNAVAILABLE as well.
+   - `host_crypto_verify` stays unimplemented everywhere until §10.5 gains a signature-invalid status.
+
+## Open items before Freeze C
+
+- O3: RenderPacket v1 is 184 bytes, not the provisional 176, because of the common Header and `interpolation_alpha` with 8-byte alignment. The offset table is in the TOML and checked by `a02`. It needs sign-off.
+- §10.5 needs a signature-invalid status before `host_crypto_verify` can be implemented.
+- v1 has no `host_asset_cancel` import. Cancellation is a ResultRecord flag on `host_asset_poll`. A dedicated import would be an additive extension.
+- Physics records (WorldPosA, Q16.16) are defined but have no implementation to exercise them.
