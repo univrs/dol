@@ -365,6 +365,8 @@ jobs:
             target
             worlds/kernel/target
             worlds/host/native/target
+            worlds/target
+            worlds/spirits/cube/target
           key: ${{ runner.os }}-worlds-cargo-${{ hashFiles('**/Cargo.toml') }}
           restore-keys: |
             ${{ runner.os }}-worlds-cargo-
@@ -376,12 +378,25 @@ jobs:
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
           cargo test --release
-      - name: Native reference host (vudo_world_v1 ABI conformance)
+      - name: Native reference host (vudo_world_v1 ABI conformance + P4 cube Spirit)
         working-directory: worlds/host/native
         run: |
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
           cargo test
+      # P4: the cube Spirit builds with the toolchain pinned in its
+      # rust-toolchain.toml; --check rebuilds cube.wasm and fails if it
+      # differs from the committed binary (drift check).
+      - name: Install pinned Spirit toolchain (wasm32)
+        run: rustup toolchain install 1.99.1 --profile minimal --target wasm32-unknown-unknown --component rustfmt,clippy
+      - name: Cube Spirit (P4 guest, reproducible cube.wasm)
+        working-directory: worlds/spirits/cube
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --target wasm32-unknown-unknown --lib -- -D warnings
+          cargo test
+          ./build.sh --check
 
   wasm-target:
 
