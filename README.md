@@ -10,7 +10,7 @@
 
 DOL is a declarative DSL for ontology-first development. You declare what a system *is* — genes (data shapes), traits (behaviours), rules (invariants), systems (compositions) and evolutions (version lineage), each with a `docs` block — and the toolchain parses, validates and generates code from it. The language also has functions, pattern matching, effects (`sex`) and meta-programming.
 
-This README describes **crate `dol` v0.8.3** (library name `metadol`). The syntax era is v0.8 "Clarity". For a verified, line-by-line account of what works, see [docs/DOL-STATUS-2026-11.md](docs/DOL-STATUS-2026-11.md).
+This README describes **crate `dol` v0.8.3** (library name `metadol`). The syntax era is v0.8 "Clarity". For the current release notes see [CHANGELOG.md](CHANGELOG.md); for a line-by-line audit see [docs/DOL-STATUS-2026-11.md](docs/DOL-STATUS-2026-11.md) (a dated 2026-11-20 snapshot, partly reconciled 2026-11-26 — predates 0.8.3).
 
 > **About "DOL 2.0".** Older docs call the language "DOL 2.0". That is a historical name for the generation of the language that added expressions (functions, `match`, lambdas, pipes, quote/eval, `sex` effects) on top of the original declarative DOL 1.x. It is not a version number and there is no separate DOL 2.0 specification. The only enforced version is the crate version.
 
@@ -18,7 +18,7 @@ This README describes **crate `dol` v0.8.3** (library name `metadol`). The synta
 
 ## What's new in 0.8.3 — host_network_recv, lambdas, collections
 
-0.8.3 adds `host_network_recv` to the host ABI (#58) so DOL Spirits can **receive** on the mesh, not only connect/listen/broadcast; lambdas and closures on the HIR→WASM path (#57); lists, tuples and `for`-in-list (#56); the HIR function-body emitter (#54); loops in HIR — `loop`/`while`/`for` no longer run exactly once (#53); and `string`/`u64` in gene layouts and host calls (#50). The VUDO host ABI now has 16 functions. This completes the W0 local half: a DOL-compiled Spirit publishes, is summoned by content hash on a node that never saw the publish, runs under fuel + capability limits, and survives the publisher node going down (network oracle #45); Saint settlement on summon is Ed25519-signed and conserved (enr #6).
+0.8.3 adds `host_network_recv` to the host ABI (#58) so DOL Spirits can **receive** on the mesh, not only connect/listen/broadcast; lambdas and closures on the HIR→WASM path (#57); lists, tuples and `for`-in-list (#56); the HIR function-body emitter (#54); loops in HIR — `loop`/`while`/`for` no longer run exactly once (#53); `string`/`u64` in gene layouts and host calls (#50); gradual type enforcement under `dol-check --typecheck` (bodies are checked for primitive type mismatches; user-defined, generic, tuple and numeric-width checks are not yet enforced); and the Lean-alignment operators `a implies b` and parameterless `law name { ... }` with multi-binder quantifiers. The VUDO host ABI now has 16 functions. This completes the W0 local half: a DOL-compiled Spirit publishes, is summoned by content hash on a node that never saw the publish, runs under fuel + capability limits, and survives the publisher node going down (network oracle #45); Saint settlement on summon is Ed25519-signed and conserved (enr #6).
 
 DOL-compiled Spirits now link and run in the VUDO VM. A bodiless `sex fun host_*` declaration compiles to a WebAssembly import from module `vudo`, with the exact signature the VM linker registers (`src/wasm/host_abi.rs`). There are 16 host functions:
 
@@ -267,8 +267,8 @@ All need `--features cli`.
 
 | Tool | What it does |
 |------|--------------|
-| `dol-parse` | Parse files and print a summary (`--format pretty\|json\|compact\|debug`), with `--tree-shake`. **Only the first declaration per file is parsed.** |
-| `dol-check` | Validation gate for CI: `--require-exegesis`, `--strict`, `--typecheck`, `--ci`. **Only the first declaration per file is checked.** |
+| `dol-parse` | Parse files and print a summary (`--format pretty\|json\|compact\|debug`), with `--tree-shake`. Parses the whole file and lists every declaration (`--format json` emits a `declarations` array per file). |
+| `dol-check` | Validation gate for CI: `--require-exegesis`, `--strict`, `--typecheck`, `--ci`. Parses and checks every declaration in the file; unparseable trailing content is an error. |
 | `dol-test` | Generate Rust tests from `.dol.test` files (`generate`, `validate`, `plan`). |
 | `dol-codegen` | Generate Rust, TypeScript or JSON Schema (`--target rust\|typescript\|jsonschema`). |
 | `dol-migrate` | Rewrite syntax: `0.7-to-0.8` and `0.2-to-0.3`. `--dry-run` / `--diff` preview only (add `--write` to apply with a diff); with neither flag files are rewritten in place. Comments, strings and `docs` bodies are never changed. |
@@ -337,11 +337,11 @@ let optimized = pipeline.run_all(decls)?;
 |-----------|--------|-------|
 | Lexer, parser, AST | Real | Some syntax is parsed then discarded (see below) |
 | Validator | Real, shallow | Checks naming, docs and CRDT strategies; does **not** enforce types |
-| Typechecker | Partial | Runs with `dol-check --typecheck`, but type errors do not fail validation |
-| HIR lowering | Real | Not used by the WASM backend |
+| Typechecker | Gradual | `dol-check --typecheck` enforces primitive type mismatches in function bodies and resolves undeclared type names; user-defined/generic/tuple/numeric-width checks are not yet enforced |
+| HIR lowering | Real | Used by the WASM backend for free functions (HIR emitter, 0.8.3), with a per-function AST fallback |
 | Direct WASM backend + VUDO host ABI | Beta | Subset of the language |
 | Rust codegen | Real, quality varies | Output does not always compile standalone |
-| TypeScript / JSON Schema codegen | Real, quality varies | Typed fields (`has x: T`) are currently omitted from the output |
+| TypeScript / JSON Schema codegen | Real, quality varies | Emits typed `has x: T` fields (0.8.3); previously these were silently dropped |
 | `dol-migrate`, `dol-test` | Real | |
 | `dol-mcp` | Real | `compile_wasm` and `format` are stubs |
 | Macros, reflection, quote/eval | Real in the library | Not supported by the WASM backend |
@@ -356,8 +356,8 @@ let optimized = pipeline.run_all(decls)?;
 
 ## Known limitations
 
-- **`dol-parse` and `dol-check` only parse the first declaration in a file.** Everything after it is ignored, including invalid content, so their pass rates are overstated. Use `metadol::parse_file_all` or `dol-codegen` to process whole files.
-- **Types are not enforced.** For example, `fun f() -> i64 { return "hello" + true }` passes validation, `dol-check --typecheck`, HIR lowering and WASM compilation.
+- **`dol-parse` and `dol-check` parse the whole file** (fixed in 0.8.3): every declaration is reported and unparseable trailing content is an error. The library `metadol::parse_file`/`parse_and_validate` still return only the first declaration — use `metadol::parse_dol_file` / `parse_file_all` for whole-file parsing.
+- **Type enforcement is gradual.** `dol-check --typecheck` (and `ValidationOptions { typecheck: true }`) now checks `fun` bodies for primitive type mismatches — `let x: T = e` and `return e` against the declared type — and resolves type names declared nowhere. Not yet enforced: user-defined, generic, tuple and function types; numeric widths and signedness (`has n: u32 = -1` passes); and field access (`a.b`). Those have `#[ignore]`d tests in `tests/type_enforcement.rs`.
 - **Parsed but discarded:** `pub` visibility, generic parameters on `gen`/`trait`, a `rule` nested inside a `gen`, the contents of `mod x { … }`, and a `docs` block placed inside a `gen` body that has fields (put `docs` after the closing brace instead).
 - **Not parseable** (even though some older docs show it): `let mut`, `+=`, `&T`, `[T]`, generic functions `fun id<T>(…)`, `impl`, top-level `spirit`, `extern`, `with IO` effect annotations, quasi-quote, versioned headers like `gen name @1.0.0 {`, and float exponents such as `1e9`.
 - **WASM is a subset.** Not supported: lambdas, tuples, lists, `sex { }` blocks, `?`, quote/eval and other meta-programming, idiom brackets, `this`, casts, and `for` loops over anything except a range. Gene layouts reject `u64` and `string` fields. `println` is unknown. Purely declarative files compile to an empty module.
@@ -394,7 +394,7 @@ None of the following exists yet:
 
 ## Documentation
 
-- [docs/DOL-STATUS-2026-11.md](docs/DOL-STATUS-2026-11.md) — verified status audit of v0.8.2
+- [docs/DOL-STATUS-2026-11.md](docs/DOL-STATUS-2026-11.md) — dated status audit (2026-11-20 snapshot, reconciled 2026-11-26; predates 0.8.3 — see CHANGELOG.md for 0.8.3)
 - [CHANGELOG.md](CHANGELOG.md) — release history
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — architecture reference (written for v0.8.0)
 - [docs/tutorials/](docs/tutorials/) — tutorials (some examples predate v0.8 syntax)
