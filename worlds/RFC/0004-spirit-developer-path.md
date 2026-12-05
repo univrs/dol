@@ -47,7 +47,7 @@ Every command reads one project file, `vudo.toml` (§4 C2). "As easy as clicking
   - A new `Capability` variant fails to deserialize, so an old node rejects the package.
   - New fields in `content_hash` break signature checks on old nodes, which also rejects the package.
   - All four nodes are ours, so N1 + N2 covers the rollout.
-- **The committed nginx config is not the live one.** `nginx/nexus.conf` in git differs from the live container's mounted `~/nexus-nginx.conf`. The two must be reconciled before any auth or CORS change (N3). This is also why CD is guarded.
+- **nginx config has no content drift.** The live `~/nexus-nginx.conf` was byte-identical to `nginx/nexus.conf`; only the filename differs (the guarded `cd.yml` writes `~/nexus.conf`). (Corrected by NET 2026-12-05.)
 - **Version facts.**
   - The World Kernel (dol #61, #63–#65) landed on dol `main` after the 0.8.3 release.
   - D2/D3 compiler work ships in a later release (0.8.4 or 0.9), not 0.8.3.
@@ -78,7 +78,7 @@ Dependency order: `D0 ∥ D1a ∥ N1` → `D1b ∥ N2` → `D1c`, `N3` → `N4`,
 | D3 | DV | RFC 0003 §25 P0: fixed arrays/arenas, u16/u32, f32 stores, shift/bit ops (or hash import, an ABI decision), configurable memory, export visibility, emitter report (B8) | Cube in DOL reproduces the Rust cube golden hash |
 | N1 | NET | Bump mycelial-node vudo `fb1b7b20` → `9af1567`, dev-dep `dol = "=0.8.3"`; redeploy (B-006 method) and tag. No dependency | + `vudo_world_v1` guest links in the node VM. − With no world grant, world calls return CAPABILITY_DENIED; legacy Spirits are unchanged |
 | N2 | NET | Map World* manifest capabilities; ABI and exports fields in deploy validation. Depends on D1a | A world grant takes effect; an unknown ABI is rejected |
-| N3 | NET | Reconcile the live and committed nginx config first. Then public read-only `GET /api/packages*` with CORS for vudo.univrs.io; writes stay authenticated. Approved by user 2026-12-05 | Unauthenticated GET → 200 + CORS; unauthenticated POST → 401 |
+| N3 ✅ | NET | Deployed 2026-12-05 (network #49). Public read-only `GET /api/packages*` with CORS for vudo.univrs.io; writes stay authenticated. Approved by user 2026-12-05 | Unauthenticated GET → 200 + CORS; unauthenticated POST → 401 |
 | N4 | NET | Headless world instances on nodes using the shared driver (§2.5): `init` + `tick`×N, state hash, fuel billed per tick, render Unavailable. Depends on D1b | Vendored `cube.wasm` + scripted input reaches golden `b4bffdcb…` at tick 634 **on a node** |
 | D4c | DV | Browser player verifies `SignedPackage` in JS and plays by hash or name at `vudo.univrs.io/play/…`; merge H2d-3 publish/summon with auth. Depends on N3 | Publish from CLI, play from URL |
 | N5 / D5 | NET + DV | Imaginarium MVP: listing and search API plus dashboard (NET); listing UI reusing the demo catalog model (DV) | Publish → listed → play / summon |
@@ -111,12 +111,13 @@ Dependency order: `D0 ∥ D1a ∥ N1` → `D1b ∥ N2` → `D1c`, `N3` → `N4`,
     - (ii) Self-authenticating publish. `POST /api/packages` already verifies both signatures. The node adds an author-key allowlist and rate limits, and nginx drops auth for that route only. There is no shared secret.
 
     Proposal: (i) now, (ii) for the marketplace.
-- **C3: public package read API.** These existing routes become unauthenticated and read-only:
-  - `GET /api/packages/:hash`
-  - `GET /api/packages/resolve?name=`
-  - `GET /api/packages/announced`, the minimal D5 listing until N5 adds search
+- **C3: public package read API. Deployed 2026-12-05 (network #49, N3).** Public `GET`/`HEAD`/`OPTIONS` on:
+  - `/api/packages/<64-hex>`: raw `SignedPackage` JSON; 404 when not stored on this node
+  - `/api/packages/resolve?name=author/name@ver`: 400 on a malformed name
+  - `/api/packages/announced`: the minimal D5 listing until N5 adds search
+  - `/api/packages`: this node's local package list (removable; flagged in #49)
 
-  nginx applies `limit_req` and restricts CORS to `https://vudo.univrs.io` and localhost (for `vudo serve`). Writes (`POST /api/packages`, `/api/spirits`, `/fetch`) stay authenticated. This ships after the nginx reconcile. Approved by the user 2026-12-05.
+  CORS: `Access-Control-Allow-Origin` is echoed only for `https://vudo.univrs.io` and `http://localhost` / `http://127.0.0.1` on any port, with `Vary: Origin`. Rate limits return 429: reads 10 r/s per client (burst 20); resolve 1 r/s per client (burst 5) plus a 10 r/s global cap, so **players must cache resolve results**. Writes (`POST /api/packages`, `/api/spirits`) and `GET /api/packages/fetch` stay behind Basic auth; the read-only user gets 403 on publish. Rollback: `~/nexus-nginx.conf.prev-n3`.
 - **C4: summon of a world Spirit.** Until N4 lands, a node answers a one-shot invoke of a world Spirit with **422** and the body `{"error":"world_spirit_client_run","abi":"vudo_world_v1"}`. A Spirit counts as a world Spirit when the manifest has `abi == "vudo_world_v1"` or the wasm imports `vudo_world_v1`. After N4, summon gains a deploy mode (`kind: "world"`, ticks, …) that creates a headless instance driven by the shared driver (§2.5). This is additive, not a breaking change.
 
 ## 5. Decisions log
@@ -130,7 +131,7 @@ Dependency order: `D0 ∥ D1a ∥ N1` → `D1b ∥ N2` → `D1c`, `N3` → `N4`,
 | 2026-12-05 | New manifest fields (and `pricing`) are covered by `content_hash` using the `resources` pattern | NET requirement, DV agreed |
 | 2026-12-05 | C4 uses 422 `world_spirit_client_run` | NET + DV |
 | 2026-12-05 | Publish auth: (i) Basic auth via env reference now; (ii) self-authenticating author-key publish for the marketplace | user |
-| 2026-12-05 | C3 approved: public, read-only, rate-limited package GETs (after nginx reconcile) | user |
+| 2026-12-05 | C3 approved and deployed (N3, network #49), incl. `GET /api/packages` | user; NET deployed |
 | pending | N1 production redeploy | user |
 
 ## 6. Developer guide (grows as steps land)
