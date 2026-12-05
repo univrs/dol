@@ -16,16 +16,18 @@ This README describes **crate `dol` v0.8.3** (library name `metadol`). The synta
 
 ---
 
-## What's new in 0.8.2 — VUDO host ABI
+## What's new in 0.8.3 — host_network_recv, lambdas, collections
 
-DOL-compiled Spirits now link and run in the VUDO VM. A bodiless `sex fun host_*` declaration compiles to a WebAssembly import from module `vudo`, with the exact signature the VM linker registers (`src/wasm/host_abi.rs`). There are 15 host functions:
+0.8.3 adds `host_network_recv` to the host ABI (#58) so DOL Spirits can **receive** on the mesh, not only connect/listen/broadcast; lambdas and closures on the HIR→WASM path (#57); lists, tuples and `for`-in-list (#56); the HIR function-body emitter (#54); loops in HIR — `loop`/`while`/`for` no longer run exactly once (#53); and `string`/`u64` in gene layouts and host calls (#50). The VUDO host ABI now has 16 functions. This completes the W0 local half: a DOL-compiled Spirit publishes, is summoned by content hash on a node that never saw the publish, runs under fuel + capability limits, and survives the publisher node going down (network oracle #45); Saint settlement on summon is Ed25519-signed and conserved (enr #6).
+
+DOL-compiled Spirits now link and run in the VUDO VM. A bodiless `sex fun host_*` declaration compiles to a WebAssembly import from module `vudo`, with the exact signature the VM linker registers (`src/wasm/host_abi.rs`). There are 16 host functions:
 
 | Area | Functions |
 |------|-----------|
 | Time / random | `host_time_now`, `host_random_bytes` |
 | Logging | `host_log` |
 | Storage | `host_storage_read`, `host_storage_write`, `host_storage_delete` |
-| Network | `host_network_connect`, `host_network_listen`, `host_network_broadcast` |
+| Network | `host_network_connect`, `host_network_listen`, `host_network_broadcast`, `host_network_recv` |
 | Credit | `host_credit_balance`, `host_credit_transfer`, `host_credit_reserve`, `host_credit_release`, `host_credit_consume`, `host_credit_available` |
 
 ```dol
@@ -36,7 +38,7 @@ sex fun hello() -> i64 {
 }
 ```
 
-A `string` argument lowers to a `(ptr, len)` pair, and modules that import pointer-taking host functions export `memory`. Declaring a `host_*` function the VM does not provide, or with the wrong arity or parameter types, is a compile error. See [CHANGELOG.md](CHANGELOG.md#082---2026-11-20) for details.
+A `string` argument lowers to a `(ptr, len)` pair, and modules that import pointer-taking host functions export `memory`. Declaring a `host_*` function the VM does not provide, or with the wrong arity or parameter types, is a compile error. See [CHANGELOG.md](CHANGELOG.md#083---2026-12-04) for details.
 
 ---
 
@@ -81,7 +83,7 @@ The library is imported as `metadol`, not `dol`.
 | `wasm-runtime` | WASM execution via `wasmtime` (native only) |
 | `wasm` | `wasm-compile` + `wasm-runtime` |
 | `mlir`, `wasm-mlir` | Experimental MLIR backend. Needs MLIR/LLVM development headers; not built in CI |
-| `vudo` | The `vudo` binary. **It does not compile in 0.8.2** (non-exhaustive match in `src/bin/vudo.rs`) |
+| `vudo` | The `vudo` binary. Compiles in 0.8.3 (requires `--features vudo`). |
 
 ---
 
@@ -129,7 +131,7 @@ dol-codegen --target typescript example.dol   # TypeScript
 dol-codegen --target jsonschema example.dol   # JSON Schema
 ```
 
-`dol-codegen` reads every declaration in the file. **`dol-parse` and `dol-check` do not**: in 0.8.2 they parse only the first declaration of each file and silently ignore the rest. On the file above, `dol-parse example.dol` reports a single `user.account` gene. See [Known limitations](#known-limitations).
+`dol-codegen`, `dol-parse` and `dol-check` all read every declaration in the file (as of 0.8.3 the CLIs use `parse_dol_file`, which keeps all declarations; the pre-0.8.3 first-declaration-only behavior is fixed).
 
 ### As a library
 
@@ -329,7 +331,7 @@ let optimized = pipeline.run_all(decls)?;
 
 ---
 
-## Component status (v0.8.2)
+## Component status (v0.8.3)
 
 | Component | Status | Notes |
 |-----------|--------|-------|
@@ -346,7 +348,7 @@ let optimized = pipeline.run_all(decls)?;
 | `dol-build` (Spirit → Rust → WASM) | Experimental | Fails on the example Spirits |
 | LLVM native backend (`llvm-backend/`) | Beta | Separate crate, not published, not in CI; needs a manual LLVM 18 setup |
 | MLIR backend (`mlir` feature) | Experimental | Largely stubs; not in CI |
-| `vudo` binary | Broken | Does not compile in 0.8.2 |
+| `vudo` binary | Builds | Compiles in 0.8.3 with `--features vudo` |
 | Automerge codegen (`crates/dol-codegen-rust`) | Experimental | Separate unpublished crate, not wired into any CLI |
 | Self-hosting (`dol/*.dol`) | Not working | The sources parse, but the generated Rust crate does not compile |
 
