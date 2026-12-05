@@ -78,7 +78,7 @@ Dependency order: `D0 ∥ D1a ∥ N1` → `D1b ∥ N2` → `D1c`, `N3` → `N4`,
 | D3 | DV | RFC 0003 §25 P0: fixed arrays/arenas, u16/u32, f32 stores, shift/bit ops (or hash import, an ABI decision), configurable memory, export visibility, emitter report (B8) | Cube in DOL reproduces the Rust cube golden hash |
 | N1 | NET | Bump mycelial-node vudo `fb1b7b20` → `9af1567`, dev-dep `dol = "=0.8.3"`; redeploy (B-006 method) and tag. No dependency | + `vudo_world_v1` guest links in the node VM. − With no world grant, world calls return CAPABILITY_DENIED; legacy Spirits are unchanged |
 | N2 | NET | Map World* manifest capabilities; ABI and exports fields in deploy validation. Depends on D1a | A world grant takes effect; an unknown ABI is rejected |
-| N3 ✅ | NET | Deployed 2026-12-05 (network #49). Public read-only `GET /api/packages*` with CORS for vudo.univrs.io; writes stay authenticated. Approved by user 2026-12-05 | Unauthenticated GET → 200 + CORS; unauthenticated POST → 401 |
+| N3 ✅ | NET | Deployed and merged 2026-12-05 (network #49 → main `de7d748`; live config byte-identical to the repo). Public read-only `GET /api/packages*` with CORS for vudo.univrs.io; writes stay authenticated. Approved by user 2026-12-05 | Unauthenticated GET → 200 + CORS; unauthenticated POST → 401 |
 | N4 | NET | Headless world instances on nodes using the shared driver (§2.5): `init` + `tick`×N, state hash, fuel billed per tick, render Unavailable. Depends on D1b | Vendored `cube.wasm` + scripted input reaches golden `b4bffdcb…` at tick 634 **on a node** |
 | D4c | DV | Browser player verifies `SignedPackage` in JS and plays by hash or name at `vudo.univrs.io/play/…`; merge H2d-3 publish/summon with auth. Depends on N3 | Publish from CLI, play from URL |
 | N5 / D5 | NET + DV | Imaginarium MVP: listing and search API plus dashboard (NET); listing UI reusing the demo catalog model (DV) | Publish → listed → play / summon |
@@ -113,7 +113,7 @@ Dependency order: `D0 ∥ D1a ∥ N1` → `D1b ∥ N2` → `D1c`, `N3` → `N4`,
     - (ii) Self-authenticating publish. `POST /api/packages` already verifies both signatures. The node adds an author-key allowlist and rate limits, and nginx drops auth for that route only. There is no shared secret.
 
     Proposal: (i) now, (ii) for the marketplace.
-- **C3: public package read API. Deployed 2026-12-05 (network #49, N3).** Public `GET`/`HEAD`/`OPTIONS` on:
+- **C3: public package read API. Deployed and merged 2026-12-05 (network #49 → `de7d748`, N3).** Public `GET`/`HEAD`/`OPTIONS` on:
   - `/api/packages/<64-hex>`: raw `SignedPackage` JSON; 404 when not stored on this node
   - `/api/packages/resolve?name=author/name@ver`: 400 on a malformed name
   - `/api/packages/announced`: the minimal D5 listing until N5 adds search
