@@ -132,7 +132,7 @@ Dependency order: `D0 ∥ D1a ∥ N1` → `D1b ∥ N2` → `D1c`, `N3` → `N4`,
 | 2026-12-05 | C4 uses 422 `world_spirit_client_run` | NET + DV |
 | 2026-12-05 | Publish auth: (i) Basic auth via env reference now; (ii) self-authenticating author-key publish for the marketplace | user |
 | 2026-12-05 | C3 approved and deployed (N3, network #49), incl. `GET /api/packages` | user; NET deployed |
-| pending | N1 production redeploy | user |
+| 2026-12-05 | N1 approved: redeploy nodes once the vudo-bump PR is merged | user |
 
 ## 6. Developer guide (grows as steps land)
 
