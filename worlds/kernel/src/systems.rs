@@ -4,7 +4,7 @@
 
 use crate::fixed::Fixed;
 use crate::kernel::{
-    Body, Command, PresentationFrame, System, SystemFn, TickCtx, TickError, WorldState,
+    Body, Command, FrameError, PresentationFrame, System, SystemFn, TickCtx, TickError, WorldState,
 };
 use crate::manifest::MAX_SPEED;
 use crate::schedule::{Access, Phase, SystemDecl};
@@ -87,7 +87,7 @@ fn apply_commands(ctx: &mut TickCtx) -> Result<(), TickError> {
         ctx.consume_fuel(1)?;
         match ctx.inputs()[i].command {
             Command::Spawn { position, velocity } => {
-                ctx.state.spawn(Body { position, velocity });
+                ctx.spawn(Body { position, velocity })?;
             }
             Command::Despawn(id) => ctx.state.despawn(id)?,
             Command::SetVelocity(id, v) => ctx.state.body_mut(id)?.velocity = v,
@@ -97,16 +97,19 @@ fn apply_commands(ctx: &mut TickCtx) -> Result<(), TickError> {
     Ok(())
 }
 
-/// Apply `f` to every live body in canonical order, charging 1 fuel each.
+/// Apply `f` to every live body in canonical order (ascending slot index),
+/// charging 1 fuel each. Iterates in place: no id list is collected.
 fn for_each_body(
     ctx: &mut TickCtx,
     mut f: impl FnMut(&mut Body, &mut WorldState) -> Result<(), TickError>,
 ) -> Result<(), TickError> {
-    for id in ctx.state.entity_ids() {
+    for i in 0..ctx.state.slots.len() {
+        let Some(mut body) = ctx.state.slots[i].body else {
+            continue;
+        };
         ctx.consume_fuel(1)?;
-        let mut body = *ctx.state.body(id)?;
         f(&mut body, ctx.state)?;
-        *ctx.state.body_mut(id)? = body;
+        ctx.state.slots[i].body = Some(body);
     }
     Ok(())
 }
@@ -169,8 +172,9 @@ fn confine(ctx: &mut TickCtx) -> Result<(), TickError> {
 }
 
 /// Presentation: extract positions for rendering. Read-only by type.
-fn extract(state: &WorldState, frame: &mut PresentationFrame) {
-    frame
-        .items
-        .extend(state.entities().map(|(id, b)| (id, b.position)));
+fn extract(state: &WorldState, frame: &mut PresentationFrame) -> Result<(), FrameError> {
+    for (id, b) in state.entities() {
+        frame.push(id, b.position)?;
+    }
+    Ok(())
 }

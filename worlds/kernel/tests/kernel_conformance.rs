@@ -351,10 +351,17 @@ fn k07_failed_tick_leaves_committed_state_unchanged() {
         Err(TickError::EffectBudget)
     );
 
-    // Case 4: fuel exhaustion (1001 inputs > 1000 fuel; fuel runs out before
-    // the entity budget is checked at step 7).
+    // Case 4: fuel exhaustion (1001 inputs > 1000 fuel). One spawn, then
+    // velocity updates, so the slot table (max_entities) is never exceeded.
+    let first = EntityId {
+        index: 0,
+        generation: 0,
+    };
     let inputs: Vec<_> = (0..1001)
-        .map(|i| input(1, PLAYER_A, i, spawn(Vec3::ZERO, Vec3::ZERO)))
+        .map(|i| match i {
+            0 => input(1, PLAYER_A, i, spawn(Vec3::ZERO, Vec3::ZERO)),
+            _ => input(1, PLAYER_A, i, Command::SetVelocity(first, Vec3::ZERO)),
+        })
         .collect();
     assert_eq!(
         w.execute_tick(inputs, &mut sink),
@@ -461,10 +468,12 @@ fn k10_presentation_does_not_affect_hash() {
         with.execute_tick(script(t), &mut out).unwrap();
         without.execute_tick(script(t), &mut out).unwrap();
         let before = with.state_hash();
-        let frame = with.present();
-        assert_eq!(frame.items.len(), with.state().live_count());
+        let live = with.state().live_count();
+        let frame = with.build_frame().unwrap();
+        assert_eq!(frame.items().len(), live);
+        with.confirm_frame_consumed().unwrap();
         assert_eq!(with.state_hash(), before);
         assert_eq!(with.state_hash(), without.state_hash());
     }
-    assert!(without.present().items.is_empty());
+    assert!(without.build_frame().unwrap().items().is_empty());
 }
