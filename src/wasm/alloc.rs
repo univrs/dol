@@ -262,14 +262,30 @@ impl BumpAllocator {
     /// A vector of WASM instructions implementing the allocator.
     /// Returns a pointer to allocated memory, or 0 (null) on failure.
     ///
+    /// # Failure semantics (RFC 0.2.2 §6.5)
+    ///
+    /// Allocation failure is a defined failure. The allocator returns 0 for
+    /// any request whose aligned end would exceed `HEAP_END` or wrap 2^32,
+    /// with both the align-up and the add guarded, and leaves `HEAP_BASE`
+    /// unchanged when it fails. `align` must be a nonzero power of two; an
+    /// `align` of 0 wraps the align-up and fails.
+    ///
+    /// Callers must never dereference a null result. Every allocation the
+    /// compiler emits (gene constructors, struct literals, and the HIR
+    /// emitter's lists, tuples and closure environments) checks the result
+    /// and executes `unreachable` on 0. That trap is the defined failure for
+    /// Track B: the host maps it to `RESOURCE_LIMIT`. The heap never grows
+    /// (`memory.grow` is not emitted).
+    ///
     /// # Algorithm
     ///
     /// 1. Load current heap pointer (global 0)
-    /// 2. Align to requested alignment: `ptr = (ptr + align - 1) & ~(align - 1)`
-    /// 3. Calculate new heap pointer: `new_ptr = aligned_ptr + size`
-    /// 4. Check if `new_ptr > heap_end` - if so, return 0
-    /// 5. Update heap_base global with new_ptr
-    /// 6. Return aligned_ptr
+    /// 2. Compute `bumped = ptr + (align - 1)`; if it wrapped (`bumped < ptr`), return 0
+    /// 3. Align: `aligned_ptr = bumped & ~(align - 1)`
+    /// 4. Compute `new_ptr = aligned_ptr + size`; if it wrapped (`new_ptr < aligned_ptr`), return 0
+    /// 5. If `new_ptr > heap_end`, return 0
+    /// 6. Update heap_base global with new_ptr
+    /// 7. Return aligned_ptr
     ///
     /// # Example
     ///
@@ -288,30 +304,42 @@ impl BumpAllocator {
         //   local 3: new_heap_base (i32)
 
         vec![
-            // Load current heap pointer
+            // Step 1: bumped = heap_base + (align - 1)
             Instruction::GlobalGet(0), // heap_base
-            // Align: ptr = (ptr + align - 1) & ~(align - 1)
-            // Step 1: ptr + align - 1
-            Instruction::LocalGet(1), // align
-            Instruction::I32Add,
+            Instruction::LocalGet(1),  // align
             Instruction::I32Const(1),
             Instruction::I32Sub,
-            // Step 2: ~(align - 1) = (align - 1) ^ -1
+            Instruction::I32Add,
+            Instruction::LocalTee(2), // aligned_ptr (not yet masked)
+            // Guard the align-up: if bumped < heap_base it wrapped 2^32
+            Instruction::GlobalGet(0),
+            Instruction::I32LtU,
+            Instruction::If(BlockType::Empty),
+            Instruction::I32Const(0),
+            Instruction::Return,
+            Instruction::End,
+            // Step 2: aligned_ptr = bumped & ~(align - 1)
+            Instruction::LocalGet(2),
             Instruction::LocalGet(1), // align
             Instruction::I32Const(1),
             Instruction::I32Sub,
             Instruction::I32Const(-1),
             Instruction::I32Xor,
-            // Step 3: AND to get aligned pointer
             Instruction::I32And,
-            // Save aligned pointer to local 2
             Instruction::LocalTee(2), // aligned_ptr
             // Calculate new heap pointer: aligned_ptr + size
             Instruction::LocalGet(0), // size
             Instruction::I32Add,
-            // Save new heap base to local 3
             Instruction::LocalTee(3), // new_heap_base
+            // Guard the add: if new_heap_base < aligned_ptr it wrapped 2^32
+            Instruction::LocalGet(2),
+            Instruction::I32LtU,
+            Instruction::If(BlockType::Empty),
+            Instruction::I32Const(0),
+            Instruction::Return,
+            Instruction::End,
             // Check if we exceeded heap end
+            Instruction::LocalGet(3),  // new_heap_base
             Instruction::GlobalGet(1), // heap_end
             Instruction::I32GtU,
             // If exceeded, return 0 (null)

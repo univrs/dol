@@ -566,29 +566,31 @@ fn p0_06_alloc_beyond_limit_returns_null() {
     assert_eq!(a.alloc(8, 8), 1024);
 }
 
-/// Compiler bug: `aligned + size` wraps at 2^32, so a huge request passes
-/// the `> HEAP_END` check, returns a non-null pointer, and moves HEAP_BASE
-/// *backwards* (src/wasm/alloc.rs:310-316). Later allocations then hand out
-/// memory that is already in use.
+/// Fixed (B2): a request whose end would wrap 2^32 returns 0 and leaves
+/// HEAP_BASE alone, so the next allocation follows the live one instead of
+/// aliasing it.
 #[test]
-fn p0_06_alloc_size_overflow_wraps_and_rewinds_heap_bug() {
+fn p0_06_alloc_size_overflow_returns_null_and_keeps_heap_base() {
     let mut a = Alloc::new(1024, 65536, 1);
     let first = a.alloc(64, 8);
     assert_eq!(first, 1024);
-    let huge = a.alloc(u32::MAX - 63, 8); // 1088 + (2^32 - 64) wraps to 1024
-    assert_eq!(huge, 1088, "overflowing request is not rejected");
-    assert_eq!(a.heap_base(), 1024, "HEAP_BASE moved backwards");
-    assert_eq!(a.alloc(8, 8), first, "aliases the first allocation");
+    let huge = a.alloc(u32::MAX - 63, 8); // 1088 + (2^32 - 64) would wrap to 1024
+    assert_eq!(huge, 0, "overflowing request is rejected");
+    assert_eq!(a.heap_base(), 1088, "HEAP_BASE unchanged on failure");
+    assert_eq!(
+        a.alloc(8, 8),
+        first + 64,
+        "no aliasing of the first allocation"
+    );
 }
 
-/// Compiler bug: alignment arithmetic also wraps. With the cursor near 2^32,
-/// `ptr + align - 1` wraps to a small address that passes the check.
+/// Fixed (B2): the align-up is guarded too. With the cursor near 2^32,
+/// `ptr + align - 1` would wrap; the allocator returns 0 and the cursor stays.
 #[test]
-fn p0_06_alloc_alignment_overflow_wraps_bug() {
+fn p0_06_alloc_alignment_overflow_returns_null() {
     let mut a = Alloc::new(u32::MAX - 2, u32::MAX, 1);
-    // (2^32 - 3 + 8 - 1) & !7 wraps to 0, then 0 + 16 <= HEAP_END
-    assert_eq!(a.alloc(16, 8), 0, "wrapped to address 0, looks like null");
-    assert_eq!(a.heap_base(), 16, "cursor rewound to 16");
+    assert_eq!(a.alloc(16, 8), 0);
+    assert_eq!(a.heap_base(), u32::MAX - 2, "cursor unchanged");
 }
 
 /// HEAP_END and memory size are independent: `emit_globals_with_end` with a
@@ -606,12 +608,12 @@ fn p0_07_heap_end_is_not_tied_to_memory_pages() {
     assert!(p as usize + 70_000 > mem_len, "allocation exceeds memory");
 }
 
-/// Compiler bug: gene constructors (and struct literals) do not check the
-/// allocator result. When the heap is exhausted, `new_Point` returns 0 and
-/// writes its fields at address 0, overwriting static string data (§6.5
-/// item 2: the caller MUST NOT dereference a null pointer).
+/// Fixed (B1): gene constructors (and struct literals) check the allocator
+/// result. When the heap is exhausted, `new_Point` traps (`unreachable`)
+/// instead of writing its fields at address 0, so static string data
+/// survives (§6.5 item 2: the caller MUST NOT dereference a null pointer).
 #[test]
-fn p0_06_gene_constructor_writes_through_null_bug() {
+fn p0_06_gene_constructor_traps_on_null() {
     let src = "gen Point { has x: i64\n has y: i64 }\n\
                sex fun host_log(level: i64, msg: string) -> i64\n\
                sex fun hello() -> i64 { return host_log(1, \"static string data\") }";
@@ -628,19 +630,21 @@ fn p0_06_gene_constructor_writes_through_null_bug() {
     // String pool at address 0: 4-byte length prefix, then the bytes.
     assert_eq!(&mem.data(&s)[4..22], b"static string data");
 
-    let new_point = |s: &mut Store<()>| {
-        call(s, &i, "new_Point", &[Val::I64(-1), Val::I64(-1)])
-            .unwrap()
-            .unwrap_i32()
-    };
+    let before = mem.data(&s)[0..64].to_vec();
     let mut ok = 0;
-    while new_point(&mut s) != 0 {
-        ok += 1;
-    }
+    let err = loop {
+        match call(&mut s, &i, "new_Point", &[Val::I64(-1), Val::I64(-1)]) {
+            Ok(p) => {
+                assert_ne!(p.unwrap_i32(), 0, "constructor returned null");
+                ok += 1;
+            }
+            Err(e) => break e,
+        }
+    };
+    assert!(err.contains("unreachable"), "{err}");
     assert_eq!(ok, (HEAP_END - HEAP_BASE) / 16);
     assert_eq!(mem.size(&s), 1, "no memory.grow");
-    // The null "allocation" stored x and y over the string literal.
-    assert_eq!(&mem.data(&s)[0..16], &[0xFF; 16]);
+    assert_eq!(&mem.data(&s)[0..64], &before[..], "string data unchanged");
 }
 
 /// Negative oracle: no WASM emitter in 0.8.3 ever emits `memory.grow`.

@@ -63,9 +63,9 @@ notes = "Lists, tuples and lambdas work on HIR only; the AST rejects them. Each 
 [[item]]
 id = 6
 title = "Allocator exhaustion and 32-bit overflow"
-status = "fail"
-evidence = "worlds_p0_probes::p0_06_alloc_exact_limit_then_null, p0_06_alloc_beyond_limit_returns_null, p0_06_alloc_size_overflow_wraps_and_rewinds_heap_bug, p0_06_alloc_alignment_overflow_wraps_bug, p0_06_gene_constructor_writes_through_null_bug, p0_06_no_emitter_emits_memory_grow, p0_05_hir_allocations_are_per_call_and_never_freed"
-notes = "The allocator returns 0 at exactly HEAP_END+1 and leaves the cursor unchanged. HIR collection and closure code checks for null and traps (`unreachable`). Gene constructors and struct literals do NOT check: after exhaustion new_Gene returns 0 and writes the fields at address 0, overwriting static string data. `aligned + size` and `ptr + align - 1` wrap at 2^32 (alloc.rs:292-316), so an oversized request returns a non-null pointer and moves HEAP_BASE backwards, and later allocations alias live memory. No emitter ever emits memory.grow, and memory stays at 1 page after exhaustion."
+status = "pass"
+evidence = "worlds_p0_probes::p0_06_alloc_exact_limit_then_null, p0_06_alloc_beyond_limit_returns_null, p0_06_alloc_size_overflow_returns_null_and_keeps_heap_base, p0_06_alloc_alignment_overflow_returns_null, p0_06_gene_constructor_traps_on_null, p0_06_no_emitter_emits_memory_grow, p0_05_hir_allocations_are_per_call_and_never_freed"
+notes = "Fixed after the probe run (B1, B2). The allocator returns 0 for any request whose aligned end exceeds HEAP_END or wraps 2^32 (both the align-up and the add are guarded) and leaves HEAP_BASE unchanged on failure, so a later small allocation follows the live data. Every compiler-generated allocation checks for null and traps (`unreachable`): HIR lists, tuples and closure environments did already, and gene constructors and struct literals now do too, so string data at address 0 is never overwritten. The trap is the defined Track B failure; the host maps it to RESOURCE_LIMIT. CI regression tests: tests/wasm_execution.rs mod allocation_failure. No emitter ever emits memory.grow, and memory stays at 1 page after exhaustion; the fixed 64 KiB heap is item 7."
 
 [[item]]
 id = 7
@@ -137,16 +137,18 @@ status = "deferred"
 evidence = "none (network)"
 notes = "Needs docs.rs and crates.io access; out of scope for this offline Phase 0 pass."
 
-# Compiler bugs found (recorded, not fixed; src/ untouched).
+# Compiler bugs found. B1 and B2 are fixed; the rest are recorded, not fixed.
 [[bug]]
 id = "B1"
-summary = "Gene constructors and struct literals do not check the alloc result; after exhaustion they write fields at address 0, over static string data"
-evidence = "worlds_p0_probes::p0_06_gene_constructor_writes_through_null_bug; src/wasm/compiler.rs build_gene_constructor (~753-818), StructLiteral (~3565)"
+status = "fixed"
+summary = "Gene constructors and struct literals did not check the alloc result; after exhaustion they wrote fields at address 0, over static string data. They now trap (`unreachable`) on null."
+evidence = "worlds_p0_probes::p0_06_gene_constructor_traps_on_null; tests/wasm_execution.rs allocation_failure::gene_constructor_traps_on_exhaustion_without_writing_address_zero, struct_literal_traps_on_exhaustion_without_writing_address_zero; src/wasm/compiler.rs build_gene_constructor, StructLiteral"
 
 [[bug]]
 id = "B2"
-summary = "Bump allocator has no 32-bit wrap guard on size or alignment; oversized requests return non-null pointers and move HEAP_BASE backwards"
-evidence = "worlds_p0_probes::p0_06_alloc_size_overflow_wraps_and_rewinds_heap_bug, p0_06_alloc_alignment_overflow_wraps_bug; src/wasm/alloc.rs:292-316"
+status = "fixed"
+summary = "Bump allocator had no 32-bit wrap guard on size or alignment; oversized requests returned non-null pointers and moved HEAP_BASE backwards. Both the align-up and the add are now guarded; failure returns 0 and leaves HEAP_BASE unchanged."
+evidence = "worlds_p0_probes::p0_06_alloc_size_overflow_returns_null_and_keeps_heap_base, p0_06_alloc_alignment_overflow_returns_null; tests/wasm_execution.rs allocation_failure::huge_size_returns_null_and_leaves_heap_base, alignment_induced_wrap_returns_null, small_alloc_after_failed_huge_alloc_does_not_overlap, alloc_exactly_at_limit_succeeds_and_one_byte_over_returns_null; src/wasm/alloc.rs emit_alloc_function"
 
 [[bug]]
 id = "B3"

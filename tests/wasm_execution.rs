@@ -4103,3 +4103,204 @@ fun mix(k: i64) -> i64 {
         );
     }
 }
+
+// ============================================
+// Allocation failure is a defined failure (RFC 0.2.2 §6.5, B1/B2)
+// ============================================
+
+/// The bump allocator returns 0 for any request whose aligned end exceeds
+/// HEAP_END or wraps 2^32, leaves HEAP_BASE unchanged on failure, and every
+/// compiler-generated allocation traps on a null result instead of writing
+/// through address 0.
+mod allocation_failure {
+    use metadol::parse_dol_file;
+    use metadol::wasm::alloc::BumpAllocator;
+    use metadol::wasm::WasmCompiler;
+    use wasmtime::{Engine, Extern, Instance, Linker, Module, Store, Val};
+
+    const HEAP_START: u32 = 1024;
+    const HEAP_END: u32 = 65536;
+
+    /// A module with only the bump allocator, exporting `alloc` and the
+    /// HEAP_BASE global.
+    struct Alloc {
+        store: Store<()>,
+        inst: Instance,
+    }
+
+    impl Alloc {
+        fn new(heap_start: u32, heap_end: u32) -> Self {
+            use wasm_encoder::{
+                CodeSection, ExportKind, ExportSection, FunctionSection, Module as WModule,
+                TypeSection,
+            };
+            let mut m = WModule::new();
+            let mut types = TypeSection::new();
+            let (params, results) = BumpAllocator::alloc_type_signature();
+            types.function(params, results);
+            m.section(&types);
+            let mut funcs = FunctionSection::new();
+            funcs.function(0);
+            m.section(&funcs);
+            BumpAllocator::emit_memory_section(&mut m, 1);
+            BumpAllocator::emit_globals_with_end(&mut m, heap_start, heap_end);
+            let mut exports = ExportSection::new();
+            exports.export("alloc", ExportKind::Func, 0);
+            exports.export("heap_base", ExportKind::Global, 0);
+            m.section(&exports);
+            let mut code = CodeSection::new();
+            code.function(&BumpAllocator::build_alloc_function());
+            m.section(&code);
+
+            let engine = Engine::default();
+            let module = Module::new(&engine, m.finish()).expect("valid allocator module");
+            let mut store = Store::new(&engine, ());
+            let inst = Instance::new(&mut store, &module, &[]).expect("instantiate");
+            Self { store, inst }
+        }
+
+        fn alloc(&mut self, size: u32, align: u32) -> u32 {
+            let f = self
+                .inst
+                .get_typed_func::<(i32, i32), i32>(&mut self.store, "alloc")
+                .unwrap();
+            f.call(&mut self.store, (size as i32, align as i32))
+                .expect("alloc never traps") as u32
+        }
+
+        fn heap_base(&mut self) -> u32 {
+            let Some(Extern::Global(g)) = self.inst.get_export(&mut self.store, "heap_base") else {
+                panic!("no heap_base export")
+            };
+            g.get(&mut self.store).unwrap_i32() as u32
+        }
+    }
+
+    #[test]
+    fn alloc_exactly_at_limit_succeeds_and_one_byte_over_returns_null() {
+        let mut a = Alloc::new(HEAP_START, HEAP_END);
+        assert_eq!(a.alloc(HEAP_END - HEAP_START + 1, 1), 0, "one byte over");
+        assert_eq!(a.heap_base(), HEAP_START);
+        assert_eq!(a.alloc(HEAP_END - HEAP_START, 1), HEAP_START, "exact fit");
+        assert_eq!(a.heap_base(), HEAP_END);
+        assert_eq!(a.alloc(1, 1), 0);
+        assert_eq!(a.heap_base(), HEAP_END);
+    }
+
+    #[test]
+    fn huge_size_returns_null_and_leaves_heap_base() {
+        let mut a = Alloc::new(HEAP_START, HEAP_END);
+        assert_eq!(a.alloc(64, 8), 1024);
+        // 1088 + (2^32 - 64) wraps to 1024, which is below HEAP_END.
+        assert_eq!(a.alloc(u32::MAX - 63, 8), 0);
+        assert_eq!(a.heap_base(), 1088, "HEAP_BASE must not move on failure");
+        for size in [u32::MAX, u32::MAX - 1087, 1 << 31] {
+            assert_eq!(a.alloc(size, 8), 0, "size {size:#x}");
+            assert_eq!(a.heap_base(), 1088, "size {size:#x}");
+        }
+    }
+
+    #[test]
+    fn alignment_induced_wrap_returns_null() {
+        // Cursor near 2^32: (2^32 - 3) + 7 wraps during the align-up.
+        let mut a = Alloc::new(u32::MAX - 2, u32::MAX);
+        assert_eq!(a.alloc(16, 8), 0);
+        assert_eq!(a.heap_base(), u32::MAX - 2);
+        // A huge alignment wraps the align-up from an ordinary cursor.
+        let mut b = Alloc::new(HEAP_START, HEAP_END);
+        assert_eq!(b.alloc(8, 1 << 31), 0);
+        assert_eq!(b.alloc(8, u32::MAX), 0);
+        assert_eq!(b.heap_base(), HEAP_START);
+    }
+
+    #[test]
+    fn small_alloc_after_failed_huge_alloc_does_not_overlap() {
+        let mut a = Alloc::new(HEAP_START, HEAP_END);
+        let first = a.alloc(64, 8);
+        assert_eq!(first, 1024);
+        assert_eq!(a.alloc(u32::MAX - 63, 8), 0);
+        let next = a.alloc(8, 8);
+        assert_eq!(next, first + 64, "next allocation follows the live one");
+        assert_eq!(a.heap_base(), first + 72);
+    }
+
+    /// Compile and instantiate a source that declares `host_log`, so its
+    /// string literal lands in the data segment at address 0.
+    fn instantiate_with_string(src: &str) -> (Store<()>, Instance) {
+        let file = parse_dol_file(src).expect("parse");
+        let wasm = WasmCompiler::new().compile_file(&file).expect("compile");
+        let engine = Engine::default();
+        let module = Module::new(&engine, &wasm).expect("valid module");
+        let mut linker = Linker::new(&engine);
+        linker
+            .func_wrap("vudo", "host_log", |_: i32, _: i32, _: i32| -> i32 { 0 })
+            .unwrap();
+        let mut store = Store::new(&engine, ());
+        let inst = linker.instantiate(&mut store, &module).unwrap();
+        (store, inst)
+    }
+
+    const STRING_DATA: &[u8] = b"static string data";
+
+    /// Calls `name` until it traps; returns the number of successful calls
+    /// and the trap message. Panics if a call returns a null pointer.
+    fn call_until_trap(
+        store: &mut Store<()>,
+        inst: &Instance,
+        name: &str,
+        args: &[Val],
+        has_result: bool,
+    ) -> (usize, String) {
+        let f = inst.get_func(&mut *store, name).unwrap();
+        let mut out = [Val::I64(0)];
+        let n = usize::from(has_result);
+        for ok in 0..100_000 {
+            match f.call(&mut *store, args, &mut out[..n]) {
+                Ok(()) => {
+                    if let Val::I32(p) = out[0] {
+                        assert_ne!(p, 0, "`{name}` returned a null pointer");
+                    }
+                }
+                Err(e) => return (ok, format!("{e:?}")),
+            }
+        }
+        panic!("`{name}` never trapped");
+    }
+
+    #[test]
+    fn gene_constructor_traps_on_exhaustion_without_writing_address_zero() {
+        let src = "gen Point { has x: i64\n has y: i64 }\n\
+                   sex fun host_log(level: i64, msg: string) -> i64\n\
+                   sex fun hello() -> i64 { return host_log(1, \"static string data\") }";
+        let (mut s, i) = instantiate_with_string(src);
+        let mem = i.get_memory(&mut s, "memory").unwrap();
+        let before = mem.data(&s)[0..64].to_vec();
+        assert_eq!(&before[4..4 + STRING_DATA.len()], STRING_DATA);
+
+        let args = [Val::I64(-1), Val::I64(-1)];
+        let (ok, err) = call_until_trap(&mut s, &i, "new_Point", &args, true);
+        assert_eq!(ok, (HEAP_END - HEAP_START) as usize / 16);
+        assert!(err.contains("unreachable"), "{err}");
+        // Calling again after exhaustion traps again and still writes nothing.
+        let (ok, _) = call_until_trap(&mut s, &i, "new_Point", &args, true);
+        assert_eq!(ok, 0);
+        assert_eq!(&mem.data(&s)[0..64], &before[..], "string data clobbered");
+    }
+
+    #[test]
+    fn struct_literal_traps_on_exhaustion_without_writing_address_zero() {
+        let src = "gen Point { has x: i64\n has y: i64 }\n\
+                   sex fun host_log(level: i64, msg: string) -> i64\n\
+                   sex fun hello() -> i64 { return host_log(1, \"static string data\") }\n\
+                   fun f() -> i64 { let p = Point { x: -1, y: -1 }\n return p.x }";
+        let (mut s, i) = instantiate_with_string(src);
+        let mem = i.get_memory(&mut s, "memory").unwrap();
+        let before = mem.data(&s)[0..64].to_vec();
+        assert_eq!(&before[4..4 + STRING_DATA.len()], STRING_DATA);
+
+        let (ok, err) = call_until_trap(&mut s, &i, "f", &[], true);
+        assert_eq!(ok, (HEAP_END - HEAP_START) as usize / 16);
+        assert!(err.contains("unreachable"), "{err}");
+        assert_eq!(&mem.data(&s)[0..64], &before[..], "string data clobbered");
+    }
+}

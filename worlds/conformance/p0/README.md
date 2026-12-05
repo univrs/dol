@@ -23,7 +23,7 @@ cargo test --features wasm --test worlds_p0_probes --test worlds_abi_source
 | 3 | f32/f64 on HIR and AST | partial |
 | 4 | Emitter path per function | partial |
 | 5 | Lists, tuples, closures, genes, host imports | partial |
-| 6 | Allocator exhaustion / overflow | **fail** |
+| 6 | Allocator exhaustion / overflow | pass (B1, B2 fixed after the probe run) |
 | 7 | Configurable heap / pages | **fail** |
 | 8 | `host_time_now` unit / monotonicity | partial (wall-clock ns, not monotonic) |
 | 9 | README `host_log` | pass |
@@ -37,13 +37,11 @@ cargo test --features wasm --test worlds_p0_probes --test worlds_abi_source
 
 ## What blocks Track B
 
-1. **Memory safety (items 6–7).**
-   - Gene constructors and struct literals write through a null pointer once the heap runs out. The write overwrites string data at address 0.
-   - The bump allocator has no 32-bit wrap guard: an oversized request rewinds `HEAP_BASE` and the next allocation aliases live memory.
+1. **Memory safety (item 7).**
    - The heap is fixed at 1024..65536 in one page, and there is no build option to change it.
    - String literals over about 1 KiB overlap the heap.
 
-   Together these break M5 and §6.5. No arena model can be built on top until they are fixed.
+   These break M5. No arena model can be built on top until they are fixed. Item 6 (B1, B2) is fixed; see "What works".
 2. **Implicit allocation (item 5).** Each list, tuple, or capturing closure allocates on every evaluation, and nothing is ever freed. A per-tick use exhausts the 64 KiB heap after a few thousand ticks.
 3. **No emitter report (item 4).** `hir_routed_functions()` shows which functions went through the HIR emitter, but the fallback reason is discarded, so the §19.2 report cannot be generated.
 4. **Arithmetic gaps (items 3, 13).**
@@ -53,6 +51,8 @@ cargo test --features wasm --test worlds_p0_probes --test worlds_abi_source
 5. **Host interaction.** A function that calls a host import goes through the AST emitter, and the AST emitter cannot emit lists or tuples. DOL also cannot reserve a buffer for `host_network_recv`.
 
 ## What works
+
+- Allocation failure is defined (§6.5, B1 and B2 fixed). The allocator returns 0 for any request whose aligned end would exceed `HEAP_END` or wrap 2^32, and leaves `HEAP_BASE` unchanged. Every compiler-generated allocation (gene constructors, struct literals, lists, tuples, closure environments) traps with `unreachable` on null instead of writing through address 0. The host maps the trap to `RESOURCE_LIMIT`. Regression tests run in CI in `tests/wasm_execution.rs` (`mod allocation_failure`).
 
 - f64 literals, arithmetic and comparisons are bit-exact on both emitters.
 - i64 wraps, and signed division truncates toward zero. Both behave the same on HIR and AST, which is enough for Q16.16 if rescaling is frozen as truncating division.

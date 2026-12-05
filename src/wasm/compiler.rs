@@ -784,6 +784,13 @@ impl WasmCompiler {
         func.instruction(&Instruction::I32Const(layout.alignment as i32));
         func.instruction(&Instruction::Call(alloc_func_idx));
         func.instruction(&Instruction::LocalTee(ptr_local));
+        // A null result means the heap is exhausted: trap rather than write
+        // the fields through address 0 (RFC 0.2.2 §6.5).
+        func.instruction(&Instruction::I32Eqz);
+        func.instruction(&Instruction::If(wasm_encoder::BlockType::Empty));
+        func.instruction(&Instruction::Unreachable);
+        func.instruction(&Instruction::End);
+        func.instruction(&Instruction::LocalGet(ptr_local));
 
         // Initialize each field
         for (param_idx, field) in layout.fields.iter().enumerate() {
@@ -3581,6 +3588,13 @@ impl WasmCompiler {
                         )
                     })?;
                     function.instruction(&Instruction::LocalTee(ptr_local));
+                    // Trap on a null result instead of writing the fields
+                    // through address 0 (RFC 0.2.2 §6.5).
+                    function.instruction(&Instruction::I32Eqz);
+                    function.instruction(&Instruction::If(wasm_encoder::BlockType::Empty));
+                    function.instruction(&Instruction::Unreachable);
+                    function.instruction(&Instruction::End);
+                    function.instruction(&Instruction::LocalGet(ptr_local));
 
                     // Initialize each field
                     for (field_name, field_value) in fields {
