@@ -11,7 +11,7 @@
 
 [workspace]
 resolver = "2"
-members = ["spirits/runtime", "spirits/world-dol", "spirits/cube", "spirits/orrery"]
+members = ["spirits/runtime", "spirits/world-dol", "spirits/cube", "spirits/orrery", "spirits/sprout"]
 exclude = ["kernel", "host/native"]
 
 [profile.release]

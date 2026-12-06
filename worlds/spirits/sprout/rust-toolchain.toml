@@ -1,0 +1,6 @@
+# Pinned so sprout.wasm is byte-reproducible (README "Reproducible build").
+[toolchain]
+channel = "1.99.1"
+targets = ["wasm32-unknown-unknown"]
+components = ["rustfmt", "clippy"]
+profile = "minimal"

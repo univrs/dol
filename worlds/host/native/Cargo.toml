@@ -24,3 +24,5 @@ cube-spirit = { path = "../../spirits/cube" }
 # P5: headless replay of the orrery Spirit's log (tests/spirit_orrery.rs).
 orrery-spirit = { path = "../../spirits/orrery" }
 spirit-runtime = { path = "../../spirits/runtime" }
+# Seeded growth world: the native rlib cross-check (tests/spirit_sprout.rs).
+sprout-spirit = { path = "../../spirits/sprout" }
