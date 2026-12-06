@@ -4793,3 +4793,56 @@ mod output_validation {
         assert_eq!(&wasm[0..4], b"\0asm");
     }
 }
+
+// ============================================
+// hello-dol world Spirit (RFC 0004 D2 exit oracle)
+// ============================================
+
+/// `worlds/spirits/hello-dol/hello.dol` compiles to exactly the committed
+/// `hello.wasm`, which the native world host runs and pins
+/// (`worlds/host/native/tests/spirit_hello_dol.rs`). Rebuild it with
+/// `worlds/spirits/hello-dol/build.sh` when the compiler output changes.
+mod hello_dol_world {
+    use metadol::parse_dol_file;
+    use metadol::wasm::WasmCompiler;
+    use wasmtime::{Engine, ExternType, Module};
+
+    const SOURCE: &str = include_str!("../worlds/spirits/hello-dol/hello.dol");
+    const COMMITTED: &[u8] = include_bytes!("../worlds/spirits/hello-dol/hello.wasm");
+
+    #[test]
+    fn compiles_to_the_committed_wasm() {
+        let file = parse_dol_file(SOURCE).expect("parse");
+        let wasm = WasmCompiler::new().compile_file(&file).expect("compile");
+        assert!(
+            wasm == COMMITTED,
+            "hello.wasm drift: run worlds/spirits/hello-dol/build.sh and commit"
+        );
+    }
+
+    #[test]
+    fn imports_only_vudo_world_v1_and_exports_the_world_contract() {
+        let module = Module::new(&Engine::default(), COMMITTED).expect("valid module");
+        for import in module.imports() {
+            assert_eq!(import.module(), "vudo_world_v1", "{}", import.name());
+        }
+        for (name, result) in [
+            ("init", "i32"),
+            ("frame", "i32"),
+            ("tick", "i32"),
+            ("state_hash_ptr", "i32"),
+            ("world_tick", "i64"),
+        ] {
+            let Some(ExternType::Func(f)) = module.get_export(name) else {
+                panic!("no export `{name}`")
+            };
+            assert_eq!(f.params().len(), 0, "{name}");
+            let results: Vec<String> = f.results().map(|t| t.to_string()).collect();
+            assert_eq!(results, [result], "{name}");
+        }
+        assert!(matches!(
+            module.get_export("memory"),
+            Some(ExternType::Memory(_))
+        ));
+    }
+}
