@@ -7,28 +7,31 @@
 //!
 //! Operators are assigned binding powers that determine their precedence:
 //! - Higher binding power = tighter binding
-//! - For infix operators: (left_bp, right_bp)
-//!   - left < right = right associative
-//!   - left > right = left associative
-//!   - left = right = non-associative
+//! - For infix operators: (left_bp, right_bp). The parser keeps consuming an
+//!   operator while its `left_bp >= min_bp`, and parses the right operand with
+//!   `min_bp = right_bp`. Therefore:
+//!   - left < right = left associative (`a - b - c` is `(a - b) - c`)
+//!   - left > right = right associative (`a ^ b ^ c` is `a ^ (b ^ c)`)
+//!   - left = right = a chain groups to the right (used for the
+//!     non-associative operators, which are not meant to be chained)
 //!
 //! # Precedence Table
 //!
 //! From lowest to highest:
 //! 0. Implication `implies` (3, 2) - right associative
 //! 1. Assignment `:=` (10, 9) - right associative
-//! 2. Pipe `|>` (21, 20) - left associative
-//! 3. Application `@` (31, 30) - left associative
-//! 4. Compose `>>` (40, 41) - right associative
-//! 5. Arrow `->` (50, 51) - right associative
-//! 6. Logical Or `||` (61, 60) - left associative
-//! 7. Logical And `&` (71, 70) - left associative
+//! 2. Pipe `|>` (20, 21) - left associative
+//! 3. Application `@` (30, 31) - left associative
+//! 4. Compose `>>` (41, 40) - right associative
+//! 5. Arrow `->` (51, 50) - right associative
+//! 6. Logical Or `||` (60, 61) - left associative
+//! 7. Logical And `&` (70, 71) - left associative
 //! 8. Equality `==`, `!=` (80, 80) - non-associative
 //! 9. Comparison `<`, `>`, `<=`, `>=` (90, 90) - non-associative
-//! 10. Additive `+`, `-` (101, 100) - left associative
-//! 11. Multiplicative `*`, `/`, `%` (111, 110) - left associative
-//! 12. Power `^` (120, 121) - right associative
-//! 13. Member access `.` (141, 140) - left associative
+//! 10. Additive `+`, `-` (100, 101) - left associative
+//! 11. Multiplicative `*`, `/`, `%` (110, 111) - left associative
+//! 12. Power `^` (121, 120) - right associative
+//! 13. Member access `.` (140, 141) - left associative
 
 use crate::lexer::TokenKind;
 
@@ -36,9 +39,9 @@ use crate::lexer::TokenKind;
 ///
 /// Higher binding power means the operator binds more tightly.
 /// For associativity:
-/// - left < right: right associative
-/// - left > right: left associative
-/// - left = right: non-associative
+/// - left < right: left associative
+/// - left > right: right associative
+/// - left = right: non-associative (a chain groups to the right)
 ///
 /// # Arguments
 ///
@@ -57,25 +60,25 @@ pub fn infix_binding_power(op: &TokenKind) -> Option<(u8, u8)> {
         TokenKind::Bind => (10, 9),
 
         // Pipe (left-assoc)
-        TokenKind::Pipe => (21, 20),
+        TokenKind::Pipe => (20, 21),
 
         // Application (left-assoc)
-        TokenKind::At => (31, 30),
+        TokenKind::At => (30, 31),
 
         // Compose (right-assoc)
-        TokenKind::Compose => (40, 41),
+        TokenKind::Compose => (41, 40),
 
         // Arrow (right-assoc)
-        TokenKind::Arrow => (50, 51),
+        TokenKind::Arrow => (51, 50),
 
         // Range (non-assoc)
         TokenKind::DotDot => (55, 55),
 
         // Logical Or (left-assoc)
-        TokenKind::Or => (61, 60),
+        TokenKind::Or => (60, 61),
 
         // Logical And (left-assoc)
-        TokenKind::And => (71, 70),
+        TokenKind::And => (70, 71),
 
         // Equality (non-assoc)
         TokenKind::Eq | TokenKind::Ne => (80, 80),
@@ -84,19 +87,19 @@ pub fn infix_binding_power(op: &TokenKind) -> Option<(u8, u8)> {
         TokenKind::Lt | TokenKind::Le | TokenKind::Greater | TokenKind::GreaterEqual => (90, 90),
 
         // Additive (left-assoc)
-        TokenKind::Plus | TokenKind::Minus => (101, 100),
+        TokenKind::Plus | TokenKind::Minus => (100, 101),
 
         // Multiplicative (left-assoc)
-        TokenKind::Star | TokenKind::Slash | TokenKind::Percent => (111, 110),
+        TokenKind::Star | TokenKind::Slash | TokenKind::Percent => (110, 111),
 
         // Power (right-assoc)
-        TokenKind::Caret => (120, 121),
+        TokenKind::Caret => (121, 120),
 
         // Type cast (left-assoc, high precedence)
-        TokenKind::As => (131, 130),
+        TokenKind::As => (130, 131),
 
         // Member access (left-assoc, tightest)
-        TokenKind::Dot => (141, 140),
+        TokenKind::Dot => (140, 141),
 
         _ => return None,
     })
@@ -140,9 +143,29 @@ mod tests {
     fn test_pipe_is_left_associative() {
         let (left, right) = infix_binding_power(&TokenKind::Pipe).unwrap();
         assert!(
-            left > right,
-            "Pipe should be left associative (left > right)"
+            left < right,
+            "Pipe should be left associative (left < right)"
         );
+    }
+
+    #[test]
+    fn test_arithmetic_is_left_associative() {
+        for op in [
+            TokenKind::Plus,
+            TokenKind::Minus,
+            TokenKind::Star,
+            TokenKind::Slash,
+            TokenKind::Percent,
+        ] {
+            let (left, right) = infix_binding_power(&op).unwrap();
+            assert!(left < right, "{:?} should be left associative", op);
+        }
+    }
+
+    #[test]
+    fn test_power_is_right_associative() {
+        let (left, right) = infix_binding_power(&TokenKind::Caret).unwrap();
+        assert!(left > right, "Power should be right associative");
     }
 
     #[test]
@@ -155,8 +178,8 @@ mod tests {
     fn test_compose_is_right_associative() {
         let (left, right) = infix_binding_power(&TokenKind::Compose).unwrap();
         assert!(
-            left < right,
-            "Compose should be right associative (left < right)"
+            left > right,
+            "Compose should be right associative (left > right)"
         );
     }
 
