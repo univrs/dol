@@ -291,6 +291,7 @@ fn c01_imports_and_exports_are_exact() {
             "snapshot_ptr",
             "state_hash_ptr",
             "tick",
+            "world_id_ptr",
             "world_tick"
         ]
     );
@@ -400,6 +401,38 @@ fn c05_mouse_look_never_changes_the_hash() {
     let (mut still, _) = run(policy, &[], 0);
     assert_eq!(still.world_tick(), FINAL_TICK);
     assert_ne!(still.hash(), base_hash);
+}
+
+/// Optional `world_id_ptr` export (world.core.v1 notes, RFC 0003 §9.2):
+/// the 32 raw bytes of the kernel's WorldId, 0 before `init`.
+#[test]
+fn c06_world_id_ptr_is_the_kernel_world_id() {
+    let kernel = cube_spirit::sim::manifest().world_id();
+    assert_eq!(kernel, cube_spirit::sim::new_world().world_id());
+    let engine = Engine::default();
+    let linker = new_linker(&engine).unwrap();
+    let module = Module::new(&engine, wasm_bytes()).unwrap();
+    let mut store = Store::new(
+        &engine,
+        HostState::new(CapabilityPolicy::grant_all(), HostConfig::default()),
+    );
+    let instance = linker.instantiate(&mut store, &module).unwrap();
+    let f = instance
+        .get_typed_func::<(), i32>(&mut store, "world_id_ptr")
+        .unwrap();
+    assert_eq!(f.call(&mut store, ()).unwrap(), 0);
+
+    let (mut cube, _) = run(CapabilityPolicy::grant_all(), &[], 0);
+    let hash = cube.hash();
+    let p = cube.call("world_id_ptr");
+    assert!(p > 0);
+    assert_eq!(cube.mem(p, 32), kernel.0);
+    assert_eq!(cube.input_log()[16..48], kernel.0);
+    assert_eq!(
+        cube.hash(),
+        hash,
+        "reading world_id_ptr never changes the hash"
+    );
 }
 
 /// RFC 0004 D0: `world.dol` declares exactly the module's exports (plus its

@@ -108,8 +108,8 @@ fn manifest_facts_are_declared() {
     };
     // The exact export set is checked against cube.wasm in
     // worlds/host/native/tests/spirit_cube.rs (c01).
-    assert_eq!(list("exports").len(), 16);
-    assert_eq!(cube_spirit::world_dol::manifest::EXPORTS.len(), 16);
+    assert_eq!(list("exports").len(), 17);
+    assert_eq!(cube_spirit::world_dol::manifest::EXPORTS.len(), 17);
     assert_eq!(
         list("capabilities"),
         ["world_time", "world_input", "world_render"]
