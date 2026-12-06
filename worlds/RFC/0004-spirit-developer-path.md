@@ -73,14 +73,14 @@ Dependency order: `D0 ∥ D1a ∥ N1` → `D1b ∥ N2` → `D1c`, `N3` → `N4`,
 | D0 ✅ | DV | Merged 2026-12-05 (dol #68 → `420e819`). `world.dol` for cube and orrery (components, laws, manifest, tables); `build.rs` reads it via `metadol` and generates Rust consts. DOL becomes the world definition today, with no compiler changes | Same golden hashes; demos show the `.dol` source |
 | D1a ✅ | DV | Merged 2026-12-05 (vudo #18 → `63c3b6d`). vudo CLI: dol 0.8.3; world capabilities in manifest and CLI; `Sandbox` world accessor | `vudo run --capabilities world_render` accepted |
 | D1b ✅ | DV | Merged 2026-12-05 (vudo #20 → `9f229ed`); shared driver `vudo_vm::world::driver::WorldDriver`. `vudo new --template world`; `vudo run` world mode (`init` + frames/ticks, hash, `--replay`); real `vudo test` | Headless hash equals golden |
-| D1c | DV | `vudo serve`: embedded browser player for the built wasm | Local play with HUD and replay |
+| D1c ✅ | DV | Merged 2026-12-06 (vudo #23 → `c70415b`). `vudo serve`: embedded browser player for the built wasm | Local play with HUD and replay |
 | D2 | DV | Compiler PRs: (1) `vudo_world_v1` import table, (2) exact `i32` at the boundary, (3) raw memory intrinsics, (4) reserved static region + B3, (5) output validation (B7) | `hello.dol` world runs in `vudo run`, `vudo serve`, native host; new demo |
 | D3 | DV | RFC 0003 §25 P0: fixed arrays/arenas, u16/u32, f32 stores, shift/bit ops (or hash import, an ABI decision), configurable memory, export visibility, emitter report (B8) | Cube in DOL reproduces the Rust cube golden hash |
 | N1 ✅ | NET | Merged and deployed 2026-12-05 (network #50 → `7ea00ac`, tag `prod-2026-12-05-n1`). Bump mycelial-node vudo `fb1b7b20` → `9af1567`, dev-dep `dol = "=0.8.3"`; redeploy (B-006 method) and tag. No dependency | + `vudo_world_v1` guest links in the node VM. − With no world grant, world calls return CAPABILITY_DENIED; legacy Spirits are unchanged |
 | N2 ✅ | NET | Merged and deployed 2026-12-05 (network #51 → `1b2f5f2`, tag `prod-2026-12-05-n2`, pinned to vudo `63c3b6d`); the C4 422 responses are live on all nodes. Map World* manifest capabilities; ABI and exports fields in deploy validation. Depends on D1a | A world grant takes effect; an unknown ABI is rejected |
 | N3 ✅ | NET | Deployed and merged 2026-12-05 (network #49 → main `de7d748`; live config byte-identical to the repo). Public read-only `GET /api/packages*` with CORS for vudo.univrs.io; writes stay authenticated. Approved by user 2026-12-05 | Unauthenticated GET → 200 + CORS; unauthenticated POST → 401 |
 | N4 | NET | Headless world instances on nodes using the shared driver (§2.5): `init` + `tick`×N, state hash, fuel billed per tick, render Unavailable. Depends on D1b | Vendored `cube.wasm` + scripted input reaches golden `b4bffdcb…` at tick 634 **on a node** |
-| D4c | DV | Browser player verifies `SignedPackage` in JS and plays by hash or name at `vudo.univrs.io/play/…`; merge H2d-3 publish/summon with auth. Depends on N3 | Publish from CLI, play from URL |
+| D4c ✅ | DV | Merged 2026-12-06: CLI publish/fetch/summon (vudo #22 → `045b15b`), `/play` verified player (vudo.univrs.io #18 → `598f567`, live). First live publish: `first-world@0.1.0`, content hash `f94002ad…`, played VERIFIED at vudo.univrs.io/play. Browser player verifies `SignedPackage` in JS and plays by hash or name at `vudo.univrs.io/play/…`; merge H2d-3 publish/summon with auth. Depends on N3 | Publish from CLI, play from URL |
 | N5 / D5 | NET + DV | Imaginarium MVP: listing and search API plus dashboard (NET); listing UI reusing the demo catalog model (DV) | Publish → listed → play / summon |
 | D6 | NET + DV | Later: server-authoritative worlds streamed to clients, creator credits, signed settlement | — |
 
@@ -202,4 +202,35 @@ A mistake in `world.dol` fails the build with its location, e.g. `world.dol:97:3
 
 **Determinism.** The state hash depends only on the world's rules and input, never on the host or on rendering. The same `.wasm` and input reach the same hash in `vudo run`, in the browser demos, in the native reference host and (after N4) on nexus nodes.
 
-**Not yet:** `vudo serve` (D1c, in progress), writing world behaviour in DOL (D2/D3), publishing and playing from nexus (D4c).
+### 6.2 Browser: `vudo serve` (D1c)
+
+```
+vudo serve            # http://127.0.0.1:8686/, localhost only; rebuilds stale output
+vudo serve --open     # also opens the browser
+vudo serve --wasm F   # any world .wasm, no project
+```
+
+The page replays every `vudo.toml` session headless (the browser `vudo test`), then plays the first one rendered to a GOLDEN MATCH / MISMATCH badge. PLAY LIVE switches to the real clock and input; DENY RENDER proves the hash is rendering-independent. Assets are the univrs-vudo `demos/_shared` host embedded in the binary (one source of truth, drift-tested).
+
+### 6.3 Publish to nexus (D4c, CLI)
+
+```
+vudo keygen                       # once; ~/.config/vudo/keys/default.key (0600), never in a project
+# vudo.toml: [publish] node = "https://nexus.univrs.io", auth = { env = "NEXUS_AUTH" }
+vudo publish --dry-run            # build + sign → <name>.signed.spirit, sends nothing
+export NEXUS_AUTH=user:password   # write account; never in vudo.toml (refused if inline)
+vudo publish                      # → content hash, DHT name, play URLs
+vudo fetch <hash | author/name@ver>   # public GET + local signature verification
+```
+
+### 6.4 Play and share (D4c, browser)
+
+`https://vudo.univrs.io/play/<author>/<name>@<ver>` or `/play/<content hash>`. The page verifies in the browser (package SHA-256, signed-package format, name, Ed25519 manifest signature over the legacy or v2 content hash, Ed25519 WASM signature, `abi = vudo_world_v1`) and refuses to run anything unverified. Only capabilities the signed manifest declares are granted.
+
+Verified live 2026-12-06: `first-world@0.1.0` published from the CLI, fetched and verified by `vudo fetch`, and played VERIFIED on WebGL2 at vudo.univrs.io/play.
+
+User-facing tutorials for §6.1–6.4: [univrs-vudo `docs/tutorials/`](https://github.com/univrs/vudo/tree/main/docs/tutorials).
+
+**Known gap:** nexus omits packages it holds itself from `/api/packages/announced` and from resolve providers (gossipsub never delivers a node's own announce), so the `/play` landing list is empty for packages published to nexus. Fix proposed by NET, pending user go.
+
+**Not yet:** running a world on a node (N4: `vudo summon` with `kind: "world"`), writing world behaviour in DOL (D2/D3), Imaginarium listing and search (N5/D5).
