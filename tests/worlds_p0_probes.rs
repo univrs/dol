@@ -932,13 +932,8 @@ fun w32(a: i32) -> i32 { return a + 1 }
 "#;
 
 fn check_int_ops(path: Path) {
-    // i32 parameters make the AST path emit an invalid module, so the AST
-    // run drops `w32` (see p0_13_i32_on_ast_emits_invalid_module_bug).
-    let src = match path {
-        Path::Hir => INT_OPS.to_string(),
-        Path::Ast => INT_OPS.replace("fun w32(a: i32) -> i32 { return a + 1 }", ""),
-    };
-    let c = build(&src, path);
+    // Both paths now accept `w32` (B5 fixed; see p0_13_i32_on_ast_is_valid).
+    let c = build(INT_OPS, path);
     let (mut s, i) = instantiate(&c.wasm);
     let mut f = |name: &str, a: i64, b: i64| call_i64(&mut s, &i, name, &[a, b]);
     // i64 wraps (two's complement), never traps or saturates
@@ -973,28 +968,38 @@ fn p0_13_i64_wrapping_and_division_on_ast() {
     check_int_ops(Path::Ast);
 }
 
-/// `i32` is an i64 in WASM on the HIR path: no 32-bit wrap, so Q16.16 code
-/// that relies on i32 overflow semantics would silently differ.
+/// Updated by RFC 0004 D2 (2). At P0, `i32` was an i64 in the exported
+/// signature. Now the export is an exact WASM `i32` on both paths and the
+/// result wraps at 32 bits at the boundary. Inside the module `i32` is
+/// still an i64, so intermediate values do not wrap: Q16.16 code that
+/// relies on i32 overflow inside a function would still differ (D3).
 #[test]
-fn p0_13_i32_is_widened_to_i64_without_wrapping() {
-    let c = build(INT_OPS, Path::Hir);
-    assert_eq!(
-        export_types(&c.wasm, "w32"),
-        (vec!["i64".into()], vec!["i64".into()])
-    );
-    let (mut s, i) = instantiate(&c.wasm);
-    assert_eq!(
-        call_i64(&mut s, &i, "w32", &[i32::MAX as i64]),
-        i32::MAX as i64 + 1
-    );
+fn p0_13_i32_is_exact_at_the_export_boundary() {
+    for path in [Path::Hir, Path::Ast] {
+        let c = build(INT_OPS, path);
+        assert_eq!(
+            export_types(&c.wasm, "w32"),
+            (vec!["i32".into()], vec!["i32".into()])
+        );
+        let (mut s, i) = instantiate(&c.wasm);
+        let w32 =
+            |s: &mut Store<()>, a: i32| call(s, &i, "w32", &[Val::I32(a)]).unwrap().unwrap_i32();
+        assert_eq!(w32(&mut s, 41), 42, "{path:?}");
+        assert_eq!(w32(&mut s, i32::MAX), i32::MIN, "{path:?}");
+    }
 }
 
-/// Compiler bug: the AST emitter widens `i32` in the signature but emits i32
-/// instructions in the body, producing an invalid module.
+/// Fixed (B5, RFC 0004 D2 (2)): the AST emitter typed an `i32` param as an
+/// i32 local while the signature widened it to i64, so the module was
+/// invalid. Both now agree on i64 inside the module.
 #[test]
-fn p0_13_i32_on_ast_emits_invalid_module_bug() {
-    let err = invalid_module("fun f(a: i32) -> i32 { return a + 1 }", Path::Ast);
-    assert!(err.contains("expected i32, found i64"), "{err}");
+fn p0_13_i32_on_ast_is_valid() {
+    let c = build("fun f(a: i32) -> i32 { return a + 1 }", Path::Ast);
+    let (mut s, i) = instantiate(&c.wasm);
+    assert_eq!(
+        call(&mut s, &i, "f", &[Val::I32(-2)]).unwrap().unwrap_i32(),
+        -1
+    );
 }
 
 /// DOL 0.8.3 has no shift or bitwise-or operators: `>>` is function

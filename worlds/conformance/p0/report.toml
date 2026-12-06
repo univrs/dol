@@ -113,8 +113,8 @@ notes = "Deferred: needs vudo_vm. The VM meters with its own wrapper over Wasmti
 id = 13
 title = "Verify the proposed fixed-point arithmetic implementation"
 status = "partial"
-evidence = "worlds_p0_probes::p0_13_i64_wrapping_and_division_on_hir, p0_13_i64_wrapping_and_division_on_ast, p0_13_i32_is_widened_to_i64_without_wrapping, p0_13_i32_on_ast_emits_invalid_module_bug, p0_13_no_shift_or_bitwise_operators"
-notes = "i64 is usable for Q16.16 and behaves identically on HIR and AST. It wraps in two's complement. Division truncates toward zero, and the remainder takes the sign of the dividend. Division by 0 and MIN/-1 trap. Q16.16 mul/div via `(a*b)/65536` and `(a*65536)/b` are exact for in-range values. Gaps: (1) DOL has no shift operators: `>>` is compose, and `<<` and `|` do not parse, so rescaling with div_s rounds toward zero, not toward -inf like an arithmetic shift. Negative products differ by 1 ulp from shift-based references, so the rounding rule must be frozen as truncation, or emulated. (2) i32 is an i64 at the WASM level and never wraps at 32 bits. On the AST path, i32 parameters give an invalid module. (3) There are no casts and no saturation helpers. (4) `&` on integers is bitwise i64.and on the AST path only."
+evidence = "worlds_p0_probes::p0_13_i64_wrapping_and_division_on_hir, p0_13_i64_wrapping_and_division_on_ast, p0_13_i32_is_exact_at_the_export_boundary, p0_13_i32_on_ast_is_valid, p0_13_no_shift_or_bitwise_operators"
+notes = "i64 is usable for Q16.16 and behaves identically on HIR and AST. It wraps in two's complement. Division truncates toward zero, and the remainder takes the sign of the dividend. Division by 0 and MIN/-1 trap. Q16.16 mul/div via `(a*b)/65536` and `(a*65536)/b` are exact for in-range values. Gaps: (1) DOL has no shift operators: `>>` is compose, and `<<` and `|` do not parse, so rescaling with div_s rounds toward zero, not toward -inf like an arithmetic shift. Negative products differ by 1 ulp from shift-based references, so the rounding rule must be frozen as truncation, or emulated. (2) i32 is an i64 inside the module and never wraps at 32 bits there. Since RFC 0004 D2 (2), exported i32 params and results are exact WASM i32 (adapter: sign-extend params, wrap results) on both paths, and i32 params on the AST path are valid (B5 fixed). (3) There are no casts and no saturation helpers. (4) `&` on integers is bitwise i64.and on the AST path only."
 
 [[item]]
 id = 14
@@ -162,8 +162,9 @@ evidence = "worlds_p0_probes::p0_03_f32_arith_on_ast_emits_invalid_module_bug, p
 
 [[bug]]
 id = "B5"
-summary = "i32 parameters on the AST path produce modules that fail validation (signature widened to i64, body uses i32)"
-evidence = "worlds_p0_probes::p0_13_i32_on_ast_emits_invalid_module_bug"
+status = "fixed"
+summary = "i32 parameters on the AST path produced modules that failed validation (signature widened to i64, body used i32). Fixed in RFC 0004 D2 (2): the body treats i32 as i64 like the signature, and exports are exact i32 through an adapter."
+evidence = "worlds_p0_probes::p0_13_i32_on_ast_is_valid, p0_13_i32_is_exact_at_the_export_boundary; tests/wasm_execution.rs exact_i32_boundary"
 
 [[bug]]
 id = "B6"

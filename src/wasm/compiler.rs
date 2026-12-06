@@ -425,8 +425,9 @@ impl LocalsTable {
         use crate::ast::TypeExpr;
         match ty {
             TypeExpr::Named(name) => match name.as_str() {
-                "i32" | "Int32" => wasm_encoder::ValType::I32,
-                "i64" | "Int64" | "u64" | "UInt64" => wasm_encoder::ValType::I64,
+                // A DOL i32 is an i64 inside the module (see
+                // `dol_type_to_wasm`); only exports are exact i32 (B5).
+                "i32" | "Int32" | "i64" | "Int64" | "u64" | "UInt64" => wasm_encoder::ValType::I64,
                 "f32" | "Float32" => wasm_encoder::ValType::F32,
                 "f64" | "Float64" => wasm_encoder::ValType::F64,
                 "bool" | "Bool" => wasm_encoder::ValType::I32, // booleans as i32
@@ -1319,6 +1320,17 @@ impl WasmCompiler {
         let closure_types = hir_module.closure_types();
         let lifted = hir_module.into_lifted();
 
+        // Exact-i32 export adapters (RFC 0004 D2 item 2): inside the module
+        // a DOL `i32` is an i64, so a function with `i32` in its signature
+        // is exported through an adapter whose WASM signature has exact i32
+        // params/results.
+        let adapters: Vec<(usize, Vec<ValType>, Vec<ValType>)> = functions
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| Self::needs_export_adapter(f.func))
+            .map(|(i, f)| self.export_adapter_signature(f).map(|(p, r)| (i, p, r)))
+            .collect::<Result<_, _>>()?;
+
         // Calculate heap start after string data (aligned to 8 bytes)
         let _heap_start = if !string_pool.is_empty() {
             crate::wasm::alloc::align_up(string_pool.data_size(), 8).max(1024)
@@ -1406,6 +1418,11 @@ impl WasmCompiler {
         for (params, results) in &closure_types {
             types.function(params.clone(), results.clone());
         }
+        // Exact-i32 export adapters follow the closure signatures
+        let adapter_type_base = closure_type_base + closure_types.len() as u32;
+        for (_, params, results) in &adapters {
+            types.function(params.clone(), results.clone());
+        }
 
         wasm_module.section(&types);
 
@@ -1450,6 +1467,13 @@ impl WasmCompiler {
         let lifted_func_idx_offset = constructor_func_idx_offset + constructor_infos.len() as u32;
         for (type_idx, _) in &lifted {
             funcs.function(*type_idx);
+        }
+        // Exact-i32 export adapters, which follow the lifted lambdas
+        let adapter_func_idx_offset = lifted_func_idx_offset + lifted.len() as u32;
+        let mut export_idx: HashMap<usize, u32> = HashMap::new();
+        for (k, (fn_i, _, _)) in adapters.iter().enumerate() {
+            funcs.function(adapter_type_base + k as u32);
+            export_idx.insert(*fn_i, adapter_func_idx_offset + k as u32);
         }
         wasm_module.section(&funcs);
 
@@ -1526,13 +1550,14 @@ impl WasmCompiler {
 
         // ============= EXPORT SECTION =============
         let mut exports = ExportSection::new();
-        // Export local functions (not imports)
+        // Export local functions (not imports), through their exact-i32
+        // adapter when they have one
         for (idx, extracted) in functions.iter().enumerate() {
-            exports.export(
-                &extracted.exported_name,
-                ExportKind::Func,
-                local_func_idx_offset + idx as u32,
-            );
+            let func_idx = export_idx
+                .get(&idx)
+                .copied()
+                .unwrap_or(local_func_idx_offset + idx as u32);
+            exports.export(&extracted.exported_name, ExportKind::Func, func_idx);
         }
         // Export constructor functions as new_GeneName
         for (i, (gene_name, _, _)) in constructor_infos.iter().enumerate() {
@@ -1659,6 +1684,35 @@ impl WasmCompiler {
         // Add lifted lambda code
         for (_, function) in &lifted {
             code.function(function);
+        }
+
+        // Add exact-i32 export adapter code
+        for (fn_i, params, _) in &adapters {
+            let extracted = &functions[*fn_i];
+            let mut function = Function::new(vec![]);
+            let self_offset = usize::from(extracted.gene_context.is_some());
+            for (p, ty) in params.iter().enumerate() {
+                function.instruction(&wasm_encoder::Instruction::LocalGet(p as u32));
+                let declared_i32 = p >= self_offset
+                    && Self::is_i32_type(&extracted.func.params[p - self_offset].type_ann);
+                if declared_i32 {
+                    debug_assert_eq!(*ty, ValType::I32);
+                    function.instruction(&wasm_encoder::Instruction::I64ExtendI32S);
+                }
+            }
+            function.instruction(&wasm_encoder::Instruction::Call(
+                local_func_idx_offset + *fn_i as u32,
+            ));
+            if extracted
+                .func
+                .return_type
+                .as_ref()
+                .is_some_and(Self::is_i32_type)
+            {
+                function.instruction(&wasm_encoder::Instruction::I32WrapI64);
+            }
+            function.instruction(&wasm_encoder::Instruction::End);
+            code.function(&function);
         }
 
         // Only emit code section if we have local functions or constructors
@@ -1956,6 +2010,47 @@ impl WasmCompiler {
     fn is_import(func: &crate::ast::FunctionDecl) -> bool {
         use crate::ast::Purity;
         func.purity == Purity::Sex && func.body.is_empty()
+    }
+
+    /// Whether a DOL type is a 32-bit signed integer (`i32` / `int32`).
+    fn is_i32_type(type_expr: &crate::ast::TypeExpr) -> bool {
+        matches!(type_expr, crate::ast::TypeExpr::Named(n)
+            if matches!(n.to_lowercase().as_str(), "i32" | "int32"))
+    }
+
+    /// Whether a function needs an exact-i32 export adapter: some declared
+    /// param or the result is `i32`, which is an i64 inside the module.
+    fn needs_export_adapter(func: &crate::ast::FunctionDecl) -> bool {
+        func.params.iter().any(|p| Self::is_i32_type(&p.type_ann))
+            || func.return_type.as_ref().is_some_and(Self::is_i32_type)
+    }
+
+    /// The exported WASM signature of a function: like its internal one,
+    /// but every `i32` param or result is an exact WASM `i32`.
+    fn export_adapter_signature(
+        &self,
+        extracted: &ExtractedFunction<'_>,
+    ) -> Result<(Vec<wasm_encoder::ValType>, Vec<wasm_encoder::ValType>), WasmError> {
+        use wasm_encoder::ValType;
+        let exact = |ty: &crate::ast::TypeExpr| {
+            if Self::is_i32_type(ty) {
+                Ok(ValType::I32)
+            } else {
+                self.dol_type_to_wasm(ty)
+            }
+        };
+        let mut params = Vec::new();
+        if extracted.gene_context.is_some() {
+            params.push(ValType::I32);
+        }
+        for p in &extracted.func.params {
+            params.push(exact(&p.type_ann)?);
+        }
+        let results = match &extracted.func.return_type {
+            Some(ty) => vec![exact(ty)?],
+            None => vec![],
+        };
+        Ok((params, results))
     }
 
     /// Whether a DOL type is a string (`string` / `str`, any case).

@@ -4356,3 +4356,124 @@ mod allocation_failure {
         assert_eq!(&mem.data(&s)[0..64], &before[..], "string data clobbered");
     }
 }
+
+// ============================================
+// Exact i32 at the ABI boundary (RFC 0004 D2 item 2)
+// ============================================
+
+/// A DOL `i32` param or result is an exact WASM `i32` in the exported
+/// signature, on both emitters. Inside the module DOL integers stay i64; the
+/// export adapter sign-extends `i32` params and wraps `i32` results.
+mod exact_i32_boundary {
+    use metadol::parse_dol_file;
+    use metadol::wasm::WasmCompiler;
+    use wasmtime::{Engine, ExternType, Instance, Module, Store};
+
+    const SRC: &str = r#"
+sex var COUNT: i64 = 0
+
+fun w32(a: i32) -> i32 { return a + 1 }
+fun twice(a: i32) -> i32 { return w32(a) * 2 }
+fun mixed(a: i32, b: i64) -> i64 { return a + b }
+sex fun init() -> i32 {
+    COUNT = 0
+    return 0
+}
+sex fun tick() -> i32 {
+    COUNT = COUNT + 1
+    return 0
+}
+sex fun count() -> i64 { return COUNT }
+"#;
+
+    fn build(hir: bool) -> Vec<u8> {
+        let file = parse_dol_file(SRC).expect("parse");
+        WasmCompiler::new()
+            .with_hir_emitter(hir)
+            .compile_file(&file)
+            .expect("compile")
+    }
+
+    fn sig(module: &Module, name: &str) -> (Vec<String>, Vec<String>) {
+        let Some(ExternType::Func(f)) = module.get_export(name) else {
+            panic!("no export `{name}`")
+        };
+        (
+            f.params().map(|t| t.to_string()).collect(),
+            f.results().map(|t| t.to_string()).collect(),
+        )
+    }
+
+    fn check(hir: bool) {
+        let engine = Engine::default();
+        let module = Module::new(&engine, build(hir)).expect("valid module");
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(sig(&module, "w32"), (s(&["i32"]), s(&["i32"])));
+        assert_eq!(sig(&module, "twice"), (s(&["i32"]), s(&["i32"])));
+        assert_eq!(sig(&module, "mixed"), (s(&["i32", "i64"]), s(&["i64"])));
+        assert_eq!(sig(&module, "init"), (s(&[]), s(&["i32"])));
+        assert_eq!(sig(&module, "tick"), (s(&[]), s(&["i32"])));
+        assert_eq!(sig(&module, "count"), (s(&[]), s(&["i64"])));
+
+        let mut store = Store::new(&engine, ());
+        let inst = Instance::new(&mut store, &module, &[]).unwrap();
+        let w32 = inst.get_typed_func::<i32, i32>(&mut store, "w32").unwrap();
+        assert_eq!(w32.call(&mut store, 41).unwrap(), 42);
+        assert_eq!(w32.call(&mut store, -5).unwrap(), -4);
+        // The result wraps to 32 bits at the boundary.
+        assert_eq!(w32.call(&mut store, i32::MAX).unwrap(), i32::MIN);
+        let twice = inst
+            .get_typed_func::<i32, i32>(&mut store, "twice")
+            .unwrap();
+        assert_eq!(twice.call(&mut store, -3).unwrap(), -4);
+        let mixed = inst
+            .get_typed_func::<(i32, i64), i64>(&mut store, "mixed")
+            .unwrap();
+        assert_eq!(
+            mixed.call(&mut store, (-1, 1 << 40)).unwrap(),
+            (1 << 40) - 1
+        );
+
+        let init = inst.get_typed_func::<(), i32>(&mut store, "init").unwrap();
+        let tick = inst.get_typed_func::<(), i32>(&mut store, "tick").unwrap();
+        let count = inst.get_typed_func::<(), i64>(&mut store, "count").unwrap();
+        assert_eq!(init.call(&mut store, ()).unwrap(), 0);
+        for _ in 0..3 {
+            assert_eq!(tick.call(&mut store, ()).unwrap(), 0);
+        }
+        assert_eq!(count.call(&mut store, ()).unwrap(), 3);
+    }
+
+    #[test]
+    fn i32_exports_are_exact_on_hir() {
+        check(true);
+    }
+
+    #[test]
+    fn i32_exports_are_exact_on_ast() {
+        check(false);
+    }
+
+    /// Gene methods with `i32` in their signature are adapted too; `self`
+    /// stays an i32 pointer.
+    #[test]
+    fn gene_method_i32_signature_is_exact() {
+        let src = "gen Acc { has total: i64\n fun add(n: i32) -> i32 { return total + n } }\n";
+        let file = parse_dol_file(src).expect("parse");
+        let wasm = WasmCompiler::new().compile_file(&file).expect("compile");
+        let engine = Engine::default();
+        let module = Module::new(&engine, &wasm).expect("valid module");
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(sig(&module, "Acc.add"), (s(&["i32", "i32"]), s(&["i32"])));
+        let mut store = Store::new(&engine, ());
+        let inst = Instance::new(&mut store, &module, &[]).unwrap();
+        let new = inst
+            .get_typed_func::<i64, i32>(&mut store, "new_Acc")
+            .unwrap();
+        let p = new.call(&mut store, 40).unwrap();
+        let add = inst
+            .get_typed_func::<(i32, i32), i32>(&mut store, "Acc.add")
+            .unwrap();
+        assert_eq!(add.call(&mut store, (p, 2)).unwrap(), 42);
+    }
+}
