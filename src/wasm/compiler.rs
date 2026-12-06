@@ -133,6 +133,87 @@ enum HostArg {
     Str,
 }
 
+/// Raw linear-memory intrinsics (RFC 0004 D2 item 3), callable from DOL as
+/// plain functions. Their names are reserved.
+///
+/// Addresses, sizes and integer values are DOL integers (i64). An address
+/// (or `mem_alloc` size/align) outside `[0, 2^31)` traps (`unreachable`)
+/// instead of wrapping onto another address (§10.4 guest address space).
+/// All accesses are little-endian (WASM).
+///
+/// | intrinsic | effect |
+/// |---|---|
+/// | `mem_load_u8(addr) -> i64` | zero-extended byte |
+/// | `mem_load_i32(addr) -> i64` | sign-extended 32-bit |
+/// | `mem_load_i64(addr) -> i64` | 64-bit |
+/// | `mem_load_f32(addr) -> f64` | binary32, promoted |
+/// | `mem_store_u8(addr, v)` | low 8 bits of `v` |
+/// | `mem_store_i32(addr, v)` | low 32 bits of `v` |
+/// | `mem_store_i64(addr, v)` | 64-bit |
+/// | `mem_store_f32(addr, v)` | `v` (f64, or an integer converted) rounded to binary32 |
+/// | `mem_alloc(size, align) -> i64` | bump-heap buffer, `0` when the heap is exhausted |
+#[cfg(feature = "wasm-compile")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MemIntrinsic {
+    LoadU8,
+    LoadI32,
+    LoadI64,
+    LoadF32,
+    StoreU8,
+    StoreI32,
+    StoreI64,
+    StoreF32,
+    Alloc,
+}
+
+#[cfg(feature = "wasm-compile")]
+impl MemIntrinsic {
+    const ALL: [(&'static str, MemIntrinsic); 9] = [
+        ("mem_load_u8", MemIntrinsic::LoadU8),
+        ("mem_load_i32", MemIntrinsic::LoadI32),
+        ("mem_load_i64", MemIntrinsic::LoadI64),
+        ("mem_load_f32", MemIntrinsic::LoadF32),
+        ("mem_store_u8", MemIntrinsic::StoreU8),
+        ("mem_store_i32", MemIntrinsic::StoreI32),
+        ("mem_store_i64", MemIntrinsic::StoreI64),
+        ("mem_store_f32", MemIntrinsic::StoreF32),
+        ("mem_alloc", MemIntrinsic::Alloc),
+    ];
+
+    fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.iter().find(|(n, _)| *n == name).map(|(_, i)| *i)
+    }
+
+    fn arity(self) -> usize {
+        match self {
+            Self::LoadU8 | Self::LoadI32 | Self::LoadI64 | Self::LoadF32 => 1,
+            _ => 2,
+        }
+    }
+
+    /// The DOL-level result type (`None` for stores).
+    fn result(self) -> Option<wasm_encoder::ValType> {
+        match self {
+            Self::LoadF32 => Some(wasm_encoder::ValType::F64),
+            Self::LoadU8 | Self::LoadI32 | Self::LoadI64 | Self::Alloc => {
+                Some(wasm_encoder::ValType::I64)
+            }
+            Self::StoreU8 | Self::StoreI32 | Self::StoreI64 | Self::StoreF32 => None,
+        }
+    }
+
+    /// Whether `expr` is a call to any intrinsic.
+    fn is_call(expr: &crate::ast::Expr) -> bool {
+        matches!(expr, crate::ast::Expr::Call { callee, .. }
+            if matches!(callee.as_ref(), crate::ast::Expr::Identifier(n)
+                if Self::from_name(n).is_some()))
+    }
+}
+
+/// Scratch local used by memory intrinsics for the address range check.
+#[cfg(feature = "wasm-compile")]
+const MEM_ADDR_LOCAL: &str = "__mem_addr";
+
 /// Context for tracking loop control flow depths.
 ///
 /// WASM uses relative block depths for `br` (break) instructions. When control
@@ -1244,6 +1325,18 @@ impl WasmCompiler {
             }
         }
 
+        // Memory intrinsic names are reserved (RFC 0004 D2 item 3)
+        if let Some(f) = functions
+            .iter()
+            .find(|f| MemIntrinsic::from_name(&f.func.name).is_some())
+        {
+            return Err(WasmError::new(format!(
+                "`{}` is a reserved memory intrinsic and cannot be redefined",
+                f.func.name
+            )));
+        }
+        let uses_mem_intrinsics = Self::any_expr(&declarations, &MemIntrinsic::is_call);
+
         // Allow modules with only imports (no local functions)
         let has_local_functions = !functions.is_empty();
 
@@ -1270,11 +1363,13 @@ impl WasmCompiler {
             .any(crate::wasm::hir_emit::allocates);
 
         // Check if we need memory allocation (when gene layouts are registered or strings are
-        // used), or if a host import reads/writes guest memory through a pointer.
+        // used), or if a host import or memory intrinsic reads/writes guest
+        // memory through a pointer.
         let needs_memory = !self.gene_layouts.is_empty()
             || !string_pool.is_empty()
             || imports.iter().any(|i| i.takes_pointer)
-            || hir_allocates;
+            || hir_allocates
+            || uses_mem_intrinsics;
 
         // ============= HIR EMISSION =============
         // Free functions go through the HIR emitter when it covers the body.
@@ -1657,6 +1752,11 @@ impl WasmCompiler {
 
             // Match expressions need a temp local
             locals_table.declare("__match_temp", ValType::I64);
+
+            // Memory intrinsics need a temp for the address range check
+            if Self::function_any_expr(extracted.func, &MemIntrinsic::is_call) {
+                locals_table.declare(MEM_ADDR_LOCAL, ValType::I64);
+            }
 
             // Build the locals vector
             let locals = locals_table.get_locals();
@@ -2144,6 +2244,120 @@ impl WasmCompiler {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// Emit a raw memory intrinsic call (see [`MemIntrinsic`]).
+    #[allow(clippy::too_many_arguments)]
+    fn emit_mem_intrinsic(
+        &self,
+        function: &mut wasm_encoder::Function,
+        name: &str,
+        intrinsic: MemIntrinsic,
+        args: &[crate::ast::Expr],
+        locals: &LocalsTable,
+        loop_ctx: LoopContext,
+        string_pool: &StringPool,
+    ) -> Result<(), WasmError> {
+        use wasm_encoder::{BlockType, Instruction as I, MemArg, ValType};
+        use MemIntrinsic::*;
+
+        if args.len() != intrinsic.arity() {
+            return Err(WasmError::new(format!(
+                "`{}` takes {} argument(s), got {}",
+                name,
+                intrinsic.arity(),
+                args.len()
+            )));
+        }
+        let tmp = locals.lookup(MEM_ADDR_LOCAL).ok_or_else(|| {
+            WasmError::new(format!(
+                "`{}` is only available in functions compiled by compile_file",
+                name
+            ))
+        })?;
+        // Push an integer argument as an i32 in [0, 2^31), trapping otherwise.
+        let emit_u31 = |function: &mut wasm_encoder::Function,
+                        arg: &crate::ast::Expr|
+         -> Result<(), WasmError> {
+            self.emit_expression(function, arg, locals, loop_ctx, string_pool)?;
+            match self.infer_expression_type(arg, locals) {
+                ValType::I64 => {}
+                ValType::I32 => {
+                    function.instruction(&I::I64ExtendI32U);
+                }
+                other => {
+                    return Err(WasmError::new(format!(
+                        "`{}` takes integer addresses and sizes, got {:?}",
+                        name, other
+                    )))
+                }
+            }
+            function.instruction(&I::LocalTee(tmp));
+            function.instruction(&I::I64Const(0x7FFF_FFFF));
+            function.instruction(&I::I64GtU);
+            function.instruction(&I::If(BlockType::Empty));
+            function.instruction(&I::Unreachable);
+            function.instruction(&I::End);
+            function.instruction(&I::LocalGet(tmp));
+            function.instruction(&I::I32WrapI64);
+            Ok(())
+        };
+        let mem = |offset_align: u32| MemArg {
+            offset: 0,
+            align: offset_align,
+            memory_index: 0,
+        };
+
+        if intrinsic == Alloc {
+            let alloc = locals
+                .lookup_function(ALLOC_FUNC_NAME)
+                .ok_or_else(|| WasmError::new("Internal error: mem_alloc without the allocator"))?;
+            emit_u31(function, &args[0])?;
+            emit_u31(function, &args[1])?;
+            function.instruction(&I::Call(alloc));
+            function.instruction(&I::I64ExtendI32U);
+            return Ok(());
+        }
+
+        emit_u31(function, &args[0])?;
+        if let Some(value) = args.get(1) {
+            self.emit_expression(function, value, locals, loop_ctx, string_pool)?;
+            let ty = self.infer_expression_type(value, locals);
+            match (intrinsic, ty) {
+                (StoreF32, ValType::F64) => {}
+                (StoreF32, ValType::I64) => {
+                    function.instruction(&I::F64ConvertI64S);
+                }
+                (StoreU8 | StoreI32 | StoreI64, ValType::I64) => {}
+                (StoreU8 | StoreI32 | StoreI64, ValType::I32) => {
+                    function.instruction(&I::I64ExtendI32S);
+                }
+                (_, other) => {
+                    return Err(WasmError::new(format!(
+                        "`{}` cannot store a value of type {:?}",
+                        name, other
+                    )))
+                }
+            }
+        }
+        match intrinsic {
+            LoadU8 => function.instruction(&I::I64Load8U(mem(0))),
+            LoadI32 => function.instruction(&I::I64Load32S(mem(2))),
+            LoadI64 => function.instruction(&I::I64Load(mem(3))),
+            LoadF32 => {
+                function.instruction(&I::F32Load(mem(2)));
+                function.instruction(&I::F64PromoteF32)
+            }
+            StoreU8 => function.instruction(&I::I64Store8(mem(0))),
+            StoreI32 => function.instruction(&I::I64Store32(mem(2))),
+            StoreI64 => function.instruction(&I::I64Store(mem(3))),
+            StoreF32 => {
+                function.instruction(&I::F32DemoteF64);
+                function.instruction(&I::F32Store(mem(2)))
+            }
+            Alloc => unreachable!("handled above"),
+        };
         Ok(())
     }
 
@@ -3245,6 +3459,19 @@ impl WasmCompiler {
             }
             Expr::Call { callee, args } => {
                 match callee.as_ref() {
+                    // Raw memory intrinsic: mem_load_*/mem_store_*/mem_alloc
+                    Expr::Identifier(func_name) if MemIntrinsic::from_name(func_name).is_some() => {
+                        let intrinsic = MemIntrinsic::from_name(func_name).expect("checked");
+                        self.emit_mem_intrinsic(
+                            function,
+                            func_name,
+                            intrinsic,
+                            args,
+                            locals,
+                            loop_ctx,
+                            string_pool,
+                        )?;
+                    }
                     // Direct function call: func(args)
                     Expr::Identifier(func_name) => {
                         let host = self.host_imports.get(func_name);
@@ -3979,6 +4206,9 @@ impl WasmCompiler {
             }
             Expr::Call { callee, .. } => {
                 if let Expr::Identifier(func_name) = callee.as_ref() {
+                    if let Some(intrinsic) = MemIntrinsic::from_name(func_name) {
+                        return intrinsic.result().unwrap_or(ValType::I64);
+                    }
                     locals
                         .lookup_function_return_type(func_name)
                         .unwrap_or(ValType::I64)
@@ -4273,6 +4503,13 @@ impl WasmCompiler {
                 true
             }
 
+            // Memory loads and mem_alloc yield a value; stores do not
+            Expr::Call { callee, .. } if MemIntrinsic::is_call(expr) => matches!(
+                callee.as_ref(),
+                Expr::Identifier(name)
+                    if MemIntrinsic::from_name(name).is_some_and(|i| i.result().is_some())
+            ),
+
             // Other function calls - conservatively assume no value produced
             // This is safe for void functions, and for non-void functions
             // the value will remain on the stack (not dropped), which is
@@ -4323,11 +4560,44 @@ impl WasmCompiler {
     /// This is used to determine if memory needs to be allocated for the data section.
     #[allow(dead_code)]
     fn has_string_literals(declarations: &[crate::ast::Declaration]) -> bool {
-        use crate::ast::{Declaration, Expr, Literal, Statement, Stmt};
+        use crate::ast::{Expr, Literal};
+        Self::any_expr(declarations, &|e| {
+            matches!(e, Expr::Literal(Literal::String(_)))
+        })
+    }
 
-        fn check_expr(expr: &Expr) -> bool {
+    /// Whether any expression in a function body (free functions and gene
+    /// methods) satisfies `pred`.
+    fn any_expr(
+        declarations: &[crate::ast::Declaration],
+        pred: &dyn Fn(&crate::ast::Expr) -> bool,
+    ) -> bool {
+        use crate::ast::{Declaration, Statement};
+        declarations.iter().any(|decl| {
+            match decl {
+            Declaration::Gene(gene) => gene.statements.iter().any(|stmt| {
+                matches!(stmt, Statement::Function(func) if Self::function_any_expr(func, pred))
+            }),
+            Declaration::Function(func) => Self::function_any_expr(func, pred),
+            _ => false,
+        }
+        })
+    }
+
+    /// Whether any expression in the body of `func` satisfies `pred`.
+    fn function_any_expr(
+        func: &crate::ast::FunctionDecl,
+        pred: &dyn Fn(&crate::ast::Expr) -> bool,
+    ) -> bool {
+        use crate::ast::{Expr, Stmt};
+
+        fn any_in_expr(expr: &Expr, pred: &dyn Fn(&Expr) -> bool) -> bool {
+            let check_expr = |e: &Expr| any_in_expr(e, pred);
+            let check_stmt = |s: &Stmt| any_in_stmt(s, pred);
+            if pred(expr) {
+                return true;
+            }
             match expr {
-                Expr::Literal(Literal::String(_)) => true,
                 Expr::Binary { left, right, .. } => check_expr(left) || check_expr(right),
                 Expr::Unary { operand, .. } => check_expr(operand),
                 Expr::Call { callee, args, .. } => {
@@ -4375,7 +4645,9 @@ impl WasmCompiler {
             }
         }
 
-        fn check_stmt(stmt: &Stmt) -> bool {
+        fn any_in_stmt(stmt: &Stmt, pred: &dyn Fn(&Expr) -> bool) -> bool {
+            let check_expr = |e: &Expr| any_in_expr(e, pred);
+            let check_stmt = |s: &Stmt| any_in_stmt(s, pred);
             match stmt {
                 Stmt::Expr(e) | Stmt::Return(Some(e)) => check_expr(e),
                 Stmt::Let { value, .. } => check_expr(value),
@@ -4391,29 +4663,7 @@ impl WasmCompiler {
             }
         }
 
-        fn check_function(func: &crate::ast::FunctionDecl) -> bool {
-            func.body.iter().any(check_stmt)
-        }
-
-        for decl in declarations {
-            match decl {
-                Declaration::Gene(gene) => {
-                    // Check methods in gene statements
-                    for stmt in &gene.statements {
-                        if let Statement::Function(func) = stmt {
-                            if check_function(func) {
-                                return true;
-                            }
-                        }
-                    }
-                }
-                Declaration::Function(func) if check_function(func) => {
-                    return true;
-                }
-                _ => {}
-            }
-        }
-        false
+        func.body.iter().any(|s| any_in_stmt(s, pred))
     }
 }
 

@@ -4477,3 +4477,132 @@ sex fun count() -> i64 { return COUNT }
         assert_eq!(add.call(&mut store, (p, 2)).unwrap(), 42);
     }
 }
+
+// ============================================
+// Raw memory intrinsics (RFC 0004 D2 item 3)
+// ============================================
+
+/// `mem_load_*` / `mem_store_*` read and write little-endian values at an
+/// address; `mem_alloc` takes a buffer from the bump heap (0 on failure).
+/// Addresses are DOL integers and must lie in `[0, 2^31)` (§10.4), else the
+/// access traps instead of wrapping to another address.
+mod memory_intrinsics {
+    use metadol::parse_dol_file;
+    use metadol::wasm::WasmCompiler;
+    use wasmtime::{Engine, Instance, Module, Store, TypedFunc};
+
+    const SRC: &str = r#"
+fun fill(p: i64) -> i64 {
+    mem_store_i64(p, -2)
+    mem_store_i32(p + 8, 4294967295)
+    mem_store_u8(p + 12, 511)
+    mem_store_u8(p + 13, 7)
+    mem_store_f32(p + 16, 1.5)
+    mem_store_f32(p + 20, 3)
+    return mem_load_i64(p) + mem_load_i32(p + 8) * 10 + mem_load_u8(p + 12) * 100
+}
+fun load_f32(p: i64) -> f64 {
+    let v: f64 = mem_load_f32(p)
+    return v * 2.0
+}
+fun load_i64(p: i64) -> i64 { return mem_load_i64(p) }
+fun buf() -> i64 { return mem_alloc(64, 8) }
+fun huge() -> i64 { return mem_alloc(1000000000, 8) }
+"#;
+
+    struct Run {
+        store: Store<()>,
+        inst: Instance,
+    }
+
+    impl Run {
+        fn new(src: &str) -> (Run, Vec<String>) {
+            let file = parse_dol_file(src).expect("parse");
+            let mut compiler = WasmCompiler::new();
+            let wasm = compiler.compile_file(&file).expect("compile");
+            let routed = compiler.hir_routed_functions().to_vec();
+            let engine = Engine::default();
+            let module = Module::new(&engine, &wasm).expect("valid module");
+            let mut store = Store::new(&engine, ());
+            let inst = Instance::new(&mut store, &module, &[]).expect("instantiate");
+            (Run { store, inst }, routed)
+        }
+
+        fn func<P: wasmtime::WasmParams, R: wasmtime::WasmResults>(
+            &mut self,
+            name: &str,
+        ) -> TypedFunc<P, R> {
+            self.inst.get_typed_func(&mut self.store, name).unwrap()
+        }
+
+        fn mem(&mut self) -> Vec<u8> {
+            let m = self.inst.get_memory(&mut self.store, "memory").unwrap();
+            m.data(&self.store).to_vec()
+        }
+    }
+
+    #[test]
+    fn loads_and_stores_round_trip_little_endian() {
+        let (mut r, routed) = Run::new(SRC);
+        // Intrinsics are AST-only; the HIR emitter falls back.
+        assert!(routed.iter().all(|f| f != "fill"), "{routed:?}");
+        let p = r.func::<(), i64>("buf").call(&mut r.store, ()).unwrap();
+        assert!(p >= 1024 && p % 8 == 0, "{p}");
+        let fill = r.func::<i64, i64>("fill");
+        assert_eq!(fill.call(&mut r.store, p).unwrap(), -2 - 10 + 255 * 100);
+        let p = p as usize;
+        let mem = r.mem();
+        assert_eq!(&mem[p..p + 8], &(-2i64).to_le_bytes());
+        assert_eq!(&mem[p + 8..p + 12], &[0xFF; 4]);
+        assert_eq!(&mem[p + 12..p + 14], &[0xFF, 7]);
+        assert_eq!(&mem[p + 16..p + 20], &1.5f32.to_le_bytes());
+        assert_eq!(&mem[p + 20..p + 24], &3.0f32.to_le_bytes());
+        let load_f32 = r.func::<i64, f64>("load_f32");
+        assert_eq!(load_f32.call(&mut r.store, p as i64 + 16).unwrap(), 3.0);
+    }
+
+    #[test]
+    fn mem_alloc_bumps_and_returns_zero_when_exhausted() {
+        let (mut r, _) = Run::new(SRC);
+        let buf = r.func::<(), i64>("buf");
+        let a = buf.call(&mut r.store, ()).unwrap();
+        let b = buf.call(&mut r.store, ()).unwrap();
+        assert_eq!(b, a + 64);
+        let huge = r.func::<(), i64>("huge");
+        assert_eq!(huge.call(&mut r.store, ()).unwrap(), 0);
+        // A failed request leaves the heap usable.
+        assert_eq!(buf.call(&mut r.store, ()).unwrap(), b + 64);
+    }
+
+    /// Negative oracle: an address outside `[0, 2^31)` traps; it never
+    /// wraps onto a valid address such as 8.
+    #[test]
+    fn out_of_range_addresses_trap() {
+        let (mut r, _) = Run::new(SRC);
+        let load = r.func::<i64, i64>("load_i64");
+        for addr in [(1i64 << 32) + 8, -8, 1 << 31] {
+            let err = load.call(&mut r.store, addr).unwrap_err();
+            assert!(
+                format!("{err:?}").contains("unreachable"),
+                "{addr}: {err:?}"
+            );
+        }
+        // In range but past linear memory: the WASM bounds check traps.
+        assert!(load.call(&mut r.store, 70_000).is_err());
+        assert_eq!(load.call(&mut r.store, 2000).unwrap(), 0);
+    }
+
+    /// Negative oracle: intrinsic names are reserved.
+    #[test]
+    fn intrinsic_names_are_reserved_and_arity_checked() {
+        for src in [
+            "fun mem_load_i32(p: i64) -> i64 { return p }",
+            "fun f(p: i64) -> i64 { return mem_load_i32(p, 1) }",
+            "fun f(p: i64) -> i64 { return mem_alloc(8) }",
+        ] {
+            let file = parse_dol_file(src).expect("parse");
+            let err = WasmCompiler::new().compile_file(&file).unwrap_err();
+            assert!(err.message.contains("mem_"), "{src}: {}", err.message);
+        }
+    }
+}
