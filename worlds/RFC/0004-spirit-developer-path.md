@@ -70,9 +70,9 @@ Dependency order: `D0 ∥ D1a ∥ N1` → `D1b ∥ N2` → `D1c`, `N3` → `N4`,
 
 | Step | Owner | Deliverable | Exit / demo |
 |---|---|---|---|
-| D0 | DV | `world.dol` for cube and orrery (components, laws, manifest, tables); `build.rs` reads it via `metadol` and generates Rust consts. DOL becomes the world definition today, with no compiler changes | Same golden hashes; demos show the `.dol` source |
-| D1a | DV | vudo CLI: dol 0.8.3; world capabilities in manifest and CLI; `Sandbox` world accessor | `vudo run --capabilities world_render` accepted |
-| D1b | DV | `vudo new --template world`; `vudo run` world mode (`init` + frames/ticks, hash, `--replay`); real `vudo test` | Headless hash equals golden |
+| D0 ✅ | DV | Merged 2026-12-05 (dol #68 → `420e819`). `world.dol` for cube and orrery (components, laws, manifest, tables); `build.rs` reads it via `metadol` and generates Rust consts. DOL becomes the world definition today, with no compiler changes | Same golden hashes; demos show the `.dol` source |
+| D1a ✅ | DV | Merged 2026-12-05 (vudo #18 → `63c3b6d`). vudo CLI: dol 0.8.3; world capabilities in manifest and CLI; `Sandbox` world accessor | `vudo run --capabilities world_render` accepted |
+| D1b ✅ | DV | Merged 2026-12-05 (vudo #20 → `9f229ed`); shared driver `vudo_vm::world::driver::WorldDriver`. `vudo new --template world`; `vudo run` world mode (`init` + frames/ticks, hash, `--replay`); real `vudo test` | Headless hash equals golden |
 | D1c | DV | `vudo serve`: embedded browser player for the built wasm | Local play with HUD and replay |
 | D2 | DV | Compiler PRs: (1) `vudo_world_v1` import table, (2) exact `i32` at the boundary, (3) raw memory intrinsics, (4) reserved static region + B3, (5) output validation (B7) | `hello.dol` world runs in `vudo run`, `vudo serve`, native host; new demo |
 | D3 | DV | RFC 0003 §25 P0: fixed arrays/arenas, u16/u32, f32 stores, shift/bit ops (or hash import, an ABI decision), configurable memory, export visibility, emitter report (B8) | Cube in DOL reproduces the Rust cube golden hash |
@@ -140,4 +140,66 @@ Dependency order: `D0 ∥ D1a ∥ N1` → `D1b ∥ N2` → `D1c`, `N3` → `N4`,
 
 Each section below is added only after the step it documents has merged and the commands were run verbatim on a clean checkout.
 
-*(empty: D0 not yet landed)*
+### 6.1 Local: create, build, test and run a world (D0 + D1a + D1b)
+
+Verified 2026-12-05 on a clean machine directory, with vudo installed from git at `9f229ed`.
+
+**Prerequisites.** Rust with `rustup`. The template pins its toolchain (`rust-toolchain.toml`, 1.99.1 with the `wasm32-unknown-unknown` target); rustup installs it on first build.
+
+**Install vudo.**
+
+```
+cargo install --git https://github.com/univrs/vudo --rev 9f229ed vudo_cli --locked
+```
+
+**Create a world project.**
+
+```
+vudo new my-world --template world
+cd my-world
+```
+
+This scaffolds:
+
+| File | Purpose |
+|---|---|
+| `world.dol` | The world definition in DOL: module name and version, 60 Hz, exports, capabilities, budgets, component shapes and all content constants. `build.rs` turns it into Rust consts (D0) |
+| `src/` | The world's behaviour in Rust (Track A), until the compiler work (D2/D3) lets it move into DOL |
+| `manifest.toml` | The Spirit manifest: `abi = "vudo_world_v1"`, `[world]` exports and `fixed_hz`, `world_*` capabilities, `[presentation]` (C1) |
+| `vudo.toml` | The project file every command reads (C2): `[build]`, `[run]`, `[[test.golden]]` |
+| `tests/session.script.json` | A scripted input session used by `vudo run` and the goldens |
+
+**Build, test, run.**
+
+```
+vudo check      # validates the project (full DOL typecheck integration still pending)
+vudo build      # cargo → wasm32 → my-world.wasm (≈149 KB)
+vudo test       # replays each [[test.golden]] headless; exit 1 on any mismatch
+vudo run        # drives the [run] session headless, prints Tick and State hash
+vudo run --ticks 600
+```
+
+Expected `vudo test` output on the unmodified template:
+
+```
+golden scripted-session (script ./tests/session.script.json) ... ok (tick 634, b4bffdcbd52d42c1)
+golden idle-600-ticks (init + tick() x 600) ... ok (tick 601, a3c13a1817f94adc)
+Test result: ok. 2 passed, 0 failed, 2 total
+```
+
+Other `vudo run` sessions: `--frames N`, `--script FILE`, `--replay LOG.vcil`, `--save-log LOG.vcil`, and `--render` to run with rendering on (the state hash must not change).
+
+**Change the world.** Edit a value in `world.dol`, for example `has speed_raw: i32 = 16384` (double the cube's speed), then:
+
+```
+vudo build
+vudo test           # scripted-session FAILS (the cube moves differently); idle-600-ticks still passes
+vudo test --bless   # re-pins the goldens in vudo.toml to the new behaviour
+vudo test           # 2 passed
+```
+
+A mistake in `world.dol` fails the build with its location, e.g. `world.dol:97:3: cube.motion.speed_raw: expected an integer, found string "fast"`.
+
+**Determinism.** The state hash depends only on the world's rules and input, never on the host or on rendering. The same `.wasm` and input reach the same hash in `vudo run`, in the browser demos, in the native reference host and (after N4) on nexus nodes.
+
+**Not yet:** `vudo serve` (D1c, in progress), writing world behaviour in DOL (D2/D3), publishing and playing from nexus (D4c).
