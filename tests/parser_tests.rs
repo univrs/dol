@@ -1699,3 +1699,142 @@ fn test_parse_idiom_bracket_simple_literals() {
         _ => panic!("Expected IdiomBracket expression"),
     }
 }
+
+// ============================================================================
+// Binary operator associativity
+// ============================================================================
+
+/// Renders a binary-operator tree fully parenthesized so associativity is visible.
+fn assoc_shape(input: &str) -> String {
+    use metadol::ast::Expr;
+
+    fn render(expr: &Expr) -> String {
+        match expr {
+            Expr::Binary { left, op, right } => {
+                format!("({} {:?} {})", render(left), op, render(right))
+            }
+            Expr::Identifier(name) => name.clone(),
+            other => format!("{:?}", other),
+        }
+    }
+
+    let expr = Parser::new(input)
+        .parse_expr(0)
+        .unwrap_or_else(|e| panic!("failed to parse {:?}: {:?}", input, e));
+    render(&expr)
+}
+
+#[test]
+fn test_assoc_sub_then_add_is_left() {
+    assert_eq!(assoc_shape("a - b + c"), "((a Sub b) Add c)");
+}
+
+#[test]
+fn test_assoc_sub_chain_is_left() {
+    assert_eq!(assoc_shape("a - b - c"), "((a Sub b) Sub c)");
+}
+
+#[test]
+fn test_assoc_add_chain_is_left() {
+    assert_eq!(assoc_shape("a + b + c"), "((a Add b) Add c)");
+}
+
+#[test]
+fn test_assoc_mul_then_div_is_left() {
+    assert_eq!(assoc_shape("a * b / c"), "((a Mul b) Div c)");
+}
+
+#[test]
+fn test_assoc_div_then_mul_is_left() {
+    assert_eq!(assoc_shape("a / b * c"), "((a Div b) Mul c)");
+}
+
+#[test]
+fn test_assoc_div_chain_is_left() {
+    assert_eq!(assoc_shape("a / b / c"), "((a Div b) Div c)");
+}
+
+#[test]
+fn test_assoc_mod_chain_is_left() {
+    assert_eq!(assoc_shape("a % b % c"), "((a Mod b) Mod c)");
+}
+
+#[test]
+fn test_assoc_mixed_precedence() {
+    assert_eq!(assoc_shape("a + b * c - d"), "((a Add (b Mul c)) Sub d)");
+    assert_eq!(
+        assoc_shape("a * b - c / d + e"),
+        "(((a Mul b) Sub (c Div d)) Add e)"
+    );
+}
+
+#[test]
+fn test_assoc_logical_ops_are_left() {
+    assert_eq!(assoc_shape("a && b && c"), "((a And b) And c)");
+    assert_eq!(assoc_shape("a || b || c"), "((a Or b) Or c)");
+    assert_eq!(assoc_shape("a || b && c"), "(a Or (b And c))");
+}
+
+#[test]
+fn test_assoc_pipe_and_apply_are_left() {
+    assert_eq!(assoc_shape("x |> f |> g"), "((x Pipe f) Pipe g)");
+    assert_eq!(assoc_shape("f @ x @ y"), "((f Apply x) Apply y)");
+}
+
+#[test]
+fn test_assoc_right_assoc_operators_stay_right() {
+    // `^`, `>>`, `:=` and `implies` are specified as right-associative
+    // (docs/grammar.ebnf, src/pratt.rs).
+    assert_eq!(assoc_shape("a ^ b ^ c"), "(a Pow (b Pow c))");
+    assert_eq!(assoc_shape("f >> g >> h"), "(f Compose (g Compose h))");
+    assert_eq!(assoc_shape("a := b := c"), "(a Bind (b Bind c))");
+    assert_eq!(
+        assoc_shape("a implies b implies c"),
+        "(a Implies (b Implies c))"
+    );
+}
+
+#[test]
+fn test_assoc_power_binds_tighter_than_mul() {
+    assert_eq!(assoc_shape("a * b ^ c"), "(a Mul (b Pow c))");
+    assert_eq!(assoc_shape("a ^ b * c"), "((a Pow b) Mul c)");
+}
+
+#[test]
+fn test_assoc_cast_and_unary_minus_unchanged() {
+    use metadol::ast::Expr;
+    // `-a as T` keeps parsing as `-(a as T)`; `as` binds after `+`.
+    assert!(matches!(
+        Parser::new("-a as i64").parse_expr(0).unwrap(),
+        Expr::Unary { .. }
+    ));
+    assert!(matches!(
+        Parser::new("a + b as i64").parse_expr(0).unwrap(),
+        Expr::Binary { .. }
+    ));
+}
+
+/// Evaluates an integer expression with the tree-walking interpreter.
+fn eval_int(input: &str) -> i64 {
+    let expr = Parser::new(input).parse_expr(0).unwrap();
+    match metadol::Interpreter::new().eval(&expr).unwrap() {
+        metadol::Value::Int(n) => n,
+        other => panic!("expected Int for {:?}, got {:?}", input, other),
+    }
+}
+
+#[test]
+fn test_assoc_eval_left_assoc_arithmetic() {
+    assert_eq!(eval_int("10 - 1 - 1"), 8);
+    assert_eq!(eval_int("10 - 2 + 3"), 11);
+    assert_eq!(eval_int("100 / 10 / 2"), 5);
+    assert_eq!(eval_int("12 / 3 * 2"), 8);
+    assert_eq!(eval_int("17 % 7 % 2"), 1);
+    assert_eq!(eval_int("1 + 2 * 3 - 4"), 3);
+}
+
+#[test]
+fn test_assoc_eval_power_is_right_assoc() {
+    // 2 ^ (3 ^ 2) = 512, not (2 ^ 3) ^ 2 = 64.
+    assert_eq!(eval_int("2 ^ 3 ^ 2"), 512);
+}

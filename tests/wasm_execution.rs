@@ -306,6 +306,58 @@ exegesis { Adds two integers. }
 }
 
 #[test]
+fn test_compile_and_execute_left_assoc_arithmetic() {
+    // Additive and multiplicative operators associate to the left:
+    // `10 - 1 - 1` is `(10 - 1) - 1` = 8, not `10 - (1 - 1)` = 10.
+    let source = r#"
+fun sub_chain() -> i64 {
+    return 10 - 1 - 1
+}
+fun sub_add(a: i64, b: i64, c: i64) -> i64 {
+    return a - b + c
+}
+fun div_mul(a: i64, b: i64, c: i64) -> i64 {
+    return a / b * c
+}
+fun div_chain(a: i64, b: i64, c: i64) -> i64 {
+    return a / b / c
+}
+exegesis { Left-associative arithmetic. }
+"#;
+    let runtime = WasmRuntime::new().expect("Failed to create runtime");
+
+    // Single-declaration AST path.
+    let module = parse_file(source).expect("Failed to parse");
+    let wasm_bytes = WasmCompiler::new()
+        .compile(&module)
+        .expect("Compilation failed");
+    let mut wasm_module = runtime.load(&wasm_bytes).expect("Failed to load module");
+    let result = wasm_module.call("sub_chain", &[]).expect("Call failed");
+    assert_eq!(result.first().and_then(|v| v.i64()), Some(8));
+
+    // Whole-file path (free functions go through HIR emission).
+    let file = parse_dol_file(source).expect("Failed to parse");
+    let wasm_bytes = WasmCompiler::new()
+        .compile_file(&file)
+        .expect("Compilation failed");
+    let mut wasm_module = runtime.load(&wasm_bytes).expect("Failed to load module");
+
+    let mut call = |name: &str, args: &[i64]| {
+        let args: Vec<_> = args.iter().map(|&a| a.into()).collect();
+        wasm_module
+            .call(name, &args)
+            .expect("Call failed")
+            .first()
+            .and_then(|v| v.i64())
+    };
+
+    assert_eq!(call("sub_chain", &[]), Some(8));
+    assert_eq!(call("sub_add", &[10, 2, 3]), Some(11));
+    assert_eq!(call("div_mul", &[12, 3, 2]), Some(8));
+    assert_eq!(call("div_chain", &[100, 10, 2]), Some(5));
+}
+
+#[test]
 fn test_compile_and_execute_gene_method_with_field_access() {
     let source = r#"
 gene Counter {

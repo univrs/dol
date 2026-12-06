@@ -116,20 +116,20 @@ The full grammar is in [grammar.ebnf](grammar.ebnf).
 |---|---|---|
 | `implies` | (3, 2) | right. The lexer produces this token, but `make_binary_expr` rejects it, so it does not parse. |
 | `:=` | (10, 9) | right |
-| `\|>` | (21, 20) | left |
-| `@` (apply) | (31, 30) | left |
-| `>>` (compose) | (40, 41) | right |
-| `->` | (50, 51) | right |
+| `\|>` | (20, 21) | left |
+| `@` (apply) | (30, 31) | left |
+| `>>` (compose) | (41, 40) | right |
+| `->` | (51, 50) | right |
 | `..` (range) | (55, 55) | non-associative |
-| `\|\|` | (61, 60) | left |
-| `&&` | (71, 70) | left |
+| `\|\|` | (60, 61) | left |
+| `&&` | (70, 71) | left |
 | `==` `!=` | (80, 80) | non-associative |
 | `<` `<=` `>` `>=` | (90, 90) | non-associative |
-| `+` `-` | (101, 100) | left |
-| `*` `/` `%` | (111, 110) | left |
-| `^` | (120, 121) | right |
-| `as` | (131, 130) | left |
-| `.` | (141, 140) | left |
+| `+` `-` | (100, 101) | left |
+| `*` `/` `%` | (110, 111) | left |
+| `^` | (121, 120) | right |
+| `as` | (130, 131) | left |
+| `.` | (140, 141) | left |
 
 Prefix: `-`, `!`, `*` (130); `'` quote, `?` reflect (135). The parser also handles `!{ … }` (eval), `[| … |]` (idiom
 brackets), `#name(…)` (macro call), lambdas `|x: T| expr`, and the postfix `?` (try) operator.

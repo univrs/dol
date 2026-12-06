@@ -335,21 +335,22 @@ statement        = ( 'let' | 'val' ) , ( name | '_' ) , [ ':' , type ] , [ '=' ,
 (* 7. Expressions (Pratt parser, src/pratt.rs)                      *)
 (* ================================================================ *)
 
-(* Binary operators, loosest to tightest (left/right binding power):
+(* Binary operators, loosest to tightest (left/right binding power;
+   left < right is left-assoc, left > right is right-assoc):
      :=          bind                  (10, 9)    right-assoc
-     |>          pipe                  (21, 20)   left-assoc
-     @           apply                 (31, 30)   left-assoc
-     >>          compose               (40, 41)   right-assoc
+     |>          pipe                  (20, 21)   left-assoc
+     @           apply                 (30, 31)   left-assoc
+     >>          compose               (41, 40)   right-assoc
      ..          range                 (55, 55)
-     || ( or )   logical or            (61, 60)   left-assoc
-     && & ( and) logical and           (71, 70)   left-assoc
+     || ( or )   logical or            (60, 61)   left-assoc
+     && & ( and) logical and           (70, 71)   left-assoc
      == !=       equality              (80, 80)
      < <= > >=   comparison            (90, 90)
-     + -         additive              (101, 100) left-assoc
-     * / %       multiplicative        (111, 110) left-assoc
-     ^           power                 (120, 121) right-assoc
-     as          cast (right side is a type)  (131, 130)
-     .           member access         (141, 140)
+     + -         additive              (100, 101) left-assoc
+     * / %       multiplicative        (110, 111) left-assoc
+     ^           power                 (121, 120) right-assoc
+     as          cast (right side is a type)  (130, 131)
+     .           member access         (140, 141)
    `implies` and `->` have binding powers in src/pratt.rs but are rejected when
    building the expression ("invalid binary operator").
    Prefix operators: - (neg), ! (not), * (deref) at 130; ' (quote), '' (quasi-quote),
