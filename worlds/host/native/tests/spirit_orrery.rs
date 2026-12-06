@@ -420,6 +420,7 @@ fn o01_imports_and_exports_are_exact() {
             "snapshot_ptr",
             "state_hash_ptr",
             "tick",
+            "world_id_ptr",
             "world_tick"
         ]
     );
@@ -631,6 +632,51 @@ fn o07_inspector_frame_matches_golden() {
     assert_eq!(o.inspect(), f);
     let digest: [u8; 32] = Sha256::digest(&f).into();
     assert_golden("spirit_orrery/inspector_frame_t121_sha256.hex", &digest);
+}
+
+/// Optional `world_id_ptr` export (world.core.v1 notes, RFC 0003 §9.2):
+/// the 32 raw bytes of the WorldId the kernel derives from the manifest,
+/// 0 before `init`. Presentation of provenance only: reading it never
+/// changes the hash, and it is the same after a session and a restore.
+#[test]
+fn o08_world_id_ptr_is_the_kernel_world_id() {
+    let kernel = orrery_spirit::world::manifest().world_id();
+    assert_eq!(kernel, orrery_spirit::world::new_world().world_id());
+    // Before init: 0 (no world yet).
+    let engine = Engine::default();
+    let linker = new_linker(&engine).unwrap();
+    let module = Module::new(&engine, wasm_bytes()).unwrap();
+    let mut store = Store::new(
+        &engine,
+        HostState::new(CapabilityPolicy::grant_all(), HostConfig::default()),
+    );
+    let instance = linker.instantiate(&mut store, &module).unwrap();
+    let f = instance
+        .get_typed_func::<(), i32>(&mut store, "world_id_ptr")
+        .unwrap();
+    assert_eq!(f.call(&mut store, ()).unwrap(), 0);
+
+    let mut o = Orrery::boot(CapabilityPolicy::grant_all(), &[]);
+    let id = |o: &mut Orrery| -> [u8; 32] {
+        let p = o.call("world_id_ptr");
+        assert!(p > 0);
+        o.mem(p, 32).try_into().unwrap()
+    };
+    assert_eq!(id(&mut o), kernel.0);
+    // The VCIL header carries the same WorldId (bytes 16..48).
+    assert_eq!(o.input_log()[16..48], kernel.0);
+    let snap = o.snapshot();
+    let (mut s, _) = run(CapabilityPolicy::grant_all(), &[], 0);
+    let hash = s.hash();
+    assert_eq!(id(&mut s), kernel.0);
+    assert_eq!(
+        s.hash(),
+        hash,
+        "reading world_id_ptr never changes the hash"
+    );
+    s.put_scratch(&snap);
+    assert_eq!(s.call1("restore", snap.len() as i32), 0);
+    assert_eq!(id(&mut s), kernel.0);
 }
 
 /// RFC 0004 D0: `world.dol` declares exactly the module's exports (plus its

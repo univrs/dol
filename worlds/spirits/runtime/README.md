@@ -5,7 +5,7 @@ Shared runtime for world Spirits (RFC 0003 P5). A world Spirit is a `vudo_world_
 | Module | Provides |
 |---|---|
 | `spirit` | `Content` trait; `Runtime<C, H>`: the guest-owned §3.5 fixed-step loop in `frame()`, input polling, VCIL logging, snapshot / restore / in-guest replay, packet submission, capability-failure behaviour |
-| `export` | `export_spirit!(Type)`: the 17 `world.core.v1` exports (wasm32 only) |
+| `export` | `export_spirit!(Type)`: the 18 `world.core.v1` exports, including the optional `world_id_ptr` (wasm32 only) |
 | `wasm` | the six `vudo_world_v1` imports (wasm32 only) |
 | `host` | `Imports` (the host calls) and `Gpu` (mesh/material creation), so `Runtime` also runs natively against `fake::FakeHost` |
 | `input` | `host_input_poll` decoding, `InputEvent` kinds, HID usage IDs, held `Keys` |
@@ -70,6 +70,7 @@ Every pointer stays valid until the next call into the guest. Exports must not b
 | `frame` | `() -> i32` | Polls input, then runs the §3.5 accumulator from `host_time_monotonic_us`: 250 ms clamp, at most `max_catchup_steps` ticks, owed whole ticks beyond that dropped. Then builds, submits and releases one RenderPacket with the interpolation alpha. Without a clock it runs no tick and uses alpha 1. Returns 0 even when rendering is unavailable. |
 | `state_hash_ptr` | `() -> i32` | 32-byte committed state hash (0 before `init`) |
 | `world_tick` | `() -> i64` | committed tick (−1 before `init`) |
+| `world_id_ptr` | `() -> i32` | optional (vudo-world-v1.toml world.core.v1 notes): the 32-byte WorldId the kernel derived from the manifest (RFC 0003 §9.2), the same bytes as the `VCIL` header; 0 before `init`. Hosts must not require it. |
 | `snapshot` | `() -> i32` | captures the canonical snapshot and returns its length |
 | `snapshot_ptr` | `() -> i32` | bytes of the last `snapshot()` |
 | `scratch_ptr` | `(len: i32) -> i32` | a guest buffer of `len` bytes (≤ 64 MiB) for the host to fill before `restore` / `set_replay`; 0 for a bad length |

@@ -101,6 +101,7 @@ pub struct Runtime<C: Content, H: Imports> {
     frame_id: u64,
     input_buf: Vec<u64>,
     hash: [u8; 32],
+    world_id: [u8; 32],
     snapshot: Vec<u8>,
     scratch: Vec<u8>,
     replay: Vec<LogRecord>,
@@ -120,7 +121,8 @@ impl<C: Content, H: Imports> Runtime<C, H> {
     /// resources. Render failure is not an init failure.
     pub fn init(host: H) -> Result<Runtime<C, H>, i32> {
         let mut world = C::new_world();
-        let mut log = InputLog::new(C::LOG_VERSION, world.world_id());
+        let world_id = world.world_id();
+        let mut log = InputLog::new(C::LOG_VERSION, world_id);
         let genesis = C::genesis();
         apply::<C>(&mut world, &genesis).map_err(|_| INTERNAL_ERROR)?;
         log.push(&genesis);
@@ -140,6 +142,7 @@ impl<C: Content, H: Imports> Runtime<C, H> {
             frame_id: 0,
             input_buf: vec![0; INPUT_WORDS],
             hash,
+            world_id: world_id.0,
             snapshot: Vec::new(),
             scratch: Vec::new(),
             replay: Vec::new(),
@@ -292,6 +295,13 @@ impl<C: Content, H: Imports> Runtime<C, H> {
     /// lives).
     pub fn state_hash(&self) -> &[u8; 32] {
         &self.hash
+    }
+
+    /// The 32-byte WorldId the kernel derived from the manifest (RFC 0003
+    /// §9.2; stable address while the runtime lives). A restore cannot
+    /// change it: snapshots of another world are rejected.
+    pub fn world_id(&self) -> &[u8; 32] {
+        &self.world_id
     }
 
     /// Committed tick.

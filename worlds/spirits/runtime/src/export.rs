@@ -60,6 +60,12 @@ macro_rules! export_spirit {
             pub extern "C" fn state_hash_ptr() -> i32 {
                 with(0, |s| ptr(s.state_hash().as_ptr()))
             }
+            /// Pointer to the 32-byte WorldId (RFC 0003 §9.2), 0 before
+            /// init. Optional world.core.v1 export (provenance display).
+            #[no_mangle]
+            pub extern "C" fn world_id_ptr() -> i32 {
+                with(0, |s| ptr(s.world_id().as_ptr()))
+            }
             /// Committed world tick, -1 before init.
             #[no_mangle]
             pub extern "C" fn world_tick() -> i64 {

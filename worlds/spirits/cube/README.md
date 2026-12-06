@@ -60,6 +60,7 @@ The cube does not call `host_pointer_lock`, `host_capability_query`, `host_gpu_d
 | `frame` | `() -> i32` | Polls input, advances the §3.5 accumulator from `host_time_monotonic_us` (running 0 to 4 ticks), then builds, submits and releases one RenderPacket with the interpolation alpha. Returns 0, including when rendering is unavailable. Returns -6 if a tick failed. |
 | `state_hash_ptr` | `() -> i32` | Pointer to the 32-byte committed state hash (`SPEC.md` §3.4). 0 before `init`. |
 | `world_tick` | `() -> i64` | Committed tick. -1 before `init`. |
+| `world_id_ptr` | `() -> i32` | Optional. Pointer to the 32-byte WorldId (RFC 0003 §9.2, the `VCIL` header's `world_id`). 0 before `init`. |
 | `snapshot` | `() -> i32` | Captures the canonical snapshot (`SPEC.md` §3) and returns its length. -6 before `init`. |
 | `snapshot_ptr` | `() -> i32` | Pointer to the bytes from the last `snapshot()`. |
 | `input_log_ptr` | `() -> i32` | Pointer to the `VCIL` kernel-input log (below). |
