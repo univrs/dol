@@ -227,6 +227,23 @@ impl MemIntrinsic {
 #[cfg(feature = "wasm-compile")]
 const MEM_ADDR_LOCAL: &str = "__mem_addr";
 
+/// Validate an emitted module (B7, RFC 0004 D2 item 5).
+///
+/// The compiler never returns bytes that fail WASM validation: an emitter
+/// gap that produces an invalid module is reported as an error instead.
+#[cfg(feature = "wasm-compile")]
+fn validate_module(bytes: Vec<u8>) -> Result<Vec<u8>, WasmError> {
+    wasmparser::Validator::new()
+        .validate_all(&bytes)
+        .map_err(|e| {
+            WasmError::new(format!(
+                "emitted module failed validation: {e} (an unsupported construct was lowered \
+                 incorrectly; this is a compiler bug, not a runtime failure)"
+            ))
+        })?;
+    Ok(bytes)
+}
+
 /// Context for tracking loop control flow depths.
 ///
 /// WASM uses relative block depths for `br` (break) instructions. When control
@@ -575,7 +592,10 @@ impl LocalsTable {
     /// Returns true if the variable is stored as i32 (e.g., enum types)
     /// but needs to participate in i64 operations.
     fn needs_widening(&self, name: &str) -> bool {
+        // A string is an i32 pointer and stays one (B7 exposed `return s`
+        // for a `String` param widening it to i64).
         matches!(self.wasm_types.get(name), Some(wasm_encoder::ValType::I32))
+            && self.lookup_dol_type(name) != Some("String")
     }
 
     /// Get the locals declaration for the WASM Function constructor.
@@ -1298,7 +1318,7 @@ impl WasmCompiler {
             wasm_module.section(&data);
         }
 
-        Ok(wasm_module.finish())
+        validate_module(wasm_module.finish())
     }
 
     /// Compile a complete DOL file containing multiple declarations.
@@ -1880,7 +1900,7 @@ impl WasmCompiler {
             wasm_module.section(&data);
         }
 
-        Ok(wasm_module.finish())
+        validate_module(wasm_module.finish())
     }
 
     /// Register gene layouts in dependency order (parents before children).
@@ -4983,14 +5003,27 @@ mod tests {
             name: "get_origin".to_string(),
             type_params: None,
             params: vec![],
-            return_type: Some(TypeExpr::Named("i32".to_string())), // Returns pointer
-            body: vec![Stmt::Return(Some(Expr::StructLiteral {
-                type_name: "Point".to_string(),
-                fields: vec![
-                    ("x".to_string(), Expr::Literal(Literal::Int(0))),
-                    ("y".to_string(), Expr::Literal(Literal::Int(0))),
-                ],
-            }))],
+            // Returns a field of the struct: an `i32` return of the struct
+            // pointer itself never validated (i32 is an i64 inside the
+            // module), which output validation (B7) now reports.
+            return_type: Some(TypeExpr::Named("i64".to_string())),
+            body: vec![
+                Stmt::Let {
+                    name: "p".to_string(),
+                    type_ann: None,
+                    value: Expr::StructLiteral {
+                        type_name: "Point".to_string(),
+                        fields: vec![
+                            ("x".to_string(), Expr::Literal(Literal::Int(0))),
+                            ("y".to_string(), Expr::Literal(Literal::Int(0))),
+                        ],
+                    },
+                },
+                Stmt::Return(Some(Expr::Member {
+                    object: Box::new(Expr::Identifier("p".to_string())),
+                    field: "x".to_string(),
+                })),
+            ],
             exegesis: "Creates origin point".to_string(),
             span: Span::default(),
             attributes: Vec::new(),

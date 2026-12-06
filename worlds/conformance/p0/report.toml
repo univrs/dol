@@ -174,8 +174,9 @@ evidence = "worlds_p0_probes::p0_03_if_else_both_return_emits_invalid_module_bug
 
 [[bug]]
 id = "B7"
-summary = "compile_file returns Ok for modules that fail validation (B4-B6); no validation pass before returning bytes"
-evidence = "worlds_p0_probes::invalid_module helper usage in B4-B6 tests"
+status = "fixed"
+summary = "compile_file returned Ok for modules that fail validation (B4-B6); there was no validation pass before returning bytes. Fixed in RFC 0004 D2 (5): compile_file and compile run wasmparser validation on every emitted module and return Err (\"emitted module failed validation\") instead. B4 and B6 remain, but now surface as compile errors."
+evidence = "worlds_p0_probes::invalid_module helper usage in B4-B6 tests; tests/wasm_execution.rs output_validation"
 
 [[bug]]
 id = "B8"

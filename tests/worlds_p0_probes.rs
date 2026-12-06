@@ -54,13 +54,21 @@ fn build(src: &str, path: Path) -> Compiled {
     c
 }
 
-/// Compile, then return the validation error. Panics if compilation fails
-/// or the module validates.
+/// Compile a source the emitters lower to invalid WASM, and return the
+/// validation error. At P0 `compile_file` returned `Ok` with the invalid
+/// bytes (B7). Since RFC 0004 D2 (5) it validates its output, so this is
+/// always a compile error from validation. Panics on `Ok` or on any other
+/// error.
 fn invalid_module(src: &str, path: Path) -> String {
-    let c = compile(src, path).unwrap_or_else(|e| panic!("{path:?}: compile failed: {e}"));
-    match Module::new(&Engine::default(), &c.wasm) {
-        Ok(_) => panic!("{path:?}: expected an invalid module"),
-        Err(e) => format!("{e:#}"),
+    match compile(src, path) {
+        Ok(c) => panic!(
+            "{path:?}: expected a validation error, got Ok (module valid: {})",
+            Module::new(&Engine::default(), &c.wasm).is_ok()
+        ),
+        Err(e) => {
+            assert!(e.contains("failed validation"), "{path:?}: {e}");
+            e
+        }
     }
 }
 
@@ -213,7 +221,8 @@ fn p0_03_f32_signature_is_widened_to_f64_on_hir() {
 }
 
 /// Compiler bug: the AST emitter widens the f32 signature to f64 but emits
-/// `f32.add`, so `compile_file` returns a module that does not validate.
+/// `f32.add`, so the module does not validate (since B7 was fixed,
+/// `compile_file` reports that as an error).
 #[test]
 fn p0_03_f32_arith_on_ast_emits_invalid_module_bug() {
     let err = invalid_module("fun f(a: f32, b: f32) -> f32 { return a + b }", Path::Ast);
@@ -277,7 +286,10 @@ fn p0_03_if_else_both_return_emits_invalid_module_bug() {
             let err = invalid_module(src, path);
             assert!(err.contains("nothing on stack"), "{path:?}: {err}");
         }
-        assert_eq!(compile(src, Path::Hir).unwrap().hir_routed, ["f"]);
+        let file = parse_dol_file(src).unwrap();
+        let mut compiler = WasmCompiler::new();
+        assert!(compiler.compile_file(&file).is_err());
+        assert_eq!(compiler.hir_routed_functions(), ["f"]);
     }
 }
 

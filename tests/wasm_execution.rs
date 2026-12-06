@@ -4746,3 +4746,50 @@ fun big() -> i64 { return mem_alloc(150000, 8) }
         }
     }
 }
+
+// ============================================
+// Output validation (RFC 0004 D2 item 5, B7)
+// ============================================
+
+/// Every module the compiler returns as `Ok` validates. A source the
+/// emitters lower incorrectly is an `Err`, never invalid bytes.
+mod output_validation {
+    use metadol::wasm::WasmCompiler;
+    use metadol::{parse_dol_file, parse_file};
+
+    /// B6: a trailing if/else whose branches both `return`.
+    const IF_ELSE_RETURN: &str =
+        "fun pick(c: bool) -> i64 {\n if c { return 1 } else { return 2 }\n}\n";
+
+    #[test]
+    fn compile_file_rejects_an_invalid_module() {
+        for hir in [true, false] {
+            let file = parse_dol_file(IF_ELSE_RETURN).expect("parse");
+            let err = WasmCompiler::new()
+                .with_hir_emitter(hir)
+                .compile_file(&file)
+                .unwrap_err();
+            assert!(
+                err.message.contains("failed validation"),
+                "hir={hir}: {}",
+                err.message
+            );
+        }
+    }
+
+    /// B4 through the single-declaration `compile` path: f32 params on the
+    /// AST emitter.
+    #[test]
+    fn compile_rejects_an_invalid_module() {
+        let decl = parse_file("fun f(a: f32) -> f32 { return a + 1.5 }").expect("parse");
+        let err = WasmCompiler::new().compile(&decl).unwrap_err();
+        assert!(err.message.contains("failed validation"), "{}", err.message);
+    }
+
+    #[test]
+    fn valid_modules_are_unchanged() {
+        let file = parse_dol_file("fun add(a: i64, b: i64) -> i64 { return a + b }").unwrap();
+        let wasm = WasmCompiler::new().compile_file(&file).unwrap();
+        assert_eq!(&wasm[0..4], b"\0asm");
+    }
+}
