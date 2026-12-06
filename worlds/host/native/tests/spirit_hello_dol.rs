@@ -10,10 +10,16 @@
 //! must validate. The final state hash is pinned in
 //! `worlds/conformance/spirit_hello_dol/`, and it must not depend on render
 //! availability.
+//!
+//! hello-dol 0.2.0 (RFC 0004 D3a) computes its state hash with SHA-256
+//! written in DOL: `SHA-256("vudo.world.state.v1" || 0x00 || "HDOL" ||
+//! major u16 1 || minor u16 0 || TICK u64 || POS i64 || PRESSES u64)`, all
+//! little-endian. `h05` recomputes it here with `sha2`.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use sha2::{Digest, Sha256};
 use vudo_world_host_native::abi::spec;
 use vudo_world_host_native::handles::decode;
 use vudo_world_host_native::host::{Clock, ManualClock};
@@ -21,7 +27,7 @@ use vudo_world_host_native::linker::{new_linker, MODULE};
 use vudo_world_host_native::{
     CapabilityPolicy, Decision, Family, HostConfig, HostState, InputEvent,
 };
-use wasmtime::{Engine, ExternType, Instance, Module, Store};
+use wasmtime::{Config, Engine, ExternType, Instance, Module, Store};
 
 const KEY_DOWN: u16 = 1;
 const KEY_UP: u16 = 2;
@@ -128,6 +134,32 @@ impl Hello {
     fn world_tick(&mut self) -> i64 {
         self.call_i64("world_tick")
     }
+
+    /// The 52 bytes the guest hashed (`state_bytes_ptr`).
+    fn state_bytes(&mut self) -> [u8; STATE_LEN] {
+        let p = self.call("state_bytes_ptr") as usize;
+        let m = self.instance.get_memory(&mut self.store, "memory").unwrap();
+        m.data(&self.store)[p..p + STATE_LEN].try_into().unwrap()
+    }
+}
+
+/// Length of hello-dol's hashed state: tag, separator, body.
+const STATE_LEN: usize = 52;
+
+/// hello-dol's state record, built independently of the guest.
+fn state_record(tick: u64, pos: i64, presses: u64) -> Vec<u8> {
+    let mut b = b"vudo.world.state.v1\0HDOL".to_vec();
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&0u16.to_le_bytes());
+    b.extend_from_slice(&tick.to_le_bytes());
+    b.extend_from_slice(&pos.to_le_bytes());
+    b.extend_from_slice(&presses.to_le_bytes());
+    assert_eq!(b.len(), STATE_LEN);
+    b
+}
+
+fn sha256(b: &[u8]) -> [u8; 32] {
+    Sha256::digest(b).into()
 }
 
 /// 600 frames with uneven frame times, one 300 ms hitch (clamped to 250 ms,
@@ -266,4 +298,61 @@ fn h04_headless_ticks_match_golden_and_are_deterministic() {
     assert_eq!(a.world_tick(), 600);
     assert_eq!(a.hash(), b.hash());
     assert_golden("spirit_hello_dol/ticks_600_state_hash.hex", &a.hash());
+}
+
+/// The guest hash is SHA-256 of the documented state record, recomputed in
+/// Rust: from scratch for states known without the guest (init, headless
+/// ticks), and from the guest's exported state bytes for the scripted
+/// session (whose fields are checked for layout and range).
+#[test]
+fn h05_state_hash_is_sha256_of_the_state_record() {
+    let mut hello = Hello::boot(CapabilityPolicy::grant_all(), &[Family::Render]);
+    assert_eq!(hello.state_bytes().to_vec(), state_record(0, 0, 0));
+    assert_eq!(hello.hash(), sha256(&state_record(0, 0, 0)));
+    for t in 1..=600u64 {
+        assert_eq!(hello.call("tick"), 0);
+        if t % 60 == 0 {
+            assert_eq!(hello.hash(), sha256(&state_record(t, 0, 0)), "tick {t}");
+        }
+    }
+    assert_eq!(hello.state_bytes().to_vec(), state_record(600, 0, 0));
+
+    let mut scripted = run(CapabilityPolicy::grant_all(), &[]);
+    let bytes = scripted.state_bytes();
+    let tick = u64::from_le_bytes(bytes[28..36].try_into().unwrap());
+    let pos = i64::from_le_bytes(bytes[36..44].try_into().unwrap());
+    let presses = u64::from_le_bytes(bytes[44..52].try_into().unwrap());
+    assert_eq!(tick, 621);
+    assert_eq!(tick as i64, scripted.world_tick());
+    assert!((-60..=60).contains(&pos), "{pos}");
+    // Key downs: D, W, A, A (the focus loss is not a key press).
+    assert_eq!(presses, 4);
+    assert_eq!(bytes.to_vec(), state_record(tick, pos, presses));
+    assert_eq!(scripted.hash(), sha256(&bytes));
+}
+
+/// Fuel for `init` + 600 headless ticks (Wasmtime fuel, about one unit per
+/// WASM instruction). hello-dol 0.1.0 used 75,974 here; SHA-256 in DOL
+/// costs about 24k per tick. The node budget is 50,000,000.
+#[test]
+fn h06_headless_fuel_stays_well_under_budget() {
+    let mut config = Config::new();
+    config.consume_fuel(true);
+    let engine = Engine::new(&config).unwrap();
+    let linker = new_linker(&engine).unwrap();
+    let module = Module::new(&engine, wasm_bytes()).unwrap();
+    let state = HostState::new(CapabilityPolicy::grant_all(), HostConfig::default());
+    let mut store = Store::new(&engine, state);
+    let budget = 50_000_000;
+    store.set_fuel(budget).unwrap();
+    let instance = linker.instantiate(&mut store, &module).unwrap();
+    for name in std::iter::once("init").chain(std::iter::repeat_n("tick", 600)) {
+        let f = instance
+            .get_typed_func::<(), i32>(&mut store, name)
+            .unwrap();
+        assert_eq!(f.call(&mut store, ()).unwrap(), 0);
+    }
+    let used = budget - store.get_fuel().unwrap();
+    println!("hello-dol fuel, init + 600 ticks: {used}");
+    assert!(used < budget / 2, "{used}");
 }

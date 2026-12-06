@@ -3,6 +3,7 @@
 //! This module provides standard library functions available
 //! in the DOL runtime environment.
 
+use crate::bitops::BitIntrinsic;
 use crate::eval::value::{EvalError, Value};
 
 #[cfg(test)]
@@ -18,8 +19,27 @@ pub fn call_builtin(name: &str, args: &[Value]) -> Result<Value, EvalError> {
         "pop" => builtin_pop(args),
         "keys" => builtin_keys(args),
         "values" => builtin_values(args),
-        _ => Err(EvalError::new(format!("unknown builtin: {}", name))),
+        _ => match BitIntrinsic::from_name(name) {
+            Some(op) => builtin_bits(op, args),
+            None => Err(EvalError::new(format!("unknown builtin: {}", name))),
+        },
     }
+}
+
+/// Integer shift / bitwise built-ins (`shl`, `rotr32`, `wrap32`, ...), with
+/// the same semantics as the WASM backend (see [`BitIntrinsic`]).
+fn builtin_bits(op: BitIntrinsic, args: &[Value]) -> Result<Value, EvalError> {
+    if args.len() != op.arity() {
+        return Err(EvalError::arity_mismatch(op.arity(), args.len()));
+    }
+    let ints = args
+        .iter()
+        .map(|v| match v {
+            Value::Int(n) => Ok(*n),
+            other => Err(EvalError::type_error("Int", other.type_name())),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Value::Int(op.eval(&ints)))
 }
 
 /// print(value) - Prints a value to stdout.

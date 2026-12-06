@@ -37,6 +37,8 @@
 #[cfg(feature = "wasm-compile")]
 use crate::ast::Declaration;
 #[cfg(feature = "wasm-compile")]
+use crate::bitops::BitIntrinsic;
+#[cfg(feature = "wasm-compile")]
 use crate::wasm::alloc::BumpAllocator;
 #[cfg(feature = "wasm-compile")]
 use crate::wasm::host_abi;
@@ -1382,6 +1384,16 @@ impl WasmCompiler {
                 f.func.name
             )));
         }
+        // So are the bit built-ins (RFC 0004 D3a)
+        if let Some(f) = functions
+            .iter()
+            .find(|f| BitIntrinsic::from_name(&f.func.name).is_some())
+        {
+            return Err(WasmError::new(format!(
+                "`{}` is a reserved bit built-in and cannot be redefined",
+                f.func.name
+            )));
+        }
         let uses_mem_intrinsics = Self::any_expr(&declarations, &MemIntrinsic::is_call);
 
         // Allow modules with only imports (no local functions)
@@ -2511,6 +2523,51 @@ impl WasmCompiler {
         Ok(())
     }
 
+    /// Emit an integer bit built-in call (see [`BitIntrinsic`]).
+    #[allow(clippy::too_many_arguments)]
+    fn emit_bit_intrinsic(
+        &self,
+        function: &mut wasm_encoder::Function,
+        name: &str,
+        op: BitIntrinsic,
+        args: &[crate::ast::Expr],
+        locals: &LocalsTable,
+        loop_ctx: LoopContext,
+        string_pool: &StringPool,
+    ) -> Result<(), WasmError> {
+        use wasm_encoder::{Instruction as I, ValType};
+        if args.len() != op.arity() {
+            return Err(WasmError::new(format!(
+                "`{}` takes {} argument(s), got {}",
+                name,
+                op.arity(),
+                args.len()
+            )));
+        }
+        for arg in args {
+            self.emit_expression(function, arg, locals, loop_ctx, string_pool)?;
+            match self.infer_expression_type(arg, locals) {
+                ValType::I64 => {}
+                ValType::I32 => {
+                    function.instruction(&I::I64ExtendI32S);
+                }
+                other => {
+                    return Err(WasmError::new(format!(
+                        "`{}` takes integer arguments, got {:?}",
+                        name, other
+                    )))
+                }
+            }
+            for i in op.arg_instructions() {
+                function.instruction(i);
+            }
+        }
+        for i in op.op_instructions() {
+            function.instruction(&i);
+        }
+        Ok(())
+    }
+
     /// Whether a declared return type means "no value" (`Void` / `()`).
     fn is_void_type(type_expr: &crate::ast::TypeExpr) -> bool {
         matches!(type_expr, crate::ast::TypeExpr::Named(n)
@@ -3622,6 +3679,19 @@ impl WasmCompiler {
                             string_pool,
                         )?;
                     }
+                    // Integer bit built-in: shl/shr_u/.../rotr32/wrap32
+                    Expr::Identifier(func_name) if BitIntrinsic::from_name(func_name).is_some() => {
+                        let op = BitIntrinsic::from_name(func_name).expect("checked");
+                        self.emit_bit_intrinsic(
+                            function,
+                            func_name,
+                            op,
+                            args,
+                            locals,
+                            loop_ctx,
+                            string_pool,
+                        )?;
+                    }
                     // Direct function call: func(args)
                     Expr::Identifier(func_name) => {
                         let host = self.host_imports.get(func_name);
@@ -4359,6 +4429,9 @@ impl WasmCompiler {
                     if let Some(intrinsic) = MemIntrinsic::from_name(func_name) {
                         return intrinsic.result().unwrap_or(ValType::I64);
                     }
+                    if BitIntrinsic::from_name(func_name).is_some() {
+                        return ValType::I64;
+                    }
                     locals
                         .lookup_function_return_type(func_name)
                         .unwrap_or(ValType::I64)
@@ -4659,6 +4732,14 @@ impl WasmCompiler {
                 Expr::Identifier(name)
                     if MemIntrinsic::from_name(name).is_some_and(|i| i.result().is_some())
             ),
+
+            // Bit built-ins always yield an integer
+            Expr::Call { callee, .. }
+                if matches!(callee.as_ref(), Expr::Identifier(name)
+                    if BitIntrinsic::from_name(name).is_some()) =>
+            {
+                true
+            }
 
             // Other function calls - conservatively assume no value produced
             // This is safe for void functions, and for non-void functions

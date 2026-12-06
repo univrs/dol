@@ -114,6 +114,9 @@ pub mod lsp;
 // MLIR backend (requires mlir feature)
 pub mod mlir;
 
+// Integer shift and bitwise built-ins (shared by the WASM backend and eval)
+pub(crate) mod bitops;
+
 // WASM backend (requires wasm-compile or wasm-runtime feature)
 #[cfg(any(feature = "wasm-compile", feature = "wasm-runtime"))]
 pub mod wasm;

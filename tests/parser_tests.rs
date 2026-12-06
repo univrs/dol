@@ -1838,3 +1838,35 @@ fn test_assoc_eval_power_is_right_assoc() {
     // 2 ^ (3 ^ 2) = 512, not (2 ^ 3) ^ 2 = 64.
     assert_eq!(eval_int("2 ^ 3 ^ 2"), 512);
 }
+
+// Bit operations are built-in functions (RFC 0004 D3a), not operators:
+// `>>`, `^`, `&` and `|>` keep their meanings.
+
+#[test]
+fn test_bit_builtins_are_plain_calls() {
+    use metadol::ast::Expr;
+    let expr = Parser::new("a + shl(b, 2) * c").parse_expr(0).unwrap();
+    let Expr::Binary { right, .. } = expr else {
+        panic!("{expr:?}")
+    };
+    let Expr::Binary { left, .. } = *right else {
+        panic!("{right:?}")
+    };
+    assert!(
+        matches!(&*left, Expr::Call { callee, args }
+            if matches!(&**callee, Expr::Identifier(n) if n == "shl") && args.len() == 2),
+        "{left:?}"
+    );
+    // Existing operators are unchanged next to the built-ins.
+    assert_eq!(assoc_shape("f >> rotr32"), "(f Compose rotr32)");
+    assert_eq!(assoc_shape("x |> wrap32"), "(x Pipe wrap32)");
+}
+
+#[test]
+fn test_bit_builtins_evaluate_with_operator_precedence() {
+    assert_eq!(eval_int("1 + shl(1, 4) * 2"), 33);
+    assert_eq!(eval_int("shl(1, 3) ^ 2"), 64);
+    assert_eq!(eval_int("bit_xor(rotr32(1, 1), 1)"), 0x8000_0001);
+    assert_eq!(eval_int("shr_s(0 - 16, 2) + shr_u32(0 - 16, 28)"), -4 + 15);
+    assert_eq!(eval_int("wrap32(0xFFFFFFFF + 2)"), 1);
+}

@@ -356,7 +356,24 @@ statement        = ( 'let' | 'val' ) , ( name | '_' ) , [ ':' , type ] , [ '=' ,
    Prefix operators: - (neg), ! (not), * (deref) at 130; ' (quote), '' (quasi-quote),
    , (unquote), ? (reflect) at 135.
    Postfix: call `f(a, b)`, index `a[i]` (represented as a call), try `e?`,
-   member `.name`, struct literal `Name { field: e }`.                          *)
+   member `.name`, struct literal `Name { field: e }`.
+
+   Shift and bitwise operations have NO operator syntax: `>>` is compose, `^` is
+   power, `&` / `&&` are logical and, `|` delimits lambdas and patterns, `|>` is
+   pipe. They are built-in functions, parsed as ordinary calls (identifier +
+   call postfix), so they need no binding power: `a + shl(b, 2) * c` is
+   `a + (shl(b, 2) * c)`. The names are reserved (a program cannot define a
+   function with one of them). Operands and results are integers (i64):
+     shl(a, n)  shr_u(a, n)  shr_s(a, n)  rotl(a, n)  rotr(a, n)    64-bit
+     bit_and(a, b)  bit_or(a, b)  bit_xor(a, b)  bit_not(a)         64-bit
+     shl32(a, n)  shr_u32(a, n)  shr_s32(a, n)  rotl32(a, n)  rotr32(a, n)
+     wrap32(a)  sext32(a)
+   shr_u is a logical shift (zeros in), shr_s arithmetic (sign bit in). Counts
+   are taken modulo the width (64 or 32), as in WASM: shl(1, 64) == 1.
+   The *32 forms use the low 32 bits of each operand and return the u32 bit
+   pattern zero-extended to [0, 2^32); wrap32(a) is `a mod 2^32` (so
+   wrap32(x + y) is a wrapping u32 add) and sext32(a) sign-extends the low
+   32 bits. Semantics: src/bitops.rs.                                           *)
 
 expression       = prefix_expr , { binary_op , expression | postfix } ;
 binary_op        = ':=' | '|>' | '@' | '>>' | '..' | '||' | '&&' | '&'

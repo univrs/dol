@@ -760,6 +760,7 @@ dependencies = [
  "serde",
  "serde_bytes",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror 1.0.69",
  "wasm-encoder 0.41.2",
