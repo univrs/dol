@@ -101,7 +101,8 @@ pub struct WasmCompiler {
 #[cfg(feature = "wasm-compile")]
 #[derive(Debug, Clone)]
 struct WasmImport {
-    /// Module name for the import (always [`host_abi::HOST_MODULE`])
+    /// Module name for the import ([`host_abi::HOST_MODULE`] or
+    /// [`host_abi::WORLD_V1_MODULE`])
     module: String,
     /// Function name for the import
     name: String,
@@ -1840,7 +1841,8 @@ impl WasmCompiler {
 
     /// Extract imports from DOL declarations.
     ///
-    /// A sex fun without body is treated as a WASM import from the VUDO VM.
+    /// A sex fun without body is treated as a WASM import from the VUDO VM
+    /// (module `vudo`) or the world ABI (module `vudo_world_v1`).
     ///
     /// The import module, name and WASM signature come from the canonical host
     /// ABI ([`host_abi`], decision D2 of the Spirit Hosting Plan), not from the
@@ -1866,13 +1868,16 @@ impl WasmCompiler {
                         _ => None,
                     };
 
-                    let host = host_abi::lookup(&func.name).ok_or_else(|| {
+                    let (module, host) = host_abi::lookup_import(&func.name).ok_or_else(|| {
                         WasmError::new(format!(
                             "Unknown host function `{}`: a bodiless `sex fun` imports from the \
-                             VUDO VM (module `{}`), which provides: {}",
+                             VUDO VM (module `{}`), which provides: {}; or from the world \
+                             ABI (module `{}`), which provides: {}",
                             func.name,
                             host_abi::HOST_MODULE,
-                            host_abi::names()
+                            host_abi::names(),
+                            host_abi::WORLD_V1_MODULE,
+                            host_abi::world_v1_names()
                         ))
                     })?;
                     // Map DOL params onto ABI params: a `string` consumes a
@@ -1931,7 +1936,7 @@ impl WasmCompiler {
                     }
 
                     imports.push(WasmImport {
-                        module: host_abi::HOST_MODULE.to_string(),
+                        module: module.to_string(),
                         name: func.name.clone(),
                         params: host.params.to_vec(),
                         result: Some(host.result),
@@ -4164,7 +4169,16 @@ impl WasmCompiler {
                 }
             }
 
-            // Function calls - conservatively assume no value produced
+            // A host import call yields its DOL-declared result (statuses of
+            // world imports are routinely discarded as statements).
+            Expr::Call { callee, .. }
+                if matches!(callee.as_ref(), Expr::Identifier(name)
+                    if self.host_imports.get(name).is_some_and(|i| i.dol_result.is_some())) =>
+            {
+                true
+            }
+
+            // Other function calls - conservatively assume no value produced
             // This is safe for void functions, and for non-void functions
             // the value will remain on the stack (not dropped), which is
             // fine since we're about to return anyway or move to next statement.
