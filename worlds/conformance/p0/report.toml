@@ -70,9 +70,9 @@ notes = "Fixed after the probe run (B1, B2). The allocator returns 0 for any req
 [[item]]
 id = 7
 title = "Configurable heap and initial memory pages"
-status = "fail"
-evidence = "worlds_p0_probes::p0_07_heap_and_pages_are_hard_coded, p0_07_heap_end_is_not_tied_to_memory_pages, p0_07_heap_base_overlaps_large_string_data_bug; src/wasm/compiler.rs:1462,1487,1495,1315"
-notes = "compile_file hard-codes 1 initial page (max 256), HEAP_BASE=1024 and HEAP_END=65536. No WasmCompiler option or CLI flag changes them. BumpAllocator::emit_globals_with_end exists but the compiler never calls it, and HEAP_END is not tied to the memory size: a larger end hands out pointers past linear memory. The heap start computed after the string pool is unused (`_heap_start`, compiler.rs:1315), so over ~1 KiB of string literals overlaps the first heap allocation."
+status = "partial"
+evidence = "worlds_p0_probes::p0_07_heap_and_pages_are_configurable, p0_07_heap_end_is_not_tied_to_memory_pages, p0_07_heap_base_follows_large_string_data; tests/wasm_execution.rs static_region"
+notes = "Updated by RFC 0004 D2 (4): WasmCompiler::with_memory_pages(n) (1..=32768) sets the initial pages, and compile_file ties HEAP_END to n * 64 KiB. The memory layout is string data, then a reserved static region (mem_static buffers), then the heap (start >= 1024). Static data that leaves no heap is a compile error. B3 is fixed. Remaining: no CLI flag or vudo.toml key yet, no arenas or reclaiming (§6.2-6.4), and no memory.grow. emit_globals_with_end is still not tied to pages (helper only). At P0, compile_file hard-coded" 1 initial page (max 256), HEAP_BASE=1024 and HEAP_END=65536. No WasmCompiler option or CLI flag changes them. BumpAllocator::emit_globals_with_end exists but the compiler never calls it, and HEAP_END is not tied to the memory size: a larger end hands out pointers past linear memory. The heap start computed after the string pool is unused (`_heap_start`, compiler.rs:1315), so over ~1 KiB of string literals overlaps the first heap allocation."
 
 [[item]]
 id = 8
@@ -152,8 +152,9 @@ evidence = "worlds_p0_probes::p0_06_alloc_size_overflow_returns_null_and_keeps_h
 
 [[bug]]
 id = "B3"
-summary = "compile_file ignores the computed heap start (`_heap_start`) and fixes HEAP_BASE at 1024, so string data over ~1 KiB overlaps the heap"
-evidence = "worlds_p0_probes::p0_07_heap_base_overlaps_large_string_data_bug; src/wasm/compiler.rs:1315,1487"
+status = "fixed"
+summary = "compile_file ignored the computed heap start (`_heap_start`) and fixed HEAP_BASE at 1024, so string data over ~1 KiB overlapped the heap. Fixed in RFC 0004 D2 (4): HEAP_BASE follows string data and the static region, and HEAP_END follows the configured pages."
+evidence = "worlds_p0_probes::p0_07_heap_base_follows_large_string_data; tests/wasm_execution.rs known_bugs::heap_does_not_overlap_string_data, static_region::heap_starts_after_large_string_data_and_statics"
 
 [[bug]]
 id = "B4"

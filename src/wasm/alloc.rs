@@ -236,7 +236,7 @@ impl BumpAllocator {
         let mut memories = MemorySection::new();
         memories.memory(MemoryType {
             minimum: initial_pages as u64,
-            maximum: Some(MAX_MEMORY_PAGES as u64),
+            maximum: Some(initial_pages.max(MAX_MEMORY_PAGES) as u64),
             memory64: false,
             shared: false,
         });

@@ -3297,8 +3297,8 @@ fun f(x: i64) -> f64 {
         assert_eq!(m.call("f", &[0i64.into()]).unwrap()[0].f64(), Some(2.0));
     }
 
+    /// Fixed (B3, RFC 0004 D2 item 4): the heap starts after string data.
     #[test]
-    #[ignore = "known bug: HEAP_BASE hardcoded to 1024, so allocations overwrite string data > 1 KB"]
     fn heap_does_not_overlap_string_data() {
         let big = "B".repeat(1500);
         let source = format!(
@@ -4603,6 +4603,146 @@ fun huge() -> i64 { return mem_alloc(1000000000, 8) }
             let file = parse_dol_file(src).expect("parse");
             let err = WasmCompiler::new().compile_file(&file).unwrap_err();
             assert!(err.message.contains("mem_"), "{src}: {}", err.message);
+        }
+    }
+}
+
+// ============================================
+// Reserved static region and heap sizing (RFC 0004 D2 item 4, B3)
+// ============================================
+
+/// `mem_static("name", size, align)` reserves a zero-initialized buffer in a
+/// static region between the string data and the heap, at a compile-time
+/// address. The heap starts after both, and its end follows the configured
+/// memory size (`with_memory_pages`).
+mod static_region {
+    use metadol::parse_dol_file;
+    use metadol::wasm::WasmCompiler;
+    use wasmtime::{Engine, ExternType, Instance, Module, Store};
+
+    const SRC: &str = r#"
+fun hash_ptr() -> i64 { return mem_static("state_hash", 32, 8) }
+fun hash_ptr_again() -> i64 { return mem_static("state_hash", 32, 8) }
+fun scratch_ptr() -> i64 { return mem_static("scratch", 100, 16) }
+fun heap() -> i64 { return mem_alloc(8, 8) }
+fun big() -> i64 { return mem_alloc(150000, 8) }
+"#;
+
+    fn compile(src: &str, pages: Option<u32>) -> Result<Vec<u8>, String> {
+        let file = parse_dol_file(src).expect("parse");
+        let mut c = WasmCompiler::new();
+        if let Some(p) = pages {
+            c = c.with_memory_pages(p);
+        }
+        c.compile_file(&file).map_err(|e| e.message)
+    }
+
+    fn run(wasm: &[u8]) -> (Store<()>, Instance) {
+        let engine = Engine::default();
+        let module = Module::new(&engine, wasm).expect("valid module");
+        let mut store = Store::new(&engine, ());
+        let inst = Instance::new(&mut store, &module, &[]).unwrap();
+        (store, inst)
+    }
+
+    fn call(s: &mut Store<()>, i: &Instance, name: &str) -> i64 {
+        let f = i.get_typed_func::<(), i64>(&mut *s, name).unwrap();
+        f.call(&mut *s, ()).unwrap()
+    }
+
+    #[test]
+    fn static_buffers_are_stable_disjoint_and_below_the_heap() {
+        let (mut s, i) = run(&compile(SRC, None).unwrap());
+        let h = call(&mut s, &i, "hash_ptr");
+        assert_eq!(
+            h,
+            call(&mut s, &i, "hash_ptr_again"),
+            "same name, same buffer"
+        );
+        let sc = call(&mut s, &i, "scratch_ptr");
+        assert!(h > 0 && h % 8 == 0 && sc % 16 == 0, "{h} {sc}");
+        assert!(h + 32 <= sc || sc + 100 <= h, "overlap: {h} {sc}");
+        let heap = call(&mut s, &i, "heap");
+        assert!(
+            heap >= h + 32 && heap >= sc + 100,
+            "heap {heap} overlaps statics"
+        );
+        let mem = i.get_memory(&mut s, "memory").unwrap();
+        assert!(mem.data(&s)[h as usize..h as usize + 32]
+            .iter()
+            .all(|&b| b == 0));
+        // One page by default: 150 000 bytes do not fit.
+        assert_eq!(call(&mut s, &i, "big"), 0);
+    }
+
+    #[test]
+    fn memory_pages_are_configurable_and_bound_the_heap() {
+        let wasm = compile(SRC, Some(4)).unwrap();
+        let engine = Engine::default();
+        let module = Module::new(&engine, &wasm).unwrap();
+        let Some(ExternType::Memory(m)) = module.get_export("memory") else {
+            panic!("no memory export")
+        };
+        assert_eq!(m.minimum(), 4);
+        let (mut s, i) = run(&wasm);
+        let p = call(&mut s, &i, "big");
+        assert!(p > 0 && p + 150_000 <= 4 * 65536, "{p}");
+        assert_eq!(call(&mut s, &i, "big"), 0, "a second one does not fit");
+    }
+
+    /// B3: string data over 1 KiB, static buffers and the heap never overlap.
+    #[test]
+    fn heap_starts_after_large_string_data_and_statics() {
+        let long = "x".repeat(3000);
+        let src = format!(
+            "sex fun host_log(level: i64, msg: string) -> i64\n\
+             sex fun hello() -> i64 {{ return host_log(1, \"{long}\") }}\n\
+             fun buf() -> i64 {{ return mem_static(\"buf\", 64, 8) }}\n\
+             fun heap() -> i64 {{ return mem_alloc(8, 8) }}\n"
+        );
+        let wasm = compile(&src, None).unwrap();
+        let engine = Engine::default();
+        let module = Module::new(&engine, &wasm).unwrap();
+        let mut linker = wasmtime::Linker::new(&engine);
+        linker
+            .func_wrap("vudo", "host_log", |_: i32, _: i32, _: i32| -> i32 { 0 })
+            .unwrap();
+        let mut s = Store::new(&engine, ());
+        let i = linker.instantiate(&mut s, &module).unwrap();
+        let buf = call(&mut s, &i, "buf");
+        assert!(buf >= 4 + 3000, "static buffer {buf} inside string data");
+        let heap = call(&mut s, &i, "heap");
+        assert!(heap >= buf + 64, "heap {heap} inside static data");
+    }
+
+    /// Negative oracle: static data that does not fit is a compile error,
+    /// never a silent overlap with the heap or memory end.
+    #[test]
+    fn oversized_static_region_is_a_compile_error() {
+        let src = "fun f() -> i64 { return mem_static(\"big\", 70000, 8) }";
+        let err = compile(src, None).unwrap_err();
+        assert!(err.contains("page"), "{err}");
+        assert!(compile(src, Some(2)).is_ok());
+    }
+
+    #[test]
+    fn mem_static_arguments_must_be_literals_and_consistent() {
+        for src in [
+            "fun f(n: i64) -> i64 { return mem_static(\"a\", n, 8) }",
+            "fun f() -> i64 { return mem_static(\"a\", 8, 3) }",
+            "fun f() -> i64 { return mem_static(\"a\", 0, 8) }",
+            "fun f() -> i64 { return mem_static(\"a\", 8, 8) + mem_static(\"a\", 16, 8) }",
+        ] {
+            let err = compile(src, None).unwrap_err();
+            assert!(err.contains("mem_static"), "{src}: {err}");
+        }
+    }
+
+    #[test]
+    fn invalid_page_counts_are_rejected() {
+        for pages in [0, 32769] {
+            let err = compile("fun f() -> i64 { return 1 }", Some(pages)).unwrap_err();
+            assert!(err.contains("pages"), "{pages}: {err}");
         }
     }
 }

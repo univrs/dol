@@ -93,6 +93,10 @@ pub struct WasmCompiler {
     hir_emitter: bool,
     /// Functions the last `compile_file` emitted through the HIR emitter.
     hir_routed: Vec<String>,
+    /// Initial memory pages for `compile_file` (heap end = pages * 64 KiB).
+    memory_pages: u32,
+    /// Addresses of the `mem_static` buffers of the file being compiled.
+    static_buffers: HashMap<String, u32>,
 }
 
 /// Represents a WASM import declaration.
@@ -152,6 +156,12 @@ enum HostArg {
 /// | `mem_store_i64(addr, v)` | 64-bit |
 /// | `mem_store_f32(addr, v)` | `v` (f64, or an integer converted) rounded to binary32 |
 /// | `mem_alloc(size, align) -> i64` | bump-heap buffer, `0` when the heap is exhausted |
+/// | `mem_static("name", size, align) -> i64` | address of a reserved static buffer (D2 item 4) |
+///
+/// `mem_static` takes literals only. Every distinct name reserves one
+/// zero-initialized buffer of `size` bytes (align: a power of two up to
+/// 4096) in the static region between string data and the heap; repeated
+/// calls with the same name return the same compile-time address.
 #[cfg(feature = "wasm-compile")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MemIntrinsic {
@@ -164,11 +174,13 @@ enum MemIntrinsic {
     StoreI64,
     StoreF32,
     Alloc,
+    Static,
 }
 
 #[cfg(feature = "wasm-compile")]
 impl MemIntrinsic {
-    const ALL: [(&'static str, MemIntrinsic); 9] = [
+    const ALL: [(&'static str, MemIntrinsic); 10] = [
+        ("mem_static", MemIntrinsic::Static),
         ("mem_load_u8", MemIntrinsic::LoadU8),
         ("mem_load_i32", MemIntrinsic::LoadI32),
         ("mem_load_i64", MemIntrinsic::LoadI64),
@@ -187,6 +199,7 @@ impl MemIntrinsic {
     fn arity(self) -> usize {
         match self {
             Self::LoadU8 | Self::LoadI32 | Self::LoadI64 | Self::LoadF32 => 1,
+            Self::Static => 3,
             _ => 2,
         }
     }
@@ -195,7 +208,7 @@ impl MemIntrinsic {
     fn result(self) -> Option<wasm_encoder::ValType> {
         match self {
             Self::LoadF32 => Some(wasm_encoder::ValType::F64),
-            Self::LoadU8 | Self::LoadI32 | Self::LoadI64 | Self::Alloc => {
+            Self::LoadU8 | Self::LoadI32 | Self::LoadI64 | Self::Alloc | Self::Static => {
                 Some(wasm_encoder::ValType::I64)
             }
             Self::StoreU8 | Self::StoreI32 | Self::StoreI64 | Self::StoreF32 => None,
@@ -707,7 +720,21 @@ impl WasmCompiler {
             string_fields: HashSet::new(),
             hir_emitter: true,
             hir_routed: Vec::new(),
+            memory_pages: crate::wasm::alloc::DEFAULT_MEMORY_PAGES,
+            static_buffers: HashMap::new(),
         }
+    }
+
+    /// Set the initial linear-memory size in 64 KiB pages (default 1) for
+    /// [`compile_file`](Self::compile_file).
+    ///
+    /// The heap ends at `pages * 64 KiB` (`HEAP_END`), so this sizes the
+    /// heap together with memory; there is no `memory.grow`. Valid range:
+    /// 1..=32768 (guest pointers stay below 2^31, RFC 0003 §10.4). An
+    /// invalid count, or static data that leaves no heap, is a compile error.
+    pub fn with_memory_pages(mut self, pages: u32) -> Self {
+        self.memory_pages = pages;
+        self
     }
 
     /// Enable or disable the HIR function-body emitter (enabled by default).
@@ -1426,12 +1453,29 @@ impl WasmCompiler {
             .map(|(i, f)| self.export_adapter_signature(f).map(|(p, r)| (i, p, r)))
             .collect::<Result<_, _>>()?;
 
-        // Calculate heap start after string data (aligned to 8 bytes)
-        let _heap_start = if !string_pool.is_empty() {
-            crate::wasm::alloc::align_up(string_pool.data_size(), 8).max(1024)
-        } else {
-            1024
-        };
+        // ============= MEMORY LAYOUT (RFC 0004 D2 item 4, B3) =============
+        // [0, data_end)              string literals (active data segment)
+        // [16.., static_end)         reserved static region (`mem_static`)
+        // [heap_start, heap_end)     bump heap, heap_start >= 1024
+        // heap_end = memory_pages * 64 KiB = end of linear memory
+        use crate::wasm::alloc::{align_up, DEFAULT_HEAP_START, PAGE_SIZE};
+        if !(1..=32768).contains(&self.memory_pages) {
+            return Err(WasmError::new(format!(
+                "memory pages must be 1..=32768 (64 KiB each, below 2 GiB), got {}",
+                self.memory_pages
+            )));
+        }
+        let static_end =
+            self.layout_static_region(&declarations, string_pool.data_size().max(16))?;
+        let heap_start = align_up(static_end, 8).max(DEFAULT_HEAP_START);
+        let heap_end = u64::from(self.memory_pages) * u64::from(PAGE_SIZE);
+        if needs_memory && u64::from(heap_start) >= heap_end {
+            return Err(WasmError::new(format!(
+                "string literals and static buffers need {} bytes, leaving no heap in {} \
+                 memory page(s) of 64 KiB; raise the page count (with_memory_pages)",
+                heap_start, self.memory_pages
+            )));
+        }
 
         // Build WASM module
         let mut wasm_module = Module::new();
@@ -1586,7 +1630,7 @@ impl WasmCompiler {
 
         // ============= MEMORY SECTION =============
         if needs_memory {
-            BumpAllocator::emit_memory_section(&mut wasm_module, 1);
+            BumpAllocator::emit_memory_section(&mut wasm_module, self.memory_pages);
             // Note: globals are emitted below in the GLOBAL SECTION, not here
             // This avoids duplicate global sections
         }
@@ -1605,21 +1649,22 @@ impl WasmCompiler {
 
             // Allocator globals (index 0, 1) - only if we need memory
             if needs_memory {
-                // HEAP_BASE: mutable i32, starts after static data
+                // HEAP_BASE: mutable i32, starts after string and static data
                 globals.global(
                     GlobalType {
                         val_type: ValType::I32,
                         mutable: true,
                     },
-                    &ConstExpr::i32_const(1024),
+                    &ConstExpr::i32_const(heap_start as i32),
                 );
-                // HEAP_END: immutable i32, end of first memory page
+                // HEAP_END: immutable i32, end of linear memory (the allocator
+                // compares unsigned, so 2^31 is fine as an i32 bit pattern)
                 globals.global(
                     GlobalType {
                         val_type: ValType::I32,
                         mutable: false,
                     },
-                    &ConstExpr::i32_const(65536),
+                    &ConstExpr::i32_const(heap_end as u32 as i32),
                 );
             }
 
@@ -2247,6 +2292,75 @@ impl WasmCompiler {
         Ok(())
     }
 
+    /// Lay out the reserved static region (RFC 0004 D2 item 4).
+    ///
+    /// Collects every `mem_static("name", size, align)` call in declaration
+    /// order, checks its literal arguments, and assigns each distinct name
+    /// an aligned, disjoint buffer starting at `start`. Fills
+    /// `self.static_buffers` and returns the end of the region.
+    fn layout_static_region(
+        &mut self,
+        declarations: &[Declaration],
+        start: u32,
+    ) -> Result<u32, WasmError> {
+        use crate::ast::{Expr, Literal};
+        use std::cell::RefCell;
+
+        let calls: RefCell<Vec<Vec<Expr>>> = RefCell::default();
+        Self::any_expr(declarations, &|e| {
+            if let Expr::Call { callee, args } = e {
+                if matches!(callee.as_ref(), Expr::Identifier(n) if n == "mem_static") {
+                    calls.borrow_mut().push(args.clone());
+                }
+            }
+            false
+        });
+
+        self.static_buffers.clear();
+        let mut seen: HashMap<String, (u64, u64)> = HashMap::new();
+        let mut cursor = u64::from(start);
+        for args in calls.into_inner() {
+            let bad = |why: &str| {
+                WasmError::new(format!(
+                    "`mem_static(\"name\", size, align)` {why} (static buffers are laid out at \
+                     compile time)"
+                ))
+            };
+            let [Expr::Literal(Literal::String(name)), Expr::Literal(Literal::Int(size)), Expr::Literal(Literal::Int(align))] =
+                args.as_slice()
+            else {
+                return Err(bad("takes a string literal and two integer literals"));
+            };
+            let (size, align) = (*size, *align);
+            if !(1..=i64::from(i32::MAX)).contains(&size) {
+                return Err(bad(&format!("size must be 1..2^31, got {size}")));
+            }
+            if !(1..=4096).contains(&align) || align & (align - 1) != 0 {
+                return Err(bad(&format!(
+                    "align must be a power of two up to 4096, got {align}"
+                )));
+            }
+            let (size, align) = (size as u64, align as u64);
+            match seen.get(name) {
+                Some(&prev) if prev != (size, align) => {
+                    return Err(bad(&format!(
+                        "`{name}` is reserved twice with different size/align"
+                    )));
+                }
+                Some(_) => continue,
+                None => {}
+            }
+            seen.insert(name.clone(), (size, align));
+            let addr = cursor.div_ceil(align) * align;
+            cursor = addr + size;
+            if cursor > 1 << 31 {
+                return Err(bad("exceeds the 2 GiB guest address space"));
+            }
+            self.static_buffers.insert(name.clone(), addr as u32);
+        }
+        Ok(cursor as u32)
+    }
+
     /// Emit a raw memory intrinsic call (see [`MemIntrinsic`]).
     #[allow(clippy::too_many_arguments)]
     fn emit_mem_intrinsic(
@@ -2269,6 +2383,22 @@ impl WasmCompiler {
                 intrinsic.arity(),
                 args.len()
             )));
+        }
+        if intrinsic == Static {
+            // Arguments were validated when the static region was laid out
+            let addr = match &args[0] {
+                crate::ast::Expr::Literal(crate::ast::Literal::String(n)) => {
+                    self.static_buffers.get(n).copied()
+                }
+                _ => None,
+            }
+            .ok_or_else(|| {
+                WasmError::new(
+                    "`mem_static` is only available in functions compiled by compile_file",
+                )
+            })?;
+            function.instruction(&I::I64Const(i64::from(addr)));
+            return Ok(());
         }
         let tmp = locals.lookup(MEM_ADDR_LOCAL).ok_or_else(|| {
             WasmError::new(format!(
@@ -2356,7 +2486,7 @@ impl WasmCompiler {
                 function.instruction(&I::F32DemoteF64);
                 function.instruction(&I::F32Store(mem(2)))
             }
-            Alloc => unreachable!("handled above"),
+            Alloc | Static => unreachable!("handled above"),
         };
         Ok(())
     }

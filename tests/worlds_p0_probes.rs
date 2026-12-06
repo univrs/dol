@@ -663,30 +663,39 @@ fn p0_06_no_emitter_emits_memory_grow() {
 // Item 7: heap and initial-page configuration
 // ---------------------------------------------------------------------------
 
-/// `compile_file` hard-codes 1 initial page (max 256), HEAP_BASE = 1024 and
-/// HEAP_END = 65536 (src/wasm/compiler.rs:1462, 1487, 1495). There is no
-/// builder option to change them, and `emit_globals_with_end` is unused.
+/// Updated by RFC 0004 D2 (4). At P0, `compile_file` hard-coded 1 page,
+/// HEAP_BASE = 1024 and HEAP_END = 65536. Now `with_memory_pages(n)` sets
+/// the initial pages, and HEAP_END is tied to them (`n * 64 KiB`). The
+/// default stays 1 page (max 256), and there is still no `memory.grow`.
 #[test]
-fn p0_07_heap_and_pages_are_hard_coded() {
+fn p0_07_heap_and_pages_are_configurable() {
     let compiler_src = include_str!("../src/wasm/compiler.rs");
-    assert!(compiler_src.contains("BumpAllocator::emit_memory_section(&mut wasm_module, 1)"));
-    assert!(compiler_src.contains("ConstExpr::i32_const(1024)"));
-    assert!(compiler_src.contains("ConstExpr::i32_const(65536)"));
-    assert!(!compiler_src.contains("emit_globals_with_end"));
+    assert!(!compiler_src.contains("ConstExpr::i32_const(65536)"));
 
-    let c = build(LIST_FN, Path::Hir);
-    let module = Module::new(&Engine::default(), &c.wasm).unwrap();
-    let Some(ExternType::Memory(m)) = module.get_export("memory") else {
-        panic!("no memory export")
+    let memory_type = |pages: Option<u32>| {
+        let file = parse_dol_file(LIST_FN).unwrap();
+        let mut compiler = WasmCompiler::new();
+        if let Some(p) = pages {
+            compiler = compiler.with_memory_pages(p);
+        }
+        let wasm = compiler.compile_file(&file).unwrap();
+        let module = Module::new(&Engine::default(), &wasm).unwrap();
+        let Some(ExternType::Memory(m)) = module.get_export("memory") else {
+            panic!("no memory export")
+        };
+        (m.minimum(), m.maximum())
     };
-    assert_eq!((m.minimum(), m.maximum()), (1, Some(256)));
+    assert_eq!(memory_type(None), (1, Some(256)));
+    assert_eq!(memory_type(Some(16)), (16, Some(256)));
+    assert_eq!(memory_type(Some(1024)), (1024, Some(1024)));
 }
 
-/// Compiler bug: `compile_file` computes a heap start after the string pool
-/// but never uses it (`_heap_start`, src/wasm/compiler.rs:1315). With more
-/// than ~1 KiB of string literals the first gene lands inside string data.
+/// Fixed (B3, RFC 0004 D2 (4)). `compile_file` computed a heap start after
+/// the string pool but never used it, so with more than ~1 KiB of string
+/// literals the first gene landed inside string data. The heap now starts
+/// after the string data and the reserved static region.
 #[test]
-fn p0_07_heap_base_overlaps_large_string_data_bug() {
+fn p0_07_heap_base_follows_large_string_data() {
     let long = "x".repeat(2000);
     let src = format!(
         "gen Point {{ has x: i64\n has y: i64 }}\n\
@@ -705,12 +714,11 @@ fn p0_07_heap_base_overlaps_large_string_data_bug() {
     let p = call(&mut s, &i, "new_Point", &[Val::I64(0), Val::I64(0)])
         .unwrap()
         .unwrap_i32() as usize;
-    assert_eq!(p, HEAP_BASE);
-    assert!(p < 4 + long.len(), "gen placed inside the string literal");
+    assert!(p >= 4 + long.len(), "gen placed inside the string literal");
+    assert_eq!(p % 8, 0);
     let mem = memory(&mut s, &i);
-    assert_eq!(
-        &mem.data(&s)[p..p + 16],
-        &[0u8; 16],
+    assert!(
+        mem.data(&s)[4..4 + long.len()].iter().all(|&b| b == b'x'),
         "string bytes clobbered"
     );
 }

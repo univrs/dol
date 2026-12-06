@@ -24,7 +24,7 @@ cargo test --features wasm --test worlds_p0_probes --test worlds_abi_source
 | 4 | Emitter path per function | partial |
 | 5 | Lists, tuples, closures, genes, host imports | partial |
 | 6 | Allocator exhaustion / overflow | pass (B1, B2 fixed after the probe run) |
-| 7 | Configurable heap / pages | **fail** |
+| 7 | Configurable heap / pages | partial (was **fail**; `with_memory_pages` and B3 fixed in RFC 0004 D2) |
 | 8 | `host_time_now` unit / monotonicity | partial (wall-clock ns, not monotonic) |
 | 9 | README `host_log` | pass |
 | 10 | `host_network_recv` | pass |
