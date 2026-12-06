@@ -36,6 +36,9 @@ impl Interpreter {
         env.bind("pop", Value::Builtin("pop".to_string()));
         env.bind("keys", Value::Builtin("keys".to_string()));
         env.bind("values", Value::Builtin("values".to_string()));
+        for (name, _) in crate::bitops::BitIntrinsic::ALL {
+            env.bind(name, Value::Builtin(name.to_string()));
+        }
 
         Self { env }
     }
@@ -875,6 +878,29 @@ mod tests {
             right: Box::new(Expr::Literal(Literal::Int(4))),
         };
         assert_eq!(interp.eval(&expr).unwrap(), Value::Int(6));
+    }
+
+    #[test]
+    fn test_eval_bit_builtins() {
+        let mut interp = Interpreter::new();
+        let call = |name: &str, args: &[i64]| Expr::Call {
+            callee: Box::new(Expr::Identifier(name.to_string())),
+            args: args
+                .iter()
+                .map(|&a| Expr::Literal(Literal::Int(a)))
+                .collect(),
+        };
+        for (name, args, want) in [
+            ("shl", &[3, 4][..], 48),
+            ("shr_u", &[-1, 63], 1),
+            ("shr_s", &[-8, 1], -4),
+            ("bit_xor", &[0b1100, 0b1010], 0b0110),
+            ("rotr32", &[1, 1], 0x8000_0000),
+            ("wrap32", &[0x1_0000_0005], 5),
+        ] {
+            assert_eq!(interp.eval(&call(name, args)).unwrap(), Value::Int(want));
+        }
+        assert!(interp.eval(&call("shl", &[1])).is_err());
     }
 
     #[test]

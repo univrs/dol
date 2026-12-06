@@ -72,6 +72,7 @@
 
 use super::layout::{align_up, FieldLayout, GeneLayout, WasmFieldType};
 use super::WasmError;
+use crate::bitops::BitIntrinsic;
 use crate::hir::visit::{walk_expr, HirVisitor};
 use crate::hir::{
     HirBinaryOp, HirBlockExpr, HirExpr, HirFunctionDecl, HirLambdaExpr, HirLiteral, HirPat,
@@ -794,6 +795,9 @@ impl<'a> Emitter<'a> {
                 if self.find_local(sym).is_some() {
                     return self.emit_indirect_call(&call.func, &call.args, code);
                 }
+                if let Some(op) = BitIntrinsic::from_name(&name) {
+                    return self.emit_bit_intrinsic(op, &name, &call.args, code);
+                }
                 let Some(sig) = self.sigs.get(&name).cloned() else {
                     return unsupported(format!("call to `{}`", name));
                 };
@@ -914,6 +918,28 @@ impl<'a> Emitter<'a> {
             HirExpr::Match(_) => unsupported("match expression"),
             HirExpr::Lambda(lambda) => self.emit_lambda(lambda, code),
         }
+    }
+
+    /// Emit an integer bit built-in (see [`BitIntrinsic`]): `i64` operands,
+    /// one `i64` result.
+    fn emit_bit_intrinsic(
+        &mut self,
+        op: BitIntrinsic,
+        name: &str,
+        args: &[HirExpr],
+        code: &mut Code,
+    ) -> Result<Ty, WasmError> {
+        if args.len() != op.arity() {
+            return unsupported(format!("arity mismatch calling `{}`", name));
+        }
+        for arg in args {
+            if self.emit_scalar(arg, code)? != ValType::I64 {
+                return unsupported(format!("non-integer argument to `{}`", name));
+            }
+            code.extend(op.arg_instructions().iter().cloned());
+        }
+        code.extend(op.op_instructions());
+        Ok(Ty::Value(VTy::Scalar(ValType::I64)))
     }
 
     /// Emit an expression that must leave exactly one value.

@@ -1,0 +1,212 @@
+// SHA-256 (FIPS 180-4) in DOL, built on the integer bit built-ins
+// (RFC 0004 D3a). 32-bit words are DOL integers in [0, 2^32): `wrap32`
+// reduces a sum modulo 2^32, and the `*32` shifts and rotates work on the
+// low 32 bits. Buffers are `mem_static`, so hashing never allocates.
+//
+//   sha256(msg, len, out)   hashes len bytes at msg into 32 bytes at out
+
+// Round constants K[0..64] and the initial hash value H[0..8].
+fun sha256_init() {
+    let k = mem_static("sha256_k", 256, 8)
+    let h = mem_static("sha256_h", 32, 8)
+    mem_store_i32(h, 0x6a09e667)
+    mem_store_i32(h + 4, 0xbb67ae85)
+    mem_store_i32(h + 8, 0x3c6ef372)
+    mem_store_i32(h + 12, 0xa54ff53a)
+    mem_store_i32(h + 16, 0x510e527f)
+    mem_store_i32(h + 20, 0x9b05688c)
+    mem_store_i32(h + 24, 0x1f83d9ab)
+    mem_store_i32(h + 28, 0x5be0cd19)
+    mem_store_i32(k, 0x428a2f98)
+    mem_store_i32(k + 4, 0x71374491)
+    mem_store_i32(k + 8, 0xb5c0fbcf)
+    mem_store_i32(k + 12, 0xe9b5dba5)
+    mem_store_i32(k + 16, 0x3956c25b)
+    mem_store_i32(k + 20, 0x59f111f1)
+    mem_store_i32(k + 24, 0x923f82a4)
+    mem_store_i32(k + 28, 0xab1c5ed5)
+    mem_store_i32(k + 32, 0xd807aa98)
+    mem_store_i32(k + 36, 0x12835b01)
+    mem_store_i32(k + 40, 0x243185be)
+    mem_store_i32(k + 44, 0x550c7dc3)
+    mem_store_i32(k + 48, 0x72be5d74)
+    mem_store_i32(k + 52, 0x80deb1fe)
+    mem_store_i32(k + 56, 0x9bdc06a7)
+    mem_store_i32(k + 60, 0xc19bf174)
+    mem_store_i32(k + 64, 0xe49b69c1)
+    mem_store_i32(k + 68, 0xefbe4786)
+    mem_store_i32(k + 72, 0x0fc19dc6)
+    mem_store_i32(k + 76, 0x240ca1cc)
+    mem_store_i32(k + 80, 0x2de92c6f)
+    mem_store_i32(k + 84, 0x4a7484aa)
+    mem_store_i32(k + 88, 0x5cb0a9dc)
+    mem_store_i32(k + 92, 0x76f988da)
+    mem_store_i32(k + 96, 0x983e5152)
+    mem_store_i32(k + 100, 0xa831c66d)
+    mem_store_i32(k + 104, 0xb00327c8)
+    mem_store_i32(k + 108, 0xbf597fc7)
+    mem_store_i32(k + 112, 0xc6e00bf3)
+    mem_store_i32(k + 116, 0xd5a79147)
+    mem_store_i32(k + 120, 0x06ca6351)
+    mem_store_i32(k + 124, 0x14292967)
+    mem_store_i32(k + 128, 0x27b70a85)
+    mem_store_i32(k + 132, 0x2e1b2138)
+    mem_store_i32(k + 136, 0x4d2c6dfc)
+    mem_store_i32(k + 140, 0x53380d13)
+    mem_store_i32(k + 144, 0x650a7354)
+    mem_store_i32(k + 148, 0x766a0abb)
+    mem_store_i32(k + 152, 0x81c2c92e)
+    mem_store_i32(k + 156, 0x92722c85)
+    mem_store_i32(k + 160, 0xa2bfe8a1)
+    mem_store_i32(k + 164, 0xa81a664b)
+    mem_store_i32(k + 168, 0xc24b8b70)
+    mem_store_i32(k + 172, 0xc76c51a3)
+    mem_store_i32(k + 176, 0xd192e819)
+    mem_store_i32(k + 180, 0xd6990624)
+    mem_store_i32(k + 184, 0xf40e3585)
+    mem_store_i32(k + 188, 0x106aa070)
+    mem_store_i32(k + 192, 0x19a4c116)
+    mem_store_i32(k + 196, 0x1e376c08)
+    mem_store_i32(k + 200, 0x2748774c)
+    mem_store_i32(k + 204, 0x34b0bcb5)
+    mem_store_i32(k + 208, 0x391c0cb3)
+    mem_store_i32(k + 212, 0x4ed8aa4a)
+    mem_store_i32(k + 216, 0x5b9cca4f)
+    mem_store_i32(k + 220, 0x682e6ff3)
+    mem_store_i32(k + 224, 0x748f82ee)
+    mem_store_i32(k + 228, 0x78a5636f)
+    mem_store_i32(k + 232, 0x84c87814)
+    mem_store_i32(k + 236, 0x8cc70208)
+    mem_store_i32(k + 240, 0x90befffa)
+    mem_store_i32(k + 244, 0xa4506ceb)
+    mem_store_i32(k + 248, 0xbef9a3f7)
+    mem_store_i32(k + 252, 0xc67178f2)
+}
+
+// 32-bit word i of a table (stored little-endian), as a u32.
+fun sha256_word(table: i64, i: i64) -> i64 {
+    return wrap32(mem_load_i32(table + i * 4))
+}
+
+// Folds one 64-byte block at p into the hash value.
+fun sha256_block(p: i64) {
+    let w = mem_static("sha256_w", 256, 8)
+    let k = mem_static("sha256_k", 256, 8)
+    let h = mem_static("sha256_h", 32, 8)
+    let t = 0
+    let x = 0
+    let s0 = 0
+    let s1 = 0
+    let ch = 0
+    let maj = 0
+    let t1 = 0
+    let t2 = 0
+    let a = 0
+    let b = 0
+    let c = 0
+    let d = 0
+    let e = 0
+    let f = 0
+    let g = 0
+    let hh = 0
+    // Message schedule: 16 big-endian words, then 48 derived ones.
+    while t < 16 {
+        x = p + t * 4
+        x = bit_or(bit_or(shl32(mem_load_u8(x), 24), shl32(mem_load_u8(x + 1), 16)), bit_or(shl32(mem_load_u8(x + 2), 8), mem_load_u8(x + 3)))
+        mem_store_i32(w + t * 4, x)
+        t = t + 1
+    }
+    while t < 64 {
+        x = sha256_word(w, t - 15)
+        s0 = bit_xor(bit_xor(rotr32(x, 7), rotr32(x, 18)), shr_u32(x, 3))
+        x = sha256_word(w, t - 2)
+        s1 = bit_xor(bit_xor(rotr32(x, 17), rotr32(x, 19)), shr_u32(x, 10))
+        mem_store_i32(w + t * 4, wrap32(sha256_word(w, t - 16) + s0 + sha256_word(w, t - 7) + s1))
+        t = t + 1
+    }
+    a = sha256_word(h, 0)
+    b = sha256_word(h, 1)
+    c = sha256_word(h, 2)
+    d = sha256_word(h, 3)
+    e = sha256_word(h, 4)
+    f = sha256_word(h, 5)
+    g = sha256_word(h, 6)
+    hh = sha256_word(h, 7)
+    t = 0
+    while t < 64 {
+        s1 = bit_xor(bit_xor(rotr32(e, 6), rotr32(e, 11)), rotr32(e, 25))
+        ch = bit_xor(bit_and(e, f), bit_and(bit_not(e), g))
+        t1 = hh + s1 + ch + sha256_word(k, t) + sha256_word(w, t)
+        s0 = bit_xor(bit_xor(rotr32(a, 2), rotr32(a, 13)), rotr32(a, 22))
+        maj = bit_xor(bit_xor(bit_and(a, b), bit_and(a, c)), bit_and(b, c))
+        t2 = s0 + maj
+        hh = g
+        g = f
+        f = e
+        e = wrap32(d + t1)
+        d = c
+        c = b
+        b = a
+        a = wrap32(t1 + t2)
+        t = t + 1
+    }
+    mem_store_i32(h, sha256_word(h, 0) + a)
+    mem_store_i32(h + 4, sha256_word(h, 1) + b)
+    mem_store_i32(h + 8, sha256_word(h, 2) + c)
+    mem_store_i32(h + 12, sha256_word(h, 3) + d)
+    mem_store_i32(h + 16, sha256_word(h, 4) + e)
+    mem_store_i32(h + 20, sha256_word(h, 5) + f)
+    mem_store_i32(h + 24, sha256_word(h, 6) + g)
+    mem_store_i32(h + 28, sha256_word(h, 7) + hh)
+}
+
+// SHA-256 of len bytes at msg, written as 32 bytes at out.
+fun sha256(msg: i64, len: i64, out: i64) {
+    let pad = mem_static("sha256_pad", 128, 8)
+    let h = mem_static("sha256_h", 32, 8)
+    let blocks = len / 64
+    let rest = len - blocks * 64
+    let tail = 64
+    let bits = len * 8
+    let i = 0
+    let x = 0
+    sha256_init()
+    while i < blocks {
+        sha256_block(msg + i * 64)
+        i = i + 1
+    }
+    // Final block(s): the rest, 0x80, zeros, bit length (big-endian u64).
+    if rest >= 56 {
+        tail = 128
+    }
+    i = 0
+    while i < tail {
+        mem_store_u8(pad + i, 0)
+        i = i + 1
+    }
+    i = 0
+    while i < rest {
+        mem_store_u8(pad + i, mem_load_u8(msg + blocks * 64 + i))
+        i = i + 1
+    }
+    mem_store_u8(pad + rest, 0x80)
+    i = 0
+    while i < 8 {
+        mem_store_u8(pad + tail - 1 - i, shr_u(bits, i * 8))
+        i = i + 1
+    }
+    sha256_block(pad)
+    if tail == 128 {
+        sha256_block(pad + 64)
+    }
+    // Digest: the eight words, big-endian.
+    i = 0
+    while i < 8 {
+        x = sha256_word(h, i)
+        mem_store_u8(out + i * 4, shr_u32(x, 24))
+        mem_store_u8(out + i * 4 + 1, shr_u32(x, 16))
+        mem_store_u8(out + i * 4 + 2, shr_u32(x, 8))
+        mem_store_u8(out + i * 4 + 3, x)
+        i = i + 1
+    }
+}

@@ -863,3 +863,16 @@ fn test_macro_operator() {
     assert_eq!(tokens[0].0, TokenKind::Macro);
     assert_eq!(tokens[1].0, TokenKind::Identifier);
 }
+
+#[test]
+fn test_bit_builtin_names_are_identifiers() {
+    // Bit operations are built-in functions (RFC 0004 D3a): their names
+    // lex as identifiers, and `>>` / `^` keep lexing as compose / power.
+    let tokens = tokenize("shl32(x, 3) >> rotr32 ^ bit_not");
+    assert_eq!(tokens[0], (TokenKind::Identifier, "shl32".to_string()));
+    assert_eq!(tokens[1].0, TokenKind::LeftParen);
+    assert_eq!(tokens[6], (TokenKind::Compose, ">>".to_string()));
+    assert_eq!(tokens[7], (TokenKind::Identifier, "rotr32".to_string()));
+    assert_eq!(tokens[8].0, TokenKind::Caret);
+    assert_eq!(tokens[9], (TokenKind::Identifier, "bit_not".to_string()));
+}

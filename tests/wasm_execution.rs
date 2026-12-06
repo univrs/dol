@@ -4846,3 +4846,246 @@ mod hello_dol_world {
         ));
     }
 }
+
+// ============================================
+// Integer shift and bitwise built-ins (RFC 0004 D3a)
+// ============================================
+
+/// `shl`, `shr_u`, `shr_s`, `rotl`, `rotr`, `bit_and`, `bit_or`, `bit_xor`,
+/// `bit_not` and the 32-bit `shl32`, `shr_u32`, `shr_s32`, `rotl32`,
+/// `rotr32`, `wrap32`, `sext32`, on both emitters. Expected values come
+/// from Rust's integer operations, never from the compiler.
+mod bit_builtins {
+    use metadol::parse_dol_file;
+    use metadol::wasm::WasmCompiler;
+    use sha2::{Digest, Sha256};
+    use wasmtime::{Engine, Instance, Module, Store};
+
+    const BINARY: [&str; 12] = [
+        "shl", "shr_u", "shr_s", "rotl", "rotr", "bit_and", "bit_or", "bit_xor", "shl32",
+        "shr_u32", "shr_s32", "rotl32",
+    ];
+    const UNARY: [&str; 3] = ["bit_not", "wrap32", "sext32"];
+
+    /// One wrapper `t_<op>` per built-in, plus `rotr32` used in a nested
+    /// expression with arithmetic.
+    fn source() -> String {
+        let mut src = String::new();
+        for op in BINARY {
+            src += &format!("fun t_{op}(a: i64, b: i64) -> i64 {{ return {op}(a, b) }}\n");
+        }
+        for op in UNARY {
+            src += &format!("fun t_{op}(a: i64) -> i64 {{ return {op}(a) }}\n");
+        }
+        src += "fun t_rotr32(a: i64, b: i64) -> i64 { return rotr32(a, b) }\n";
+        src += "fun mix(a: i64) -> i64 { return wrap32(bit_xor(rotr32(a, 7), shr_u32(a, 3)) + 1) * 2 }\n";
+        src
+    }
+
+    fn reference(op: &str, a: i64, b: i64) -> i64 {
+        let n = b as u32;
+        let (x, x32) = (a, a as u32);
+        match op {
+            "shl" => x.wrapping_shl(n),
+            "shr_u" => (x as u64).wrapping_shr(n) as i64,
+            "shr_s" => x.wrapping_shr(n),
+            "rotl" => x.rotate_left(n % 64),
+            "rotr" => x.rotate_right(n % 64),
+            "bit_and" => x & b,
+            "bit_or" => x | b,
+            "bit_xor" => x ^ b,
+            "bit_not" => !x,
+            "shl32" => x32.wrapping_shl(n) as i64,
+            "shr_u32" => x32.wrapping_shr(n) as i64,
+            "shr_s32" => (x32 as i32).wrapping_shr(n) as u32 as i64,
+            "rotl32" => x32.rotate_left(n % 32) as i64,
+            "rotr32" => x32.rotate_right(n % 32) as i64,
+            "wrap32" => x32 as i64,
+            "sext32" => x32 as i32 as i64,
+            _ => unreachable!("{op}"),
+        }
+    }
+
+    struct Run {
+        store: Store<()>,
+        inst: Instance,
+    }
+
+    impl Run {
+        fn new(src: &str, hir: bool) -> (Run, Vec<String>) {
+            let file = parse_dol_file(src).expect("parse");
+            let mut compiler = WasmCompiler::new().with_hir_emitter(hir);
+            let wasm = compiler
+                .compile_file(&file)
+                .unwrap_or_else(|e| panic!("compile (hir={hir}): {}", e.message));
+            let routed = compiler.hir_routed_functions().to_vec();
+            let engine = Engine::default();
+            let module = Module::new(&engine, &wasm).expect("valid module");
+            let mut store = Store::new(&engine, ());
+            let inst = Instance::new(&mut store, &module, &[]).expect("instantiate");
+            (Run { store, inst }, routed)
+        }
+
+        fn call1(&mut self, name: &str, a: i64) -> i64 {
+            let f = self.inst.get_typed_func::<i64, i64>(&mut self.store, name);
+            f.unwrap().call(&mut self.store, a).unwrap()
+        }
+
+        fn call2(&mut self, name: &str, a: i64, b: i64) -> i64 {
+            let f = self
+                .inst
+                .get_typed_func::<(i64, i64), i64>(&mut self.store, name);
+            f.unwrap().call(&mut self.store, (a, b)).unwrap()
+        }
+    }
+
+    const VALUES: [i64; 10] = [
+        0,
+        1,
+        -1,
+        -8,
+        0x7FFF_FFFF,
+        0x8000_0000,
+        0xFFFF_FFFF,
+        0x1_2345_6789,
+        i64::MIN,
+        i64::MAX,
+    ];
+    /// Counts include 0, the widths, counts past the widths and negatives.
+    const COUNTS: [i64; 11] = [0, 1, 7, 31, 32, 33, 63, 64, 65, -1, 100];
+
+    #[test]
+    fn every_builtin_matches_rust_on_both_emitters() {
+        for hir in [true, false] {
+            let (mut run, routed) = Run::new(&source(), hir);
+            if hir {
+                for op in BINARY.iter().chain(&UNARY).chain(&["rotr32"]) {
+                    assert!(
+                        routed.contains(&format!("t_{op}")),
+                        "t_{op} not routed through HIR: {routed:?}"
+                    );
+                }
+            } else {
+                assert!(routed.is_empty(), "{routed:?}");
+            }
+            for op in BINARY.iter().chain(&["rotr32"]) {
+                for a in VALUES {
+                    for n in COUNTS.iter().chain(&VALUES) {
+                        assert_eq!(
+                            run.call2(&format!("t_{op}"), a, *n),
+                            reference(op, a, *n),
+                            "hir={hir}: {op}({a}, {n})"
+                        );
+                    }
+                }
+            }
+            for op in UNARY {
+                for a in VALUES {
+                    assert_eq!(
+                        run.call1(&format!("t_{op}"), a),
+                        reference(op, a, 0),
+                        "hir={hir}: {op}({a})"
+                    );
+                }
+            }
+            let mix = |a: i64| {
+                let x = a as u32;
+                ((x.rotate_right(7) ^ (x >> 3)) as i64 + 1) as u32 as i64 * 2
+            };
+            for a in VALUES {
+                assert_eq!(run.call1("mix", a), mix(a), "hir={hir}: mix({a})");
+            }
+        }
+    }
+
+    /// Spot checks that pin the documented edge semantics independently of
+    /// the reference function above.
+    #[test]
+    fn edge_semantics() {
+        for hir in [true, false] {
+            let (mut run, _) = Run::new(&source(), hir);
+            // Shift counts are taken modulo the width.
+            assert_eq!(run.call2("t_shl", 1, 64), 1);
+            assert_eq!(run.call2("t_shl", 1, 65), 2);
+            assert_eq!(run.call2("t_shl", 1, -1), i64::MIN);
+            assert_eq!(run.call2("t_shl32", 1, 32), 1);
+            assert_eq!(run.call2("t_shl32", 1, 31), 0x8000_0000);
+            // Logical vs arithmetic right shift.
+            assert_eq!(run.call2("t_shr_u", -8, 1), i64::MAX - 3);
+            assert_eq!(run.call2("t_shr_s", -8, 1), -4);
+            assert_eq!(run.call2("t_shr_u32", -8, 1), 0x7FFF_FFFC);
+            assert_eq!(run.call2("t_shr_s32", -8, 1), 0xFFFF_FFFC);
+            // 32-bit results are canonical u32 values.
+            assert_eq!(run.call2("t_rotr32", 1, 1), 0x8000_0000);
+            assert_eq!(run.call2("t_rotr32", -1, 5), 0xFFFF_FFFF);
+            assert_eq!(run.call2("t_rotl32", 0x8000_0000, 1), 1);
+            assert_eq!(run.call1("t_wrap32", 0x1_0000_0005), 5);
+            assert_eq!(run.call1("t_wrap32", -1), 0xFFFF_FFFF);
+            assert_eq!(run.call1("t_sext32", 0xFFFF_FFFF), -1);
+            assert_eq!(run.call1("t_bit_not", 0), -1);
+        }
+    }
+
+    #[test]
+    fn misuse_is_a_compile_error() {
+        for (src, want) in [
+            ("fun f(a: f64) -> i64 { return shl(a, 1) }", "integer"),
+            ("fun f(a: i64) -> i64 { return rotr32(a) }", "argument"),
+            ("fun rotr32(a: i64, b: i64) -> i64 { return a }", "reserved"),
+        ] {
+            let file = parse_dol_file(src).expect("parse");
+            let err = WasmCompiler::new().compile_file(&file).unwrap_err();
+            assert!(err.message.contains(want), "{src}: {}", err.message);
+        }
+    }
+
+    /// The DOL library hashing through the bit built-ins.
+    const SHA256: &str = include_str!("fixtures/sha256.dol");
+
+    fn dol_sha256(run: &mut Run, msg: &[u8]) -> [u8; 32] {
+        let buf = run.call1("buf", 0) as usize;
+        let mem = run.inst.get_memory(&mut run.store, "memory").unwrap();
+        mem.data_mut(&mut run.store)[buf..buf + msg.len()].copy_from_slice(msg);
+        let out = buf + 1024;
+        let f = run
+            .inst
+            .get_typed_func::<(i64, i64, i64), ()>(&mut run.store, "sha256")
+            .unwrap();
+        f.call(&mut run.store, (buf as i64, msg.len() as i64, out as i64))
+            .unwrap();
+        let mem = run.inst.get_memory(&mut run.store, "memory").unwrap();
+        mem.data(&run.store)[out..out + 32].try_into().unwrap()
+    }
+
+    #[test]
+    fn sha256_in_dol_matches_sha2() {
+        let src = format!(
+            "{SHA256}\nfun buf(z: i64) -> i64 {{ return mem_static(\"msg\", 2048, 8) + z }}\n"
+        );
+        let (mut run, _) = Run::new(&src, true);
+        let long: Vec<u8> = (0..1000u32).map(|i| (i * 7 + 3) as u8).collect();
+        let vectors: [&[u8]; 7] = [
+            b"abc",
+            b"",
+            // 56 bytes: the padding spills into a second block
+            b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+            // 112 bytes: two data blocks plus a padding block
+            b"abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu",
+            &[0xFF; 55],
+            &[0x80; 64],
+            &long,
+        ];
+        for msg in vectors {
+            let want: [u8; 32] = Sha256::digest(msg).into();
+            assert_eq!(dol_sha256(&mut run, msg), want, "len {}", msg.len());
+        }
+        // FIPS 180-4 "abc" vector, spelled out.
+        assert_eq!(
+            dol_sha256(&mut run, b"abc")
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+}
