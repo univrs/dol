@@ -4820,6 +4820,17 @@ mod hello_dol_world {
         );
     }
 
+    /// hello.dol carries the SHA-256 library that `bit_builtins` checks
+    /// against `sha2` (tests/fixtures/sha256.dol), verbatim.
+    #[test]
+    fn embeds_the_tested_sha256_library() {
+        let lib = include_str!("fixtures/sha256.dol");
+        assert!(
+            SOURCE.contains(lib),
+            "hello.dol's SHA-256 section differs from tests/fixtures/sha256.dol"
+        );
+    }
+
     #[test]
     fn imports_only_vudo_world_v1_and_exports_the_world_contract() {
         let module = Module::new(&Engine::default(), COMMITTED).expect("valid module");
