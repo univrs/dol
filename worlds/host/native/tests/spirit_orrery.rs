@@ -703,3 +703,40 @@ fn world_dol_declares(module: &Module, exports: &[&str], capabilities: &[&str]) 
     let declared: BTreeSet<String> = capabilities.iter().map(|c| c.to_string()).collect();
     assert_eq!(families, declared, "world.dol manifest.capabilities");
 }
+
+#[test]
+fn o11_presentation_is_non_authoritative_golden() {
+    // RFC 0003 §2.2: the kernel owns state + hashing; presentation (Inspector,
+    // set_focus, camera-only input) MUST NOT affect the authoritative hash.
+    // This records a golden with and without presentation interaction and checks
+    // they are equal, so a regression that let presentation leak into the hash
+    // fails conformance (not just the live o06 assertion).
+    //
+    // BASELINE: the scripted session with NO set_focus and NO inspect calls.
+    let mut base = Orrery::boot(CapabilityPolicy::grant_all(), &[]);
+    for mut step in script(0) {
+        step.calls.clear(); // strip set_focus / inspect (presentation)
+        base.step(step);
+    }
+    assert_eq!(base.world_tick(), FINAL_TICK);
+    let baseline = base.hash();
+
+    // WITH PRESENTATION: the same session plus set_focus, inspect, and
+    // camera-only look input every step. Authoritative hash must be identical.
+    let (mut withp, _) = run(CapabilityPolicy::grant_all(), &[], 3);
+    assert_eq!(withp.world_tick(), FINAL_TICK);
+    assert_eq!(
+        withp.hash(),
+        baseline,
+        "presentation interaction changed the authoritative hash (RFC 0003 §2.2)"
+    );
+
+    // Golden fixture: baseline hash with presentation stripped.
+    let golden: String = baseline.iter().map(|b| format!("{b:02x}")).collect();
+    let path = worlds().join("conformance/spirit_orrery/presentation_baseline_hash.hex");
+    if std::env::var("BLESS").is_ok() {
+        std::fs::write(&path, format!("{golden}\n")).unwrap();
+    }
+    let recorded = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(recorded.trim(), golden, "presentation_baseline_hash.hex");
+}
