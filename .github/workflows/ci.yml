@@ -368,6 +368,7 @@ jobs:
             worlds/target
             worlds/spirits/cube/target
             worlds/spirits/orrery/target
+            worlds/spirits/sprout/target
           key: ${{ runner.os }}-worlds-cargo-${{ hashFiles('**/Cargo.toml') }}
           restore-keys: |
             ${{ runner.os }}-worlds-cargo-
@@ -409,6 +410,16 @@ jobs:
           cargo test
       - name: Orrery Spirit (P5 guest, reproducible orrery.wasm)
         working-directory: worlds/spirits/orrery
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --target wasm32-unknown-unknown --lib -- -D warnings
+          cargo test
+          ./build.sh --check
+      # The sprout Spirit (imagine.univrs.io "Your Spirit is born"; published
+      # as sprout@0.1.0): goldens and reproducible sprout.wasm (drift check).
+      - name: Sprout Spirit (seeded growth world, reproducible sprout.wasm)
+        working-directory: worlds/spirits/sprout
         run: |
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
