@@ -3297,8 +3297,8 @@ fun f(x: i64) -> f64 {
         assert_eq!(m.call("f", &[0i64.into()]).unwrap()[0].f64(), Some(2.0));
     }
 
+    /// Fixed (B3, RFC 0004 D2 item 4): the heap starts after string data.
     #[test]
-    #[ignore = "known bug: HEAP_BASE hardcoded to 1024, so allocations overwrite string data > 1 KB"]
     fn heap_does_not_overlap_string_data() {
         let big = "B".repeat(1500);
         let source = format!(
@@ -4354,5 +4354,495 @@ mod allocation_failure {
         assert_eq!(ok, (HEAP_END - HEAP_START) as usize / 16);
         assert!(err.contains("unreachable"), "{err}");
         assert_eq!(&mem.data(&s)[0..64], &before[..], "string data clobbered");
+    }
+}
+
+// ============================================
+// Exact i32 at the ABI boundary (RFC 0004 D2 item 2)
+// ============================================
+
+/// A DOL `i32` param or result is an exact WASM `i32` in the exported
+/// signature, on both emitters. Inside the module DOL integers stay i64; the
+/// export adapter sign-extends `i32` params and wraps `i32` results.
+mod exact_i32_boundary {
+    use metadol::parse_dol_file;
+    use metadol::wasm::WasmCompiler;
+    use wasmtime::{Engine, ExternType, Instance, Module, Store};
+
+    const SRC: &str = r#"
+sex var COUNT: i64 = 0
+
+fun w32(a: i32) -> i32 { return a + 1 }
+fun twice(a: i32) -> i32 { return w32(a) * 2 }
+fun mixed(a: i32, b: i64) -> i64 { return a + b }
+sex fun init() -> i32 {
+    COUNT = 0
+    return 0
+}
+sex fun tick() -> i32 {
+    COUNT = COUNT + 1
+    return 0
+}
+sex fun count() -> i64 { return COUNT }
+"#;
+
+    fn build(hir: bool) -> Vec<u8> {
+        let file = parse_dol_file(SRC).expect("parse");
+        WasmCompiler::new()
+            .with_hir_emitter(hir)
+            .compile_file(&file)
+            .expect("compile")
+    }
+
+    fn sig(module: &Module, name: &str) -> (Vec<String>, Vec<String>) {
+        let Some(ExternType::Func(f)) = module.get_export(name) else {
+            panic!("no export `{name}`")
+        };
+        (
+            f.params().map(|t| t.to_string()).collect(),
+            f.results().map(|t| t.to_string()).collect(),
+        )
+    }
+
+    fn check(hir: bool) {
+        let engine = Engine::default();
+        let module = Module::new(&engine, build(hir)).expect("valid module");
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(sig(&module, "w32"), (s(&["i32"]), s(&["i32"])));
+        assert_eq!(sig(&module, "twice"), (s(&["i32"]), s(&["i32"])));
+        assert_eq!(sig(&module, "mixed"), (s(&["i32", "i64"]), s(&["i64"])));
+        assert_eq!(sig(&module, "init"), (s(&[]), s(&["i32"])));
+        assert_eq!(sig(&module, "tick"), (s(&[]), s(&["i32"])));
+        assert_eq!(sig(&module, "count"), (s(&[]), s(&["i64"])));
+
+        let mut store = Store::new(&engine, ());
+        let inst = Instance::new(&mut store, &module, &[]).unwrap();
+        let w32 = inst.get_typed_func::<i32, i32>(&mut store, "w32").unwrap();
+        assert_eq!(w32.call(&mut store, 41).unwrap(), 42);
+        assert_eq!(w32.call(&mut store, -5).unwrap(), -4);
+        // The result wraps to 32 bits at the boundary.
+        assert_eq!(w32.call(&mut store, i32::MAX).unwrap(), i32::MIN);
+        let twice = inst
+            .get_typed_func::<i32, i32>(&mut store, "twice")
+            .unwrap();
+        assert_eq!(twice.call(&mut store, -3).unwrap(), -4);
+        let mixed = inst
+            .get_typed_func::<(i32, i64), i64>(&mut store, "mixed")
+            .unwrap();
+        assert_eq!(
+            mixed.call(&mut store, (-1, 1 << 40)).unwrap(),
+            (1 << 40) - 1
+        );
+
+        let init = inst.get_typed_func::<(), i32>(&mut store, "init").unwrap();
+        let tick = inst.get_typed_func::<(), i32>(&mut store, "tick").unwrap();
+        let count = inst.get_typed_func::<(), i64>(&mut store, "count").unwrap();
+        assert_eq!(init.call(&mut store, ()).unwrap(), 0);
+        for _ in 0..3 {
+            assert_eq!(tick.call(&mut store, ()).unwrap(), 0);
+        }
+        assert_eq!(count.call(&mut store, ()).unwrap(), 3);
+    }
+
+    #[test]
+    fn i32_exports_are_exact_on_hir() {
+        check(true);
+    }
+
+    #[test]
+    fn i32_exports_are_exact_on_ast() {
+        check(false);
+    }
+
+    /// Gene methods with `i32` in their signature are adapted too; `self`
+    /// stays an i32 pointer.
+    #[test]
+    fn gene_method_i32_signature_is_exact() {
+        let src = "gen Acc { has total: i64\n fun add(n: i32) -> i32 { return total + n } }\n";
+        let file = parse_dol_file(src).expect("parse");
+        let wasm = WasmCompiler::new().compile_file(&file).expect("compile");
+        let engine = Engine::default();
+        let module = Module::new(&engine, &wasm).expect("valid module");
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(sig(&module, "Acc.add"), (s(&["i32", "i32"]), s(&["i32"])));
+        let mut store = Store::new(&engine, ());
+        let inst = Instance::new(&mut store, &module, &[]).unwrap();
+        let new = inst
+            .get_typed_func::<i64, i32>(&mut store, "new_Acc")
+            .unwrap();
+        let p = new.call(&mut store, 40).unwrap();
+        let add = inst
+            .get_typed_func::<(i32, i32), i32>(&mut store, "Acc.add")
+            .unwrap();
+        assert_eq!(add.call(&mut store, (p, 2)).unwrap(), 42);
+    }
+}
+
+// ============================================
+// Raw memory intrinsics (RFC 0004 D2 item 3)
+// ============================================
+
+/// `mem_load_*` / `mem_store_*` read and write little-endian values at an
+/// address; `mem_alloc` takes a buffer from the bump heap (0 on failure).
+/// Addresses are DOL integers and must lie in `[0, 2^31)` (§10.4), else the
+/// access traps instead of wrapping to another address.
+mod memory_intrinsics {
+    use metadol::parse_dol_file;
+    use metadol::wasm::WasmCompiler;
+    use wasmtime::{Engine, Instance, Module, Store, TypedFunc};
+
+    const SRC: &str = r#"
+fun fill(p: i64) -> i64 {
+    mem_store_i64(p, -2)
+    mem_store_i32(p + 8, 4294967295)
+    mem_store_u8(p + 12, 511)
+    mem_store_u8(p + 13, 7)
+    mem_store_f32(p + 16, 1.5)
+    mem_store_f32(p + 20, 3)
+    return mem_load_i64(p) + mem_load_i32(p + 8) * 10 + mem_load_u8(p + 12) * 100
+}
+fun load_f32(p: i64) -> f64 {
+    let v: f64 = mem_load_f32(p)
+    return v * 2.0
+}
+fun load_i64(p: i64) -> i64 { return mem_load_i64(p) }
+fun buf() -> i64 { return mem_alloc(64, 8) }
+fun huge() -> i64 { return mem_alloc(1000000000, 8) }
+"#;
+
+    struct Run {
+        store: Store<()>,
+        inst: Instance,
+    }
+
+    impl Run {
+        fn new(src: &str) -> (Run, Vec<String>) {
+            let file = parse_dol_file(src).expect("parse");
+            let mut compiler = WasmCompiler::new();
+            let wasm = compiler.compile_file(&file).expect("compile");
+            let routed = compiler.hir_routed_functions().to_vec();
+            let engine = Engine::default();
+            let module = Module::new(&engine, &wasm).expect("valid module");
+            let mut store = Store::new(&engine, ());
+            let inst = Instance::new(&mut store, &module, &[]).expect("instantiate");
+            (Run { store, inst }, routed)
+        }
+
+        fn func<P: wasmtime::WasmParams, R: wasmtime::WasmResults>(
+            &mut self,
+            name: &str,
+        ) -> TypedFunc<P, R> {
+            self.inst.get_typed_func(&mut self.store, name).unwrap()
+        }
+
+        fn mem(&mut self) -> Vec<u8> {
+            let m = self.inst.get_memory(&mut self.store, "memory").unwrap();
+            m.data(&self.store).to_vec()
+        }
+    }
+
+    #[test]
+    fn loads_and_stores_round_trip_little_endian() {
+        let (mut r, routed) = Run::new(SRC);
+        // Intrinsics are AST-only; the HIR emitter falls back.
+        assert!(routed.iter().all(|f| f != "fill"), "{routed:?}");
+        let p = r.func::<(), i64>("buf").call(&mut r.store, ()).unwrap();
+        assert!(p >= 1024 && p % 8 == 0, "{p}");
+        let fill = r.func::<i64, i64>("fill");
+        assert_eq!(fill.call(&mut r.store, p).unwrap(), -2 - 10 + 255 * 100);
+        let p = p as usize;
+        let mem = r.mem();
+        assert_eq!(&mem[p..p + 8], &(-2i64).to_le_bytes());
+        assert_eq!(&mem[p + 8..p + 12], &[0xFF; 4]);
+        assert_eq!(&mem[p + 12..p + 14], &[0xFF, 7]);
+        assert_eq!(&mem[p + 16..p + 20], &1.5f32.to_le_bytes());
+        assert_eq!(&mem[p + 20..p + 24], &3.0f32.to_le_bytes());
+        let load_f32 = r.func::<i64, f64>("load_f32");
+        assert_eq!(load_f32.call(&mut r.store, p as i64 + 16).unwrap(), 3.0);
+    }
+
+    #[test]
+    fn mem_alloc_bumps_and_returns_zero_when_exhausted() {
+        let (mut r, _) = Run::new(SRC);
+        let buf = r.func::<(), i64>("buf");
+        let a = buf.call(&mut r.store, ()).unwrap();
+        let b = buf.call(&mut r.store, ()).unwrap();
+        assert_eq!(b, a + 64);
+        let huge = r.func::<(), i64>("huge");
+        assert_eq!(huge.call(&mut r.store, ()).unwrap(), 0);
+        // A failed request leaves the heap usable.
+        assert_eq!(buf.call(&mut r.store, ()).unwrap(), b + 64);
+    }
+
+    /// Negative oracle: an address outside `[0, 2^31)` traps; it never
+    /// wraps onto a valid address such as 8.
+    #[test]
+    fn out_of_range_addresses_trap() {
+        let (mut r, _) = Run::new(SRC);
+        let load = r.func::<i64, i64>("load_i64");
+        for addr in [(1i64 << 32) + 8, -8, 1 << 31] {
+            let err = load.call(&mut r.store, addr).unwrap_err();
+            assert!(
+                format!("{err:?}").contains("unreachable"),
+                "{addr}: {err:?}"
+            );
+        }
+        // In range but past linear memory: the WASM bounds check traps.
+        assert!(load.call(&mut r.store, 70_000).is_err());
+        assert_eq!(load.call(&mut r.store, 2000).unwrap(), 0);
+    }
+
+    /// Negative oracle: intrinsic names are reserved.
+    #[test]
+    fn intrinsic_names_are_reserved_and_arity_checked() {
+        for src in [
+            "fun mem_load_i32(p: i64) -> i64 { return p }",
+            "fun f(p: i64) -> i64 { return mem_load_i32(p, 1) }",
+            "fun f(p: i64) -> i64 { return mem_alloc(8) }",
+        ] {
+            let file = parse_dol_file(src).expect("parse");
+            let err = WasmCompiler::new().compile_file(&file).unwrap_err();
+            assert!(err.message.contains("mem_"), "{src}: {}", err.message);
+        }
+    }
+}
+
+// ============================================
+// Reserved static region and heap sizing (RFC 0004 D2 item 4, B3)
+// ============================================
+
+/// `mem_static("name", size, align)` reserves a zero-initialized buffer in a
+/// static region between the string data and the heap, at a compile-time
+/// address. The heap starts after both, and its end follows the configured
+/// memory size (`with_memory_pages`).
+mod static_region {
+    use metadol::parse_dol_file;
+    use metadol::wasm::WasmCompiler;
+    use wasmtime::{Engine, ExternType, Instance, Module, Store};
+
+    const SRC: &str = r#"
+fun hash_ptr() -> i64 { return mem_static("state_hash", 32, 8) }
+fun hash_ptr_again() -> i64 { return mem_static("state_hash", 32, 8) }
+fun scratch_ptr() -> i64 { return mem_static("scratch", 100, 16) }
+fun heap() -> i64 { return mem_alloc(8, 8) }
+fun big() -> i64 { return mem_alloc(150000, 8) }
+"#;
+
+    fn compile(src: &str, pages: Option<u32>) -> Result<Vec<u8>, String> {
+        let file = parse_dol_file(src).expect("parse");
+        let mut c = WasmCompiler::new();
+        if let Some(p) = pages {
+            c = c.with_memory_pages(p);
+        }
+        c.compile_file(&file).map_err(|e| e.message)
+    }
+
+    fn run(wasm: &[u8]) -> (Store<()>, Instance) {
+        let engine = Engine::default();
+        let module = Module::new(&engine, wasm).expect("valid module");
+        let mut store = Store::new(&engine, ());
+        let inst = Instance::new(&mut store, &module, &[]).unwrap();
+        (store, inst)
+    }
+
+    fn call(s: &mut Store<()>, i: &Instance, name: &str) -> i64 {
+        let f = i.get_typed_func::<(), i64>(&mut *s, name).unwrap();
+        f.call(&mut *s, ()).unwrap()
+    }
+
+    #[test]
+    fn static_buffers_are_stable_disjoint_and_below_the_heap() {
+        let (mut s, i) = run(&compile(SRC, None).unwrap());
+        let h = call(&mut s, &i, "hash_ptr");
+        assert_eq!(
+            h,
+            call(&mut s, &i, "hash_ptr_again"),
+            "same name, same buffer"
+        );
+        let sc = call(&mut s, &i, "scratch_ptr");
+        assert!(h > 0 && h % 8 == 0 && sc % 16 == 0, "{h} {sc}");
+        assert!(h + 32 <= sc || sc + 100 <= h, "overlap: {h} {sc}");
+        let heap = call(&mut s, &i, "heap");
+        assert!(
+            heap >= h + 32 && heap >= sc + 100,
+            "heap {heap} overlaps statics"
+        );
+        let mem = i.get_memory(&mut s, "memory").unwrap();
+        assert!(mem.data(&s)[h as usize..h as usize + 32]
+            .iter()
+            .all(|&b| b == 0));
+        // One page by default: 150 000 bytes do not fit.
+        assert_eq!(call(&mut s, &i, "big"), 0);
+    }
+
+    #[test]
+    fn memory_pages_are_configurable_and_bound_the_heap() {
+        let wasm = compile(SRC, Some(4)).unwrap();
+        let engine = Engine::default();
+        let module = Module::new(&engine, &wasm).unwrap();
+        let Some(ExternType::Memory(m)) = module.get_export("memory") else {
+            panic!("no memory export")
+        };
+        assert_eq!(m.minimum(), 4);
+        let (mut s, i) = run(&wasm);
+        let p = call(&mut s, &i, "big");
+        assert!(p > 0 && p + 150_000 <= 4 * 65536, "{p}");
+        assert_eq!(call(&mut s, &i, "big"), 0, "a second one does not fit");
+    }
+
+    /// B3: string data over 1 KiB, static buffers and the heap never overlap.
+    #[test]
+    fn heap_starts_after_large_string_data_and_statics() {
+        let long = "x".repeat(3000);
+        let src = format!(
+            "sex fun host_log(level: i64, msg: string) -> i64\n\
+             sex fun hello() -> i64 {{ return host_log(1, \"{long}\") }}\n\
+             fun buf() -> i64 {{ return mem_static(\"buf\", 64, 8) }}\n\
+             fun heap() -> i64 {{ return mem_alloc(8, 8) }}\n"
+        );
+        let wasm = compile(&src, None).unwrap();
+        let engine = Engine::default();
+        let module = Module::new(&engine, &wasm).unwrap();
+        let mut linker = wasmtime::Linker::new(&engine);
+        linker
+            .func_wrap("vudo", "host_log", |_: i32, _: i32, _: i32| -> i32 { 0 })
+            .unwrap();
+        let mut s = Store::new(&engine, ());
+        let i = linker.instantiate(&mut s, &module).unwrap();
+        let buf = call(&mut s, &i, "buf");
+        assert!(buf >= 4 + 3000, "static buffer {buf} inside string data");
+        let heap = call(&mut s, &i, "heap");
+        assert!(heap >= buf + 64, "heap {heap} inside static data");
+    }
+
+    /// Negative oracle: static data that does not fit is a compile error,
+    /// never a silent overlap with the heap or memory end.
+    #[test]
+    fn oversized_static_region_is_a_compile_error() {
+        let src = "fun f() -> i64 { return mem_static(\"big\", 70000, 8) }";
+        let err = compile(src, None).unwrap_err();
+        assert!(err.contains("page"), "{err}");
+        assert!(compile(src, Some(2)).is_ok());
+    }
+
+    #[test]
+    fn mem_static_arguments_must_be_literals_and_consistent() {
+        for src in [
+            "fun f(n: i64) -> i64 { return mem_static(\"a\", n, 8) }",
+            "fun f() -> i64 { return mem_static(\"a\", 8, 3) }",
+            "fun f() -> i64 { return mem_static(\"a\", 0, 8) }",
+            "fun f() -> i64 { return mem_static(\"a\", 8, 8) + mem_static(\"a\", 16, 8) }",
+        ] {
+            let err = compile(src, None).unwrap_err();
+            assert!(err.contains("mem_static"), "{src}: {err}");
+        }
+    }
+
+    #[test]
+    fn invalid_page_counts_are_rejected() {
+        for pages in [0, 32769] {
+            let err = compile("fun f() -> i64 { return 1 }", Some(pages)).unwrap_err();
+            assert!(err.contains("pages"), "{pages}: {err}");
+        }
+    }
+}
+
+// ============================================
+// Output validation (RFC 0004 D2 item 5, B7)
+// ============================================
+
+/// Every module the compiler returns as `Ok` validates. A source the
+/// emitters lower incorrectly is an `Err`, never invalid bytes.
+mod output_validation {
+    use metadol::wasm::WasmCompiler;
+    use metadol::{parse_dol_file, parse_file};
+
+    /// B6: a trailing if/else whose branches both `return`.
+    const IF_ELSE_RETURN: &str =
+        "fun pick(c: bool) -> i64 {\n if c { return 1 } else { return 2 }\n}\n";
+
+    #[test]
+    fn compile_file_rejects_an_invalid_module() {
+        for hir in [true, false] {
+            let file = parse_dol_file(IF_ELSE_RETURN).expect("parse");
+            let err = WasmCompiler::new()
+                .with_hir_emitter(hir)
+                .compile_file(&file)
+                .unwrap_err();
+            assert!(
+                err.message.contains("failed validation"),
+                "hir={hir}: {}",
+                err.message
+            );
+        }
+    }
+
+    /// B4 through the single-declaration `compile` path: f32 params on the
+    /// AST emitter.
+    #[test]
+    fn compile_rejects_an_invalid_module() {
+        let decl = parse_file("fun f(a: f32) -> f32 { return a + 1.5 }").expect("parse");
+        let err = WasmCompiler::new().compile(&decl).unwrap_err();
+        assert!(err.message.contains("failed validation"), "{}", err.message);
+    }
+
+    #[test]
+    fn valid_modules_are_unchanged() {
+        let file = parse_dol_file("fun add(a: i64, b: i64) -> i64 { return a + b }").unwrap();
+        let wasm = WasmCompiler::new().compile_file(&file).unwrap();
+        assert_eq!(&wasm[0..4], b"\0asm");
+    }
+}
+
+// ============================================
+// hello-dol world Spirit (RFC 0004 D2 exit oracle)
+// ============================================
+
+/// `worlds/spirits/hello-dol/hello.dol` compiles to exactly the committed
+/// `hello.wasm`, which the native world host runs and pins
+/// (`worlds/host/native/tests/spirit_hello_dol.rs`). Rebuild it with
+/// `worlds/spirits/hello-dol/build.sh` when the compiler output changes.
+mod hello_dol_world {
+    use metadol::parse_dol_file;
+    use metadol::wasm::WasmCompiler;
+    use wasmtime::{Engine, ExternType, Module};
+
+    const SOURCE: &str = include_str!("../worlds/spirits/hello-dol/hello.dol");
+    const COMMITTED: &[u8] = include_bytes!("../worlds/spirits/hello-dol/hello.wasm");
+
+    #[test]
+    fn compiles_to_the_committed_wasm() {
+        let file = parse_dol_file(SOURCE).expect("parse");
+        let wasm = WasmCompiler::new().compile_file(&file).expect("compile");
+        assert!(
+            wasm == COMMITTED,
+            "hello.wasm drift: run worlds/spirits/hello-dol/build.sh and commit"
+        );
+    }
+
+    #[test]
+    fn imports_only_vudo_world_v1_and_exports_the_world_contract() {
+        let module = Module::new(&Engine::default(), COMMITTED).expect("valid module");
+        for import in module.imports() {
+            assert_eq!(import.module(), "vudo_world_v1", "{}", import.name());
+        }
+        for (name, result) in [
+            ("init", "i32"),
+            ("frame", "i32"),
+            ("tick", "i32"),
+            ("state_hash_ptr", "i32"),
+            ("world_tick", "i64"),
+        ] {
+            let Some(ExternType::Func(f)) = module.get_export(name) else {
+                panic!("no export `{name}`")
+            };
+            assert_eq!(f.params().len(), 0, "{name}");
+            let results: Vec<String> = f.results().map(|t| t.to_string()).collect();
+            assert_eq!(results, [result], "{name}");
+        }
+        assert!(matches!(
+            module.get_export("memory"),
+            Some(ExternType::Memory(_))
+        ));
     }
 }

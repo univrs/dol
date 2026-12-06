@@ -8,6 +8,7 @@
 //!   entry: name, params, result, pointer params, string pairs, and order.
 //! * `[world_v1]` must follow the §10.4 conventions: no floats, no
 //!   `host_frame_reset`, no reuse of a legacy name, and the §10.5 status table.
+//!   It must also match `WORLD_V1_FUNCTIONS` entry for entry (RFC 0004 D2).
 //!
 //! Run with `cargo test --features wasm --test worlds_abi_source`.
 
@@ -16,7 +17,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use metadol::parse_dol_file;
-use metadol::wasm::host_abi::{HOST_FUNCTIONS, HOST_MODULE};
+use metadol::wasm::host_abi::{HOST_FUNCTIONS, HOST_MODULE, WORLD_V1_FUNCTIONS, WORLD_V1_MODULE};
 use metadol::wasm::WasmCompiler;
 
 const ABI_TOML: &str = include_str!("../worlds/abi/vudo-world-v1.toml");
@@ -362,20 +363,80 @@ fn world_v1_does_not_repurpose_legacy_names() {
     }
 }
 
-/// world_v1 is proposed only: DOL 0.8.3 rejects every world_v1 import, since
-/// it only knows the `vudo` table. Flip this test when the compiler learns
-/// `vudo_world_v1`.
+/// RFC 0004 D2 (1): the TOML world_v1 table and the compiler's
+/// `WORLD_V1_FUNCTIONS` are the same list, in the same order. Pointer params
+/// are exactly the params named `*_ptr`; string pairs are the input `bytes`
+/// ranges (`records_in` names the input pointers, in param order).
 #[test]
-fn world_v1_is_not_yet_linkable_from_dol() {
+fn world_v1_table_matches_compiler_world_functions_exactly() {
+    let doc = doc();
+    assert_eq!(doc.tables["world_v1"].str("module"), WORLD_V1_MODULE);
+    let toml_fns = &doc.arrays["world_v1.functions"];
+    assert_eq!(toml_fns.len(), WORLD_V1_FUNCTIONS.len());
+    for (i, (t, h)) in toml_fns.iter().zip(WORLD_V1_FUNCTIONS).enumerate() {
+        assert_eq!(t.str("name"), h.name, "entry {i}: name/order");
+        let params: Vec<String> = h.params.iter().map(val_name).collect();
+        assert_eq!(t.strs("params"), params, "{}: params", h.name);
+        assert_eq!(t.str("result"), val_name(h.result), "{}: result", h.name);
+
+        let names = t.strs("param_names");
+        let ptrs: Vec<usize> = (0..names.len())
+            .filter(|&i| names[i].ends_with("_ptr"))
+            .collect();
+        assert_eq!(ptrs, h.ptr_params, "{}: ptr_params", h.name);
+        let records_in = t.strs("records_in");
+        let str_pairs: Vec<usize> = ptrs
+            .iter()
+            .zip(&records_in)
+            .filter(|(_, r)| r.as_str() == "bytes")
+            .map(|(&p, _)| p)
+            .collect();
+        for &p in &str_pairs {
+            let stem = names[p].trim_end_matches("_ptr");
+            assert_eq!(names[p + 1], format!("{stem}_len"), "{}", h.name);
+        }
+        assert_eq!(str_pairs, h.str_pairs, "{}: str_pairs", h.name);
+    }
+}
+
+/// RFC 0004 D2 (1): every world_v1 entry compiles to a `vudo_world_v1`
+/// import of exactly the TOML type, whatever integer widths DOL declares.
+#[test]
+fn every_world_v1_entry_compiles_to_its_declared_import() {
+    let engine = wasmtime::Engine::default();
     for t in &doc().arrays["world_v1.functions"] {
         let name = t.str("name");
-        let args: Vec<String> = (0..t.strs("params").len())
-            .map(|i| format!("a{i}: i64"))
-            .collect();
+        let params = t.strs("params");
+        let args: Vec<String> = (0..params.len()).map(|i| format!("a{i}: i64")).collect();
         let src = format!("sex fun {name}({}) -> i64\n", args.join(", "));
         let file = parse_dol_file(&src).expect("parse");
-        let err = WasmCompiler::new().compile_file(&file).unwrap_err();
-        assert!(err.to_string().contains(name), "{name}: {err}");
+        let wasm = WasmCompiler::new()
+            .compile_file(&file)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let module = wasmtime::Module::new(&engine, &wasm).expect("valid module");
+        let imports: Vec<_> = module
+            .imports()
+            .map(|imp| {
+                let wasmtime::ExternType::Func(f) = imp.ty() else {
+                    panic!("non-function import")
+                };
+                (
+                    imp.module().to_string(),
+                    imp.name().to_string(),
+                    f.params().map(|p| p.to_string()).collect::<Vec<_>>(),
+                    f.results().map(|r| r.to_string()).collect::<Vec<_>>(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            imports,
+            vec![(
+                "vudo_world_v1".to_string(),
+                name.to_string(),
+                params,
+                vec![t.str("result").to_string()]
+            )]
+        );
     }
 }
 

@@ -647,3 +647,90 @@ sex fun host_network_broadcast(msg: string) -> i64
     assert_eq!(publish.call(&mut store, note).unwrap(), 42);
     assert_eq!(*seen.lock().unwrap(), vec![text.to_string()]);
 }
+
+// ---------------------------------------------------------------------------
+// vudo_world_v1 (RFC 0004 D2 item 1)
+// ---------------------------------------------------------------------------
+
+const WORLD_SOURCE: &str = r#"
+sex fun host_capability_query(name: string, version: i64, out_ptr: i64, out_len: i64) -> i64
+sex fun host_time_monotonic_us() -> i64
+
+sex fun probe() -> i64 {
+    host_capability_query("world.core", 1, 1024, 24)
+    let t = host_time_monotonic_us()
+    return host_capability_query("world.time", 1, 1024, 24) * 1000 + t
+}
+"#;
+
+/// A world import links from `vudo_world_v1` with the TOML signature, a
+/// string literal lowers to `(ptr, len)`, and a status discarded as a
+/// statement is dropped (the module validates).
+#[test]
+fn world_v1_imports_link_and_run() {
+    let engine = Engine::default();
+    let wasm = compile(WORLD_SOURCE).expect("compile");
+    let imports = func_imports(&engine, &wasm);
+    assert_eq!(
+        imports,
+        vec![
+            (
+                "vudo_world_v1".to_string(),
+                "host_capability_query".to_string(),
+                vec!["i32".to_string(); 5],
+                vec!["i32".to_string()]
+            ),
+            (
+                "vudo_world_v1".to_string(),
+                "host_time_monotonic_us".to_string(),
+                vec![],
+                vec!["i64".to_string()]
+            ),
+        ]
+    );
+    assert!(exports_memory(&engine, &wasm));
+
+    let module = Module::new(&engine, &wasm).unwrap();
+    type Seen = Arc<Mutex<Vec<(String, i32, i32, i32)>>>;
+    let seen: Seen = Arc::default();
+    let mut linker = Linker::new(&engine);
+    let s = seen.clone();
+    linker
+        .func_wrap(
+            "vudo_world_v1",
+            "host_capability_query",
+            move |mut c: Caller<'_, ()>, p: i32, l: i32, v: i32, o: i32, ol: i32| -> i32 {
+                let name = String::from_utf8(read_guest(&mut c, p, l)).unwrap();
+                s.lock().unwrap().push((name, v, o, ol));
+                -10
+            },
+        )
+        .unwrap();
+    linker
+        .func_wrap("vudo_world_v1", "host_time_monotonic_us", || -> i64 { 7 })
+        .unwrap();
+    let mut store = Store::new(&engine, ());
+    let instance = linker.instantiate(&mut store, &module).unwrap();
+    let probe = instance
+        .get_typed_func::<(), i64>(&mut store, "probe")
+        .unwrap();
+    assert_eq!(probe.call(&mut store, ()).unwrap(), -10 * 1000 + 7);
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec![
+            ("world.core".to_string(), 1, 1024, 24),
+            ("world.time".to_string(), 1, 1024, 24)
+        ]
+    );
+}
+
+/// Negative oracle: a world import with the wrong arity never compiles, and
+/// an unknown name lists both import modules.
+#[test]
+fn world_v1_arity_mismatch_and_unknown_names_are_compile_errors() {
+    let err = compile("sex fun host_gpu_submit(p: i64) -> i64\n").unwrap_err();
+    assert!(err.contains("host_gpu_submit"), "{err}");
+    let err = compile("sex fun host_frame_reset() -> i64\n").unwrap_err();
+    assert!(err.contains("vudo_world_v1"), "{err}");
+    assert!(err.contains("host_gpu_submit"), "{err}");
+}

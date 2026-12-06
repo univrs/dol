@@ -84,7 +84,7 @@ cli = ["dep:clap", "dep:anyhow", "dep:colored", "dep:regex", "serde"]
 serde = ["dep:serde", "dep:serde_json", "dep:serde_bytes", "dep:bincode"]
 mlir = ["melior", "dep:home"]
 # WASM compilation only (browser-compatible, uses wasm-encoder)
-wasm-compile = ["wasm-encoder"]
+wasm-compile = ["wasm-encoder", "wasmparser"]
 # WASM runtime only (native-only, uses wasmtime)
 wasm-runtime = ["wasmtime"]
 # Full WASM support (compilation + runtime, native only)
@@ -119,6 +119,8 @@ melior = { version = "0.18", optional = true }
 # Optional: WASM compilation and runtime
 wasmtime = { version = "21", optional = true }
 wasm-encoder = { version = "0.41", optional = true }
+# Validates every emitted module (B7); same version as wasmtime 21 uses
+wasmparser = { version = "0.207", optional = true }
 
 [dev-dependencies]
 pretty_assertions = "1.4"

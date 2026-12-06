@@ -54,13 +54,21 @@ fn build(src: &str, path: Path) -> Compiled {
     c
 }
 
-/// Compile, then return the validation error. Panics if compilation fails
-/// or the module validates.
+/// Compile a source the emitters lower to invalid WASM, and return the
+/// validation error. At P0 `compile_file` returned `Ok` with the invalid
+/// bytes (B7). Since RFC 0004 D2 (5) it validates its output, so this is
+/// always a compile error from validation. Panics on `Ok` or on any other
+/// error.
 fn invalid_module(src: &str, path: Path) -> String {
-    let c = compile(src, path).unwrap_or_else(|e| panic!("{path:?}: compile failed: {e}"));
-    match Module::new(&Engine::default(), &c.wasm) {
-        Ok(_) => panic!("{path:?}: expected an invalid module"),
-        Err(e) => format!("{e:#}"),
+    match compile(src, path) {
+        Ok(c) => panic!(
+            "{path:?}: expected a validation error, got Ok (module valid: {})",
+            Module::new(&Engine::default(), &c.wasm).is_ok()
+        ),
+        Err(e) => {
+            assert!(e.contains("failed validation"), "{path:?}: {e}");
+            e
+        }
     }
 }
 
@@ -213,7 +221,8 @@ fn p0_03_f32_signature_is_widened_to_f64_on_hir() {
 }
 
 /// Compiler bug: the AST emitter widens the f32 signature to f64 but emits
-/// `f32.add`, so `compile_file` returns a module that does not validate.
+/// `f32.add`, so the module does not validate (since B7 was fixed,
+/// `compile_file` reports that as an error).
 #[test]
 fn p0_03_f32_arith_on_ast_emits_invalid_module_bug() {
     let err = invalid_module("fun f(a: f32, b: f32) -> f32 { return a + b }", Path::Ast);
@@ -277,7 +286,10 @@ fn p0_03_if_else_both_return_emits_invalid_module_bug() {
             let err = invalid_module(src, path);
             assert!(err.contains("nothing on stack"), "{path:?}: {err}");
         }
-        assert_eq!(compile(src, Path::Hir).unwrap().hir_routed, ["f"]);
+        let file = parse_dol_file(src).unwrap();
+        let mut compiler = WasmCompiler::new();
+        assert!(compiler.compile_file(&file).is_err());
+        assert_eq!(compiler.hir_routed_functions(), ["f"]);
     }
 }
 
@@ -663,30 +675,39 @@ fn p0_06_no_emitter_emits_memory_grow() {
 // Item 7: heap and initial-page configuration
 // ---------------------------------------------------------------------------
 
-/// `compile_file` hard-codes 1 initial page (max 256), HEAP_BASE = 1024 and
-/// HEAP_END = 65536 (src/wasm/compiler.rs:1462, 1487, 1495). There is no
-/// builder option to change them, and `emit_globals_with_end` is unused.
+/// Updated by RFC 0004 D2 (4). At P0, `compile_file` hard-coded 1 page,
+/// HEAP_BASE = 1024 and HEAP_END = 65536. Now `with_memory_pages(n)` sets
+/// the initial pages, and HEAP_END is tied to them (`n * 64 KiB`). The
+/// default stays 1 page (max 256), and there is still no `memory.grow`.
 #[test]
-fn p0_07_heap_and_pages_are_hard_coded() {
+fn p0_07_heap_and_pages_are_configurable() {
     let compiler_src = include_str!("../src/wasm/compiler.rs");
-    assert!(compiler_src.contains("BumpAllocator::emit_memory_section(&mut wasm_module, 1)"));
-    assert!(compiler_src.contains("ConstExpr::i32_const(1024)"));
-    assert!(compiler_src.contains("ConstExpr::i32_const(65536)"));
-    assert!(!compiler_src.contains("emit_globals_with_end"));
+    assert!(!compiler_src.contains("ConstExpr::i32_const(65536)"));
 
-    let c = build(LIST_FN, Path::Hir);
-    let module = Module::new(&Engine::default(), &c.wasm).unwrap();
-    let Some(ExternType::Memory(m)) = module.get_export("memory") else {
-        panic!("no memory export")
+    let memory_type = |pages: Option<u32>| {
+        let file = parse_dol_file(LIST_FN).unwrap();
+        let mut compiler = WasmCompiler::new();
+        if let Some(p) = pages {
+            compiler = compiler.with_memory_pages(p);
+        }
+        let wasm = compiler.compile_file(&file).unwrap();
+        let module = Module::new(&Engine::default(), &wasm).unwrap();
+        let Some(ExternType::Memory(m)) = module.get_export("memory") else {
+            panic!("no memory export")
+        };
+        (m.minimum(), m.maximum())
     };
-    assert_eq!((m.minimum(), m.maximum()), (1, Some(256)));
+    assert_eq!(memory_type(None), (1, Some(256)));
+    assert_eq!(memory_type(Some(16)), (16, Some(256)));
+    assert_eq!(memory_type(Some(1024)), (1024, Some(1024)));
 }
 
-/// Compiler bug: `compile_file` computes a heap start after the string pool
-/// but never uses it (`_heap_start`, src/wasm/compiler.rs:1315). With more
-/// than ~1 KiB of string literals the first gene lands inside string data.
+/// Fixed (B3, RFC 0004 D2 (4)). `compile_file` computed a heap start after
+/// the string pool but never used it, so with more than ~1 KiB of string
+/// literals the first gene landed inside string data. The heap now starts
+/// after the string data and the reserved static region.
 #[test]
-fn p0_07_heap_base_overlaps_large_string_data_bug() {
+fn p0_07_heap_base_follows_large_string_data() {
     let long = "x".repeat(2000);
     let src = format!(
         "gen Point {{ has x: i64\n has y: i64 }}\n\
@@ -705,12 +726,11 @@ fn p0_07_heap_base_overlaps_large_string_data_bug() {
     let p = call(&mut s, &i, "new_Point", &[Val::I64(0), Val::I64(0)])
         .unwrap()
         .unwrap_i32() as usize;
-    assert_eq!(p, HEAP_BASE);
-    assert!(p < 4 + long.len(), "gen placed inside the string literal");
+    assert!(p >= 4 + long.len(), "gen placed inside the string literal");
+    assert_eq!(p % 8, 0);
     let mem = memory(&mut s, &i);
-    assert_eq!(
-        &mem.data(&s)[p..p + 16],
-        &[0u8; 16],
+    assert!(
+        mem.data(&s)[4..4 + long.len()].iter().all(|&b| b == b'x'),
         "string bytes clobbered"
     );
 }
@@ -932,13 +952,8 @@ fun w32(a: i32) -> i32 { return a + 1 }
 "#;
 
 fn check_int_ops(path: Path) {
-    // i32 parameters make the AST path emit an invalid module, so the AST
-    // run drops `w32` (see p0_13_i32_on_ast_emits_invalid_module_bug).
-    let src = match path {
-        Path::Hir => INT_OPS.to_string(),
-        Path::Ast => INT_OPS.replace("fun w32(a: i32) -> i32 { return a + 1 }", ""),
-    };
-    let c = build(&src, path);
+    // Both paths now accept `w32` (B5 fixed; see p0_13_i32_on_ast_is_valid).
+    let c = build(INT_OPS, path);
     let (mut s, i) = instantiate(&c.wasm);
     let mut f = |name: &str, a: i64, b: i64| call_i64(&mut s, &i, name, &[a, b]);
     // i64 wraps (two's complement), never traps or saturates
@@ -973,28 +988,38 @@ fn p0_13_i64_wrapping_and_division_on_ast() {
     check_int_ops(Path::Ast);
 }
 
-/// `i32` is an i64 in WASM on the HIR path: no 32-bit wrap, so Q16.16 code
-/// that relies on i32 overflow semantics would silently differ.
+/// Updated by RFC 0004 D2 (2). At P0, `i32` was an i64 in the exported
+/// signature. Now the export is an exact WASM `i32` on both paths and the
+/// result wraps at 32 bits at the boundary. Inside the module `i32` is
+/// still an i64, so intermediate values do not wrap: Q16.16 code that
+/// relies on i32 overflow inside a function would still differ (D3).
 #[test]
-fn p0_13_i32_is_widened_to_i64_without_wrapping() {
-    let c = build(INT_OPS, Path::Hir);
-    assert_eq!(
-        export_types(&c.wasm, "w32"),
-        (vec!["i64".into()], vec!["i64".into()])
-    );
-    let (mut s, i) = instantiate(&c.wasm);
-    assert_eq!(
-        call_i64(&mut s, &i, "w32", &[i32::MAX as i64]),
-        i32::MAX as i64 + 1
-    );
+fn p0_13_i32_is_exact_at_the_export_boundary() {
+    for path in [Path::Hir, Path::Ast] {
+        let c = build(INT_OPS, path);
+        assert_eq!(
+            export_types(&c.wasm, "w32"),
+            (vec!["i32".into()], vec!["i32".into()])
+        );
+        let (mut s, i) = instantiate(&c.wasm);
+        let w32 =
+            |s: &mut Store<()>, a: i32| call(s, &i, "w32", &[Val::I32(a)]).unwrap().unwrap_i32();
+        assert_eq!(w32(&mut s, 41), 42, "{path:?}");
+        assert_eq!(w32(&mut s, i32::MAX), i32::MIN, "{path:?}");
+    }
 }
 
-/// Compiler bug: the AST emitter widens `i32` in the signature but emits i32
-/// instructions in the body, producing an invalid module.
+/// Fixed (B5, RFC 0004 D2 (2)): the AST emitter typed an `i32` param as an
+/// i32 local while the signature widened it to i64, so the module was
+/// invalid. Both now agree on i64 inside the module.
 #[test]
-fn p0_13_i32_on_ast_emits_invalid_module_bug() {
-    let err = invalid_module("fun f(a: i32) -> i32 { return a + 1 }", Path::Ast);
-    assert!(err.contains("expected i32, found i64"), "{err}");
+fn p0_13_i32_on_ast_is_valid() {
+    let c = build("fun f(a: i32) -> i32 { return a + 1 }", Path::Ast);
+    let (mut s, i) = instantiate(&c.wasm);
+    assert_eq!(
+        call(&mut s, &i, "f", &[Val::I32(-2)]).unwrap().unwrap_i32(),
+        -1
+    );
 }
 
 /// DOL 0.8.3 has no shift or bitwise-or operators: `>>` is function

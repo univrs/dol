@@ -93,6 +93,10 @@ pub struct WasmCompiler {
     hir_emitter: bool,
     /// Functions the last `compile_file` emitted through the HIR emitter.
     hir_routed: Vec<String>,
+    /// Initial memory pages for `compile_file` (heap end = pages * 64 KiB).
+    memory_pages: u32,
+    /// Addresses of the `mem_static` buffers of the file being compiled.
+    static_buffers: HashMap<String, u32>,
 }
 
 /// Represents a WASM import declaration.
@@ -101,7 +105,8 @@ pub struct WasmCompiler {
 #[cfg(feature = "wasm-compile")]
 #[derive(Debug, Clone)]
 struct WasmImport {
-    /// Module name for the import (always [`host_abi::HOST_MODULE`])
+    /// Module name for the import ([`host_abi::HOST_MODULE`] or
+    /// [`host_abi::WORLD_V1_MODULE`])
     module: String,
     /// Function name for the import
     name: String,
@@ -130,6 +135,113 @@ enum HostArg {
     },
     /// A DOL `string`, lowered to the ABI's `(ptr, len)` i32 pair.
     Str,
+}
+
+/// Raw linear-memory intrinsics (RFC 0004 D2 item 3), callable from DOL as
+/// plain functions. Their names are reserved.
+///
+/// Addresses, sizes and integer values are DOL integers (i64). An address
+/// (or `mem_alloc` size/align) outside `[0, 2^31)` traps (`unreachable`)
+/// instead of wrapping onto another address (§10.4 guest address space).
+/// All accesses are little-endian (WASM).
+///
+/// | intrinsic | effect |
+/// |---|---|
+/// | `mem_load_u8(addr) -> i64` | zero-extended byte |
+/// | `mem_load_i32(addr) -> i64` | sign-extended 32-bit |
+/// | `mem_load_i64(addr) -> i64` | 64-bit |
+/// | `mem_load_f32(addr) -> f64` | binary32, promoted |
+/// | `mem_store_u8(addr, v)` | low 8 bits of `v` |
+/// | `mem_store_i32(addr, v)` | low 32 bits of `v` |
+/// | `mem_store_i64(addr, v)` | 64-bit |
+/// | `mem_store_f32(addr, v)` | `v` (f64, or an integer converted) rounded to binary32 |
+/// | `mem_alloc(size, align) -> i64` | bump-heap buffer, `0` when the heap is exhausted |
+/// | `mem_static("name", size, align) -> i64` | address of a reserved static buffer (D2 item 4) |
+///
+/// `mem_static` takes literals only. Every distinct name reserves one
+/// zero-initialized buffer of `size` bytes (align: a power of two up to
+/// 4096) in the static region between string data and the heap; repeated
+/// calls with the same name return the same compile-time address.
+#[cfg(feature = "wasm-compile")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MemIntrinsic {
+    LoadU8,
+    LoadI32,
+    LoadI64,
+    LoadF32,
+    StoreU8,
+    StoreI32,
+    StoreI64,
+    StoreF32,
+    Alloc,
+    Static,
+}
+
+#[cfg(feature = "wasm-compile")]
+impl MemIntrinsic {
+    const ALL: [(&'static str, MemIntrinsic); 10] = [
+        ("mem_static", MemIntrinsic::Static),
+        ("mem_load_u8", MemIntrinsic::LoadU8),
+        ("mem_load_i32", MemIntrinsic::LoadI32),
+        ("mem_load_i64", MemIntrinsic::LoadI64),
+        ("mem_load_f32", MemIntrinsic::LoadF32),
+        ("mem_store_u8", MemIntrinsic::StoreU8),
+        ("mem_store_i32", MemIntrinsic::StoreI32),
+        ("mem_store_i64", MemIntrinsic::StoreI64),
+        ("mem_store_f32", MemIntrinsic::StoreF32),
+        ("mem_alloc", MemIntrinsic::Alloc),
+    ];
+
+    fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.iter().find(|(n, _)| *n == name).map(|(_, i)| *i)
+    }
+
+    fn arity(self) -> usize {
+        match self {
+            Self::LoadU8 | Self::LoadI32 | Self::LoadI64 | Self::LoadF32 => 1,
+            Self::Static => 3,
+            _ => 2,
+        }
+    }
+
+    /// The DOL-level result type (`None` for stores).
+    fn result(self) -> Option<wasm_encoder::ValType> {
+        match self {
+            Self::LoadF32 => Some(wasm_encoder::ValType::F64),
+            Self::LoadU8 | Self::LoadI32 | Self::LoadI64 | Self::Alloc | Self::Static => {
+                Some(wasm_encoder::ValType::I64)
+            }
+            Self::StoreU8 | Self::StoreI32 | Self::StoreI64 | Self::StoreF32 => None,
+        }
+    }
+
+    /// Whether `expr` is a call to any intrinsic.
+    fn is_call(expr: &crate::ast::Expr) -> bool {
+        matches!(expr, crate::ast::Expr::Call { callee, .. }
+            if matches!(callee.as_ref(), crate::ast::Expr::Identifier(n)
+                if Self::from_name(n).is_some()))
+    }
+}
+
+/// Scratch local used by memory intrinsics for the address range check.
+#[cfg(feature = "wasm-compile")]
+const MEM_ADDR_LOCAL: &str = "__mem_addr";
+
+/// Validate an emitted module (B7, RFC 0004 D2 item 5).
+///
+/// The compiler never returns bytes that fail WASM validation: an emitter
+/// gap that produces an invalid module is reported as an error instead.
+#[cfg(feature = "wasm-compile")]
+fn validate_module(bytes: Vec<u8>) -> Result<Vec<u8>, WasmError> {
+    wasmparser::Validator::new()
+        .validate_all(&bytes)
+        .map_err(|e| {
+            WasmError::new(format!(
+                "emitted module failed validation: {e} (an unsupported construct was lowered \
+                 incorrectly; this is a compiler bug, not a runtime failure)"
+            ))
+        })?;
+    Ok(bytes)
 }
 
 /// Context for tracking loop control flow depths.
@@ -424,8 +536,9 @@ impl LocalsTable {
         use crate::ast::TypeExpr;
         match ty {
             TypeExpr::Named(name) => match name.as_str() {
-                "i32" | "Int32" => wasm_encoder::ValType::I32,
-                "i64" | "Int64" | "u64" | "UInt64" => wasm_encoder::ValType::I64,
+                // A DOL i32 is an i64 inside the module (see
+                // `dol_type_to_wasm`); only exports are exact i32 (B5).
+                "i32" | "Int32" | "i64" | "Int64" | "u64" | "UInt64" => wasm_encoder::ValType::I64,
                 "f32" | "Float32" => wasm_encoder::ValType::F32,
                 "f64" | "Float64" => wasm_encoder::ValType::F64,
                 "bool" | "Bool" => wasm_encoder::ValType::I32, // booleans as i32
@@ -479,7 +592,10 @@ impl LocalsTable {
     /// Returns true if the variable is stored as i32 (e.g., enum types)
     /// but needs to participate in i64 operations.
     fn needs_widening(&self, name: &str) -> bool {
+        // A string is an i32 pointer and stays one (B7 exposed `return s`
+        // for a `String` param widening it to i64).
         matches!(self.wasm_types.get(name), Some(wasm_encoder::ValType::I32))
+            && self.lookup_dol_type(name) != Some("String")
     }
 
     /// Get the locals declaration for the WASM Function constructor.
@@ -624,7 +740,21 @@ impl WasmCompiler {
             string_fields: HashSet::new(),
             hir_emitter: true,
             hir_routed: Vec::new(),
+            memory_pages: crate::wasm::alloc::DEFAULT_MEMORY_PAGES,
+            static_buffers: HashMap::new(),
         }
+    }
+
+    /// Set the initial linear-memory size in 64 KiB pages (default 1) for
+    /// [`compile_file`](Self::compile_file).
+    ///
+    /// The heap ends at `pages * 64 KiB` (`HEAP_END`), so this sizes the
+    /// heap together with memory; there is no `memory.grow`. Valid range:
+    /// 1..=32768 (guest pointers stay below 2^31, RFC 0003 §10.4). An
+    /// invalid count, or static data that leaves no heap, is a compile error.
+    pub fn with_memory_pages(mut self, pages: u32) -> Self {
+        self.memory_pages = pages;
+        self
     }
 
     /// Enable or disable the HIR function-body emitter (enabled by default).
@@ -1188,7 +1318,7 @@ impl WasmCompiler {
             wasm_module.section(&data);
         }
 
-        Ok(wasm_module.finish())
+        validate_module(wasm_module.finish())
     }
 
     /// Compile a complete DOL file containing multiple declarations.
@@ -1242,6 +1372,18 @@ impl WasmCompiler {
             }
         }
 
+        // Memory intrinsic names are reserved (RFC 0004 D2 item 3)
+        if let Some(f) = functions
+            .iter()
+            .find(|f| MemIntrinsic::from_name(&f.func.name).is_some())
+        {
+            return Err(WasmError::new(format!(
+                "`{}` is a reserved memory intrinsic and cannot be redefined",
+                f.func.name
+            )));
+        }
+        let uses_mem_intrinsics = Self::any_expr(&declarations, &MemIntrinsic::is_call);
+
         // Allow modules with only imports (no local functions)
         let has_local_functions = !functions.is_empty();
 
@@ -1268,11 +1410,13 @@ impl WasmCompiler {
             .any(crate::wasm::hir_emit::allocates);
 
         // Check if we need memory allocation (when gene layouts are registered or strings are
-        // used), or if a host import reads/writes guest memory through a pointer.
+        // used), or if a host import or memory intrinsic reads/writes guest
+        // memory through a pointer.
         let needs_memory = !self.gene_layouts.is_empty()
             || !string_pool.is_empty()
             || imports.iter().any(|i| i.takes_pointer)
-            || hir_allocates;
+            || hir_allocates
+            || uses_mem_intrinsics;
 
         // ============= HIR EMISSION =============
         // Free functions go through the HIR emitter when it covers the body.
@@ -1318,12 +1462,40 @@ impl WasmCompiler {
         let closure_types = hir_module.closure_types();
         let lifted = hir_module.into_lifted();
 
-        // Calculate heap start after string data (aligned to 8 bytes)
-        let _heap_start = if !string_pool.is_empty() {
-            crate::wasm::alloc::align_up(string_pool.data_size(), 8).max(1024)
-        } else {
-            1024
-        };
+        // Exact-i32 export adapters (RFC 0004 D2 item 2): inside the module
+        // a DOL `i32` is an i64, so a function with `i32` in its signature
+        // is exported through an adapter whose WASM signature has exact i32
+        // params/results.
+        let adapters: Vec<(usize, Vec<ValType>, Vec<ValType>)> = functions
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| Self::needs_export_adapter(f.func))
+            .map(|(i, f)| self.export_adapter_signature(f).map(|(p, r)| (i, p, r)))
+            .collect::<Result<_, _>>()?;
+
+        // ============= MEMORY LAYOUT (RFC 0004 D2 item 4, B3) =============
+        // [0, data_end)              string literals (active data segment)
+        // [16.., static_end)         reserved static region (`mem_static`)
+        // [heap_start, heap_end)     bump heap, heap_start >= 1024
+        // heap_end = memory_pages * 64 KiB = end of linear memory
+        use crate::wasm::alloc::{align_up, DEFAULT_HEAP_START, PAGE_SIZE};
+        if !(1..=32768).contains(&self.memory_pages) {
+            return Err(WasmError::new(format!(
+                "memory pages must be 1..=32768 (64 KiB each, below 2 GiB), got {}",
+                self.memory_pages
+            )));
+        }
+        let static_end =
+            self.layout_static_region(&declarations, string_pool.data_size().max(16))?;
+        let heap_start = align_up(static_end, 8).max(DEFAULT_HEAP_START);
+        let heap_end = u64::from(self.memory_pages) * u64::from(PAGE_SIZE);
+        if needs_memory && u64::from(heap_start) >= heap_end {
+            return Err(WasmError::new(format!(
+                "string literals and static buffers need {} bytes, leaving no heap in {} \
+                 memory page(s) of 64 KiB; raise the page count (with_memory_pages)",
+                heap_start, self.memory_pages
+            )));
+        }
 
         // Build WASM module
         let mut wasm_module = Module::new();
@@ -1405,6 +1577,11 @@ impl WasmCompiler {
         for (params, results) in &closure_types {
             types.function(params.clone(), results.clone());
         }
+        // Exact-i32 export adapters follow the closure signatures
+        let adapter_type_base = closure_type_base + closure_types.len() as u32;
+        for (_, params, results) in &adapters {
+            types.function(params.clone(), results.clone());
+        }
 
         wasm_module.section(&types);
 
@@ -1450,6 +1627,13 @@ impl WasmCompiler {
         for (type_idx, _) in &lifted {
             funcs.function(*type_idx);
         }
+        // Exact-i32 export adapters, which follow the lifted lambdas
+        let adapter_func_idx_offset = lifted_func_idx_offset + lifted.len() as u32;
+        let mut export_idx: HashMap<usize, u32> = HashMap::new();
+        for (k, (fn_i, _, _)) in adapters.iter().enumerate() {
+            funcs.function(adapter_type_base + k as u32);
+            export_idx.insert(*fn_i, adapter_func_idx_offset + k as u32);
+        }
         wasm_module.section(&funcs);
 
         // ============= TABLE SECTION =============
@@ -1466,7 +1650,7 @@ impl WasmCompiler {
 
         // ============= MEMORY SECTION =============
         if needs_memory {
-            BumpAllocator::emit_memory_section(&mut wasm_module, 1);
+            BumpAllocator::emit_memory_section(&mut wasm_module, self.memory_pages);
             // Note: globals are emitted below in the GLOBAL SECTION, not here
             // This avoids duplicate global sections
         }
@@ -1485,21 +1669,22 @@ impl WasmCompiler {
 
             // Allocator globals (index 0, 1) - only if we need memory
             if needs_memory {
-                // HEAP_BASE: mutable i32, starts after static data
+                // HEAP_BASE: mutable i32, starts after string and static data
                 globals.global(
                     GlobalType {
                         val_type: ValType::I32,
                         mutable: true,
                     },
-                    &ConstExpr::i32_const(1024),
+                    &ConstExpr::i32_const(heap_start as i32),
                 );
-                // HEAP_END: immutable i32, end of first memory page
+                // HEAP_END: immutable i32, end of linear memory (the allocator
+                // compares unsigned, so 2^31 is fine as an i32 bit pattern)
                 globals.global(
                     GlobalType {
                         val_type: ValType::I32,
                         mutable: false,
                     },
-                    &ConstExpr::i32_const(65536),
+                    &ConstExpr::i32_const(heap_end as u32 as i32),
                 );
             }
 
@@ -1525,13 +1710,14 @@ impl WasmCompiler {
 
         // ============= EXPORT SECTION =============
         let mut exports = ExportSection::new();
-        // Export local functions (not imports)
+        // Export local functions (not imports), through their exact-i32
+        // adapter when they have one
         for (idx, extracted) in functions.iter().enumerate() {
-            exports.export(
-                &extracted.exported_name,
-                ExportKind::Func,
-                local_func_idx_offset + idx as u32,
-            );
+            let func_idx = export_idx
+                .get(&idx)
+                .copied()
+                .unwrap_or(local_func_idx_offset + idx as u32);
+            exports.export(&extracted.exported_name, ExportKind::Func, func_idx);
         }
         // Export constructor functions as new_GeneName
         for (i, (gene_name, _, _)) in constructor_infos.iter().enumerate() {
@@ -1632,6 +1818,11 @@ impl WasmCompiler {
             // Match expressions need a temp local
             locals_table.declare("__match_temp", ValType::I64);
 
+            // Memory intrinsics need a temp for the address range check
+            if Self::function_any_expr(extracted.func, &MemIntrinsic::is_call) {
+                locals_table.declare(MEM_ADDR_LOCAL, ValType::I64);
+            }
+
             // Build the locals vector
             let locals = locals_table.get_locals();
 
@@ -1660,6 +1851,35 @@ impl WasmCompiler {
             code.function(function);
         }
 
+        // Add exact-i32 export adapter code
+        for (fn_i, params, _) in &adapters {
+            let extracted = &functions[*fn_i];
+            let mut function = Function::new(vec![]);
+            let self_offset = usize::from(extracted.gene_context.is_some());
+            for (p, ty) in params.iter().enumerate() {
+                function.instruction(&wasm_encoder::Instruction::LocalGet(p as u32));
+                let declared_i32 = p >= self_offset
+                    && Self::is_i32_type(&extracted.func.params[p - self_offset].type_ann);
+                if declared_i32 {
+                    debug_assert_eq!(*ty, ValType::I32);
+                    function.instruction(&wasm_encoder::Instruction::I64ExtendI32S);
+                }
+            }
+            function.instruction(&wasm_encoder::Instruction::Call(
+                local_func_idx_offset + *fn_i as u32,
+            ));
+            if extracted
+                .func
+                .return_type
+                .as_ref()
+                .is_some_and(Self::is_i32_type)
+            {
+                function.instruction(&wasm_encoder::Instruction::I32WrapI64);
+            }
+            function.instruction(&wasm_encoder::Instruction::End);
+            code.function(&function);
+        }
+
         // Only emit code section if we have local functions or constructors
         let has_constructors = !constructor_infos.is_empty();
         if has_local_functions || needs_memory || has_constructors {
@@ -1680,7 +1900,7 @@ impl WasmCompiler {
             wasm_module.section(&data);
         }
 
-        Ok(wasm_module.finish())
+        validate_module(wasm_module.finish())
     }
 
     /// Register gene layouts in dependency order (parents before children).
@@ -1840,7 +2060,8 @@ impl WasmCompiler {
 
     /// Extract imports from DOL declarations.
     ///
-    /// A sex fun without body is treated as a WASM import from the VUDO VM.
+    /// A sex fun without body is treated as a WASM import from the VUDO VM
+    /// (module `vudo`) or the world ABI (module `vudo_world_v1`).
     ///
     /// The import module, name and WASM signature come from the canonical host
     /// ABI ([`host_abi`], decision D2 of the Spirit Hosting Plan), not from the
@@ -1866,13 +2087,16 @@ impl WasmCompiler {
                         _ => None,
                     };
 
-                    let host = host_abi::lookup(&func.name).ok_or_else(|| {
+                    let (module, host) = host_abi::lookup_import(&func.name).ok_or_else(|| {
                         WasmError::new(format!(
                             "Unknown host function `{}`: a bodiless `sex fun` imports from the \
-                             VUDO VM (module `{}`), which provides: {}",
+                             VUDO VM (module `{}`), which provides: {}; or from the world \
+                             ABI (module `{}`), which provides: {}",
                             func.name,
                             host_abi::HOST_MODULE,
-                            host_abi::names()
+                            host_abi::names(),
+                            host_abi::WORLD_V1_MODULE,
+                            host_abi::world_v1_names()
                         ))
                     })?;
                     // Map DOL params onto ABI params: a `string` consumes a
@@ -1931,7 +2155,7 @@ impl WasmCompiler {
                     }
 
                     imports.push(WasmImport {
-                        module: host_abi::HOST_MODULE.to_string(),
+                        module: module.to_string(),
                         name: func.name.clone(),
                         params: host.params.to_vec(),
                         result: Some(host.result),
@@ -1951,6 +2175,47 @@ impl WasmCompiler {
     fn is_import(func: &crate::ast::FunctionDecl) -> bool {
         use crate::ast::Purity;
         func.purity == Purity::Sex && func.body.is_empty()
+    }
+
+    /// Whether a DOL type is a 32-bit signed integer (`i32` / `int32`).
+    fn is_i32_type(type_expr: &crate::ast::TypeExpr) -> bool {
+        matches!(type_expr, crate::ast::TypeExpr::Named(n)
+            if matches!(n.to_lowercase().as_str(), "i32" | "int32"))
+    }
+
+    /// Whether a function needs an exact-i32 export adapter: some declared
+    /// param or the result is `i32`, which is an i64 inside the module.
+    fn needs_export_adapter(func: &crate::ast::FunctionDecl) -> bool {
+        func.params.iter().any(|p| Self::is_i32_type(&p.type_ann))
+            || func.return_type.as_ref().is_some_and(Self::is_i32_type)
+    }
+
+    /// The exported WASM signature of a function: like its internal one,
+    /// but every `i32` param or result is an exact WASM `i32`.
+    fn export_adapter_signature(
+        &self,
+        extracted: &ExtractedFunction<'_>,
+    ) -> Result<(Vec<wasm_encoder::ValType>, Vec<wasm_encoder::ValType>), WasmError> {
+        use wasm_encoder::ValType;
+        let exact = |ty: &crate::ast::TypeExpr| {
+            if Self::is_i32_type(ty) {
+                Ok(ValType::I32)
+            } else {
+                self.dol_type_to_wasm(ty)
+            }
+        };
+        let mut params = Vec::new();
+        if extracted.gene_context.is_some() {
+            params.push(ValType::I32);
+        }
+        for p in &extracted.func.params {
+            params.push(exact(&p.type_ann)?);
+        }
+        let results = match &extracted.func.return_type {
+            Some(ty) => vec![exact(ty)?],
+            None => vec![],
+        };
+        Ok((params, results))
     }
 
     /// Whether a DOL type is a string (`string` / `str`, any case).
@@ -2044,6 +2309,205 @@ impl WasmCompiler {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// Lay out the reserved static region (RFC 0004 D2 item 4).
+    ///
+    /// Collects every `mem_static("name", size, align)` call in declaration
+    /// order, checks its literal arguments, and assigns each distinct name
+    /// an aligned, disjoint buffer starting at `start`. Fills
+    /// `self.static_buffers` and returns the end of the region.
+    fn layout_static_region(
+        &mut self,
+        declarations: &[Declaration],
+        start: u32,
+    ) -> Result<u32, WasmError> {
+        use crate::ast::{Expr, Literal};
+        use std::cell::RefCell;
+
+        let calls: RefCell<Vec<Vec<Expr>>> = RefCell::default();
+        Self::any_expr(declarations, &|e| {
+            if let Expr::Call { callee, args } = e {
+                if matches!(callee.as_ref(), Expr::Identifier(n) if n == "mem_static") {
+                    calls.borrow_mut().push(args.clone());
+                }
+            }
+            false
+        });
+
+        self.static_buffers.clear();
+        let mut seen: HashMap<String, (u64, u64)> = HashMap::new();
+        let mut cursor = u64::from(start);
+        for args in calls.into_inner() {
+            let bad = |why: &str| {
+                WasmError::new(format!(
+                    "`mem_static(\"name\", size, align)` {why} (static buffers are laid out at \
+                     compile time)"
+                ))
+            };
+            let [Expr::Literal(Literal::String(name)), Expr::Literal(Literal::Int(size)), Expr::Literal(Literal::Int(align))] =
+                args.as_slice()
+            else {
+                return Err(bad("takes a string literal and two integer literals"));
+            };
+            let (size, align) = (*size, *align);
+            if !(1..=i64::from(i32::MAX)).contains(&size) {
+                return Err(bad(&format!("size must be 1..2^31, got {size}")));
+            }
+            if !(1..=4096).contains(&align) || align & (align - 1) != 0 {
+                return Err(bad(&format!(
+                    "align must be a power of two up to 4096, got {align}"
+                )));
+            }
+            let (size, align) = (size as u64, align as u64);
+            match seen.get(name) {
+                Some(&prev) if prev != (size, align) => {
+                    return Err(bad(&format!(
+                        "`{name}` is reserved twice with different size/align"
+                    )));
+                }
+                Some(_) => continue,
+                None => {}
+            }
+            seen.insert(name.clone(), (size, align));
+            let addr = cursor.div_ceil(align) * align;
+            cursor = addr + size;
+            if cursor > 1 << 31 {
+                return Err(bad("exceeds the 2 GiB guest address space"));
+            }
+            self.static_buffers.insert(name.clone(), addr as u32);
+        }
+        Ok(cursor as u32)
+    }
+
+    /// Emit a raw memory intrinsic call (see [`MemIntrinsic`]).
+    #[allow(clippy::too_many_arguments)]
+    fn emit_mem_intrinsic(
+        &self,
+        function: &mut wasm_encoder::Function,
+        name: &str,
+        intrinsic: MemIntrinsic,
+        args: &[crate::ast::Expr],
+        locals: &LocalsTable,
+        loop_ctx: LoopContext,
+        string_pool: &StringPool,
+    ) -> Result<(), WasmError> {
+        use wasm_encoder::{BlockType, Instruction as I, MemArg, ValType};
+        use MemIntrinsic::*;
+
+        if args.len() != intrinsic.arity() {
+            return Err(WasmError::new(format!(
+                "`{}` takes {} argument(s), got {}",
+                name,
+                intrinsic.arity(),
+                args.len()
+            )));
+        }
+        if intrinsic == Static {
+            // Arguments were validated when the static region was laid out
+            let addr = match &args[0] {
+                crate::ast::Expr::Literal(crate::ast::Literal::String(n)) => {
+                    self.static_buffers.get(n).copied()
+                }
+                _ => None,
+            }
+            .ok_or_else(|| {
+                WasmError::new(
+                    "`mem_static` is only available in functions compiled by compile_file",
+                )
+            })?;
+            function.instruction(&I::I64Const(i64::from(addr)));
+            return Ok(());
+        }
+        let tmp = locals.lookup(MEM_ADDR_LOCAL).ok_or_else(|| {
+            WasmError::new(format!(
+                "`{}` is only available in functions compiled by compile_file",
+                name
+            ))
+        })?;
+        // Push an integer argument as an i32 in [0, 2^31), trapping otherwise.
+        let emit_u31 = |function: &mut wasm_encoder::Function,
+                        arg: &crate::ast::Expr|
+         -> Result<(), WasmError> {
+            self.emit_expression(function, arg, locals, loop_ctx, string_pool)?;
+            match self.infer_expression_type(arg, locals) {
+                ValType::I64 => {}
+                ValType::I32 => {
+                    function.instruction(&I::I64ExtendI32U);
+                }
+                other => {
+                    return Err(WasmError::new(format!(
+                        "`{}` takes integer addresses and sizes, got {:?}",
+                        name, other
+                    )))
+                }
+            }
+            function.instruction(&I::LocalTee(tmp));
+            function.instruction(&I::I64Const(0x7FFF_FFFF));
+            function.instruction(&I::I64GtU);
+            function.instruction(&I::If(BlockType::Empty));
+            function.instruction(&I::Unreachable);
+            function.instruction(&I::End);
+            function.instruction(&I::LocalGet(tmp));
+            function.instruction(&I::I32WrapI64);
+            Ok(())
+        };
+        let mem = |offset_align: u32| MemArg {
+            offset: 0,
+            align: offset_align,
+            memory_index: 0,
+        };
+
+        if intrinsic == Alloc {
+            let alloc = locals
+                .lookup_function(ALLOC_FUNC_NAME)
+                .ok_or_else(|| WasmError::new("Internal error: mem_alloc without the allocator"))?;
+            emit_u31(function, &args[0])?;
+            emit_u31(function, &args[1])?;
+            function.instruction(&I::Call(alloc));
+            function.instruction(&I::I64ExtendI32U);
+            return Ok(());
+        }
+
+        emit_u31(function, &args[0])?;
+        if let Some(value) = args.get(1) {
+            self.emit_expression(function, value, locals, loop_ctx, string_pool)?;
+            let ty = self.infer_expression_type(value, locals);
+            match (intrinsic, ty) {
+                (StoreF32, ValType::F64) => {}
+                (StoreF32, ValType::I64) => {
+                    function.instruction(&I::F64ConvertI64S);
+                }
+                (StoreU8 | StoreI32 | StoreI64, ValType::I64) => {}
+                (StoreU8 | StoreI32 | StoreI64, ValType::I32) => {
+                    function.instruction(&I::I64ExtendI32S);
+                }
+                (_, other) => {
+                    return Err(WasmError::new(format!(
+                        "`{}` cannot store a value of type {:?}",
+                        name, other
+                    )))
+                }
+            }
+        }
+        match intrinsic {
+            LoadU8 => function.instruction(&I::I64Load8U(mem(0))),
+            LoadI32 => function.instruction(&I::I64Load32S(mem(2))),
+            LoadI64 => function.instruction(&I::I64Load(mem(3))),
+            LoadF32 => {
+                function.instruction(&I::F32Load(mem(2)));
+                function.instruction(&I::F64PromoteF32)
+            }
+            StoreU8 => function.instruction(&I::I64Store8(mem(0))),
+            StoreI32 => function.instruction(&I::I64Store32(mem(2))),
+            StoreI64 => function.instruction(&I::I64Store(mem(3))),
+            StoreF32 => {
+                function.instruction(&I::F32DemoteF64);
+                function.instruction(&I::F32Store(mem(2)))
+            }
+            Alloc | Static => unreachable!("handled above"),
+        };
         Ok(())
     }
 
@@ -3145,6 +3609,19 @@ impl WasmCompiler {
             }
             Expr::Call { callee, args } => {
                 match callee.as_ref() {
+                    // Raw memory intrinsic: mem_load_*/mem_store_*/mem_alloc
+                    Expr::Identifier(func_name) if MemIntrinsic::from_name(func_name).is_some() => {
+                        let intrinsic = MemIntrinsic::from_name(func_name).expect("checked");
+                        self.emit_mem_intrinsic(
+                            function,
+                            func_name,
+                            intrinsic,
+                            args,
+                            locals,
+                            loop_ctx,
+                            string_pool,
+                        )?;
+                    }
                     // Direct function call: func(args)
                     Expr::Identifier(func_name) => {
                         let host = self.host_imports.get(func_name);
@@ -3879,6 +4356,9 @@ impl WasmCompiler {
             }
             Expr::Call { callee, .. } => {
                 if let Expr::Identifier(func_name) = callee.as_ref() {
+                    if let Some(intrinsic) = MemIntrinsic::from_name(func_name) {
+                        return intrinsic.result().unwrap_or(ValType::I64);
+                    }
                     locals
                         .lookup_function_return_type(func_name)
                         .unwrap_or(ValType::I64)
@@ -4164,7 +4644,23 @@ impl WasmCompiler {
                 }
             }
 
-            // Function calls - conservatively assume no value produced
+            // A host import call yields its DOL-declared result (statuses of
+            // world imports are routinely discarded as statements).
+            Expr::Call { callee, .. }
+                if matches!(callee.as_ref(), Expr::Identifier(name)
+                    if self.host_imports.get(name).is_some_and(|i| i.dol_result.is_some())) =>
+            {
+                true
+            }
+
+            // Memory loads and mem_alloc yield a value; stores do not
+            Expr::Call { callee, .. } if MemIntrinsic::is_call(expr) => matches!(
+                callee.as_ref(),
+                Expr::Identifier(name)
+                    if MemIntrinsic::from_name(name).is_some_and(|i| i.result().is_some())
+            ),
+
+            // Other function calls - conservatively assume no value produced
             // This is safe for void functions, and for non-void functions
             // the value will remain on the stack (not dropped), which is
             // fine since we're about to return anyway or move to next statement.
@@ -4214,11 +4710,44 @@ impl WasmCompiler {
     /// This is used to determine if memory needs to be allocated for the data section.
     #[allow(dead_code)]
     fn has_string_literals(declarations: &[crate::ast::Declaration]) -> bool {
-        use crate::ast::{Declaration, Expr, Literal, Statement, Stmt};
+        use crate::ast::{Expr, Literal};
+        Self::any_expr(declarations, &|e| {
+            matches!(e, Expr::Literal(Literal::String(_)))
+        })
+    }
 
-        fn check_expr(expr: &Expr) -> bool {
+    /// Whether any expression in a function body (free functions and gene
+    /// methods) satisfies `pred`.
+    fn any_expr(
+        declarations: &[crate::ast::Declaration],
+        pred: &dyn Fn(&crate::ast::Expr) -> bool,
+    ) -> bool {
+        use crate::ast::{Declaration, Statement};
+        declarations.iter().any(|decl| {
+            match decl {
+            Declaration::Gene(gene) => gene.statements.iter().any(|stmt| {
+                matches!(stmt, Statement::Function(func) if Self::function_any_expr(func, pred))
+            }),
+            Declaration::Function(func) => Self::function_any_expr(func, pred),
+            _ => false,
+        }
+        })
+    }
+
+    /// Whether any expression in the body of `func` satisfies `pred`.
+    fn function_any_expr(
+        func: &crate::ast::FunctionDecl,
+        pred: &dyn Fn(&crate::ast::Expr) -> bool,
+    ) -> bool {
+        use crate::ast::{Expr, Stmt};
+
+        fn any_in_expr(expr: &Expr, pred: &dyn Fn(&Expr) -> bool) -> bool {
+            let check_expr = |e: &Expr| any_in_expr(e, pred);
+            let check_stmt = |s: &Stmt| any_in_stmt(s, pred);
+            if pred(expr) {
+                return true;
+            }
             match expr {
-                Expr::Literal(Literal::String(_)) => true,
                 Expr::Binary { left, right, .. } => check_expr(left) || check_expr(right),
                 Expr::Unary { operand, .. } => check_expr(operand),
                 Expr::Call { callee, args, .. } => {
@@ -4266,7 +4795,9 @@ impl WasmCompiler {
             }
         }
 
-        fn check_stmt(stmt: &Stmt) -> bool {
+        fn any_in_stmt(stmt: &Stmt, pred: &dyn Fn(&Expr) -> bool) -> bool {
+            let check_expr = |e: &Expr| any_in_expr(e, pred);
+            let check_stmt = |s: &Stmt| any_in_stmt(s, pred);
             match stmt {
                 Stmt::Expr(e) | Stmt::Return(Some(e)) => check_expr(e),
                 Stmt::Let { value, .. } => check_expr(value),
@@ -4282,29 +4813,7 @@ impl WasmCompiler {
             }
         }
 
-        fn check_function(func: &crate::ast::FunctionDecl) -> bool {
-            func.body.iter().any(check_stmt)
-        }
-
-        for decl in declarations {
-            match decl {
-                Declaration::Gene(gene) => {
-                    // Check methods in gene statements
-                    for stmt in &gene.statements {
-                        if let Statement::Function(func) = stmt {
-                            if check_function(func) {
-                                return true;
-                            }
-                        }
-                    }
-                }
-                Declaration::Function(func) if check_function(func) => {
-                    return true;
-                }
-                _ => {}
-            }
-        }
-        false
+        func.body.iter().any(|s| any_in_stmt(s, pred))
     }
 }
 
@@ -4494,14 +5003,27 @@ mod tests {
             name: "get_origin".to_string(),
             type_params: None,
             params: vec![],
-            return_type: Some(TypeExpr::Named("i32".to_string())), // Returns pointer
-            body: vec![Stmt::Return(Some(Expr::StructLiteral {
-                type_name: "Point".to_string(),
-                fields: vec![
-                    ("x".to_string(), Expr::Literal(Literal::Int(0))),
-                    ("y".to_string(), Expr::Literal(Literal::Int(0))),
-                ],
-            }))],
+            // Returns a field of the struct: an `i32` return of the struct
+            // pointer itself never validated (i32 is an i64 inside the
+            // module), which output validation (B7) now reports.
+            return_type: Some(TypeExpr::Named("i64".to_string())),
+            body: vec![
+                Stmt::Let {
+                    name: "p".to_string(),
+                    type_ann: None,
+                    value: Expr::StructLiteral {
+                        type_name: "Point".to_string(),
+                        fields: vec![
+                            ("x".to_string(), Expr::Literal(Literal::Int(0))),
+                            ("y".to_string(), Expr::Literal(Literal::Int(0))),
+                        ],
+                    },
+                },
+                Stmt::Return(Some(Expr::Member {
+                    object: Box::new(Expr::Identifier("p".to_string())),
+                    field: "x".to_string(),
+                })),
+            ],
             exegesis: "Creates origin point".to_string(),
             span: Span::default(),
             attributes: Vec::new(),

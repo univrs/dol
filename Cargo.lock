@@ -763,6 +763,7 @@ dependencies = [
  "tempfile",
  "thiserror 1.0.69",
  "wasm-encoder 0.41.2",
+ "wasmparser 0.207.0",
  "wasmtime",
 ]
 

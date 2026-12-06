@@ -70,9 +70,9 @@ notes = "Fixed after the probe run (B1, B2). The allocator returns 0 for any req
 [[item]]
 id = 7
 title = "Configurable heap and initial memory pages"
-status = "fail"
-evidence = "worlds_p0_probes::p0_07_heap_and_pages_are_hard_coded, p0_07_heap_end_is_not_tied_to_memory_pages, p0_07_heap_base_overlaps_large_string_data_bug; src/wasm/compiler.rs:1462,1487,1495,1315"
-notes = "compile_file hard-codes 1 initial page (max 256), HEAP_BASE=1024 and HEAP_END=65536. No WasmCompiler option or CLI flag changes them. BumpAllocator::emit_globals_with_end exists but the compiler never calls it, and HEAP_END is not tied to the memory size: a larger end hands out pointers past linear memory. The heap start computed after the string pool is unused (`_heap_start`, compiler.rs:1315), so over ~1 KiB of string literals overlaps the first heap allocation."
+status = "partial"
+evidence = "worlds_p0_probes::p0_07_heap_and_pages_are_configurable, p0_07_heap_end_is_not_tied_to_memory_pages, p0_07_heap_base_follows_large_string_data; tests/wasm_execution.rs static_region"
+notes = "Updated by RFC 0004 D2 (4): WasmCompiler::with_memory_pages(n) (1..=32768) sets the initial pages, and compile_file ties HEAP_END to n * 64 KiB. The memory layout is string data, then a reserved static region (mem_static buffers), then the heap (start >= 1024). Static data that leaves no heap is a compile error. B3 is fixed. Remaining: no CLI flag or vudo.toml key yet, no arenas or reclaiming (§6.2-6.4), and no memory.grow. emit_globals_with_end is still not tied to pages (helper only). At P0, compile_file hard-coded" 1 initial page (max 256), HEAP_BASE=1024 and HEAP_END=65536. No WasmCompiler option or CLI flag changes them. BumpAllocator::emit_globals_with_end exists but the compiler never calls it, and HEAP_END is not tied to the memory size: a larger end hands out pointers past linear memory. The heap start computed after the string pool is unused (`_heap_start`, compiler.rs:1315), so over ~1 KiB of string literals overlaps the first heap allocation."
 
 [[item]]
 id = 8
@@ -113,8 +113,8 @@ notes = "Deferred: needs vudo_vm. The VM meters with its own wrapper over Wasmti
 id = 13
 title = "Verify the proposed fixed-point arithmetic implementation"
 status = "partial"
-evidence = "worlds_p0_probes::p0_13_i64_wrapping_and_division_on_hir, p0_13_i64_wrapping_and_division_on_ast, p0_13_i32_is_widened_to_i64_without_wrapping, p0_13_i32_on_ast_emits_invalid_module_bug, p0_13_no_shift_or_bitwise_operators"
-notes = "i64 is usable for Q16.16 and behaves identically on HIR and AST. It wraps in two's complement. Division truncates toward zero, and the remainder takes the sign of the dividend. Division by 0 and MIN/-1 trap. Q16.16 mul/div via `(a*b)/65536` and `(a*65536)/b` are exact for in-range values. Gaps: (1) DOL has no shift operators: `>>` is compose, and `<<` and `|` do not parse, so rescaling with div_s rounds toward zero, not toward -inf like an arithmetic shift. Negative products differ by 1 ulp from shift-based references, so the rounding rule must be frozen as truncation, or emulated. (2) i32 is an i64 at the WASM level and never wraps at 32 bits. On the AST path, i32 parameters give an invalid module. (3) There are no casts and no saturation helpers. (4) `&` on integers is bitwise i64.and on the AST path only."
+evidence = "worlds_p0_probes::p0_13_i64_wrapping_and_division_on_hir, p0_13_i64_wrapping_and_division_on_ast, p0_13_i32_is_exact_at_the_export_boundary, p0_13_i32_on_ast_is_valid, p0_13_no_shift_or_bitwise_operators"
+notes = "i64 is usable for Q16.16 and behaves identically on HIR and AST. It wraps in two's complement. Division truncates toward zero, and the remainder takes the sign of the dividend. Division by 0 and MIN/-1 trap. Q16.16 mul/div via `(a*b)/65536` and `(a*65536)/b` are exact for in-range values. Gaps: (1) DOL has no shift operators: `>>` is compose, and `<<` and `|` do not parse, so rescaling with div_s rounds toward zero, not toward -inf like an arithmetic shift. Negative products differ by 1 ulp from shift-based references, so the rounding rule must be frozen as truncation, or emulated. (2) i32 is an i64 inside the module and never wraps at 32 bits there. Since RFC 0004 D2 (2), exported i32 params and results are exact WASM i32 (adapter: sign-extend params, wrap results) on both paths, and i32 params on the AST path are valid (B5 fixed). (3) There are no casts and no saturation helpers. (4) `&` on integers is bitwise i64.and on the AST path only."
 
 [[item]]
 id = 14
@@ -127,8 +127,8 @@ notes = "A gene with four u64 limbs is laid out in declaration order at offsets 
 id = 15
 title = "Produce the first ABI conformance report"
 status = "partial"
-evidence = "worlds/abi/vudo-world-v1.toml; worlds_abi_source::legacy_table_matches_compiler_host_functions_exactly, legacy_table_matches_rfc_section_10_2, every_legacy_entry_compiles_to_its_declared_import, world_v1_lists_the_section_10_6_surface, world_v1_follows_abi_conventions, host_frame_reset_is_absent, world_v1_does_not_repurpose_legacy_names, world_v1_is_not_yet_linkable_from_dol, world_v1_status_codes_match_section_10_5"
-notes = "Legacy: the TOML, HOST_FUNCTIONS and RFC §10.2 agree entry for entry (name, params, result, pointer params, order), and every entry compiles to its declared import. world_v1: 16 proposed signatures follow §10.4 (no floats, i64 only for the monotonic clock), and host_frame_reset is absent. The compiler rejects all of them today. Not covered, since they need a host: §21.4 items 3-10 (invalid pointer and length rejection, record versions, capability denial vs unavailability, stale handles, async lifecycle, browser/native equivalence, packet copying). Legacy VM codes (-2 INVALID_MEMORY, -7 BUFFER_TOO_SMALL; most imports return a generic -1) differ from §10.5 and are recorded under [legacy.status_codes]."
+evidence = "worlds/abi/vudo-world-v1.toml; worlds_abi_source::legacy_table_matches_compiler_host_functions_exactly, legacy_table_matches_rfc_section_10_2, every_legacy_entry_compiles_to_its_declared_import, world_v1_lists_the_section_10_6_surface, world_v1_follows_abi_conventions, host_frame_reset_is_absent, world_v1_does_not_repurpose_legacy_names, world_v1_table_matches_compiler_world_functions_exactly, every_world_v1_entry_compiles_to_its_declared_import, world_v1_status_codes_match_section_10_5"
+notes = "Legacy: the TOML, HOST_FUNCTIONS and RFC §10.2 agree entry for entry (name, params, result, pointer params, order), and every entry compiles to its declared import. world_v1: 16 proposed signatures follow §10.4 (no floats, i64 only for the monotonic clock), and host_frame_reset is absent. Since RFC 0004 D2 (1) the compiler table WORLD_V1_FUNCTIONS matches the TOML entry for entry, and every world_v1 entry compiles to a vudo_world_v1 import of its exact type (the P0 run predates this; 0.8.3 rejected them). Not covered, since they need a host: §21.4 items 3-10 (invalid pointer and length rejection, record versions, capability denial vs unavailability, stale handles, async lifecycle, browser/native equivalence, packet copying). Legacy VM codes (-2 INVALID_MEMORY, -7 BUFFER_TOO_SMALL; most imports return a generic -1) differ from §10.5 and are recorded under [legacy.status_codes]."
 
 [[item]]
 id = 16
@@ -152,8 +152,9 @@ evidence = "worlds_p0_probes::p0_06_alloc_size_overflow_returns_null_and_keeps_h
 
 [[bug]]
 id = "B3"
-summary = "compile_file ignores the computed heap start (`_heap_start`) and fixes HEAP_BASE at 1024, so string data over ~1 KiB overlaps the heap"
-evidence = "worlds_p0_probes::p0_07_heap_base_overlaps_large_string_data_bug; src/wasm/compiler.rs:1315,1487"
+status = "fixed"
+summary = "compile_file ignored the computed heap start (`_heap_start`) and fixed HEAP_BASE at 1024, so string data over ~1 KiB overlapped the heap. Fixed in RFC 0004 D2 (4): HEAP_BASE follows string data and the static region, and HEAP_END follows the configured pages."
+evidence = "worlds_p0_probes::p0_07_heap_base_follows_large_string_data; tests/wasm_execution.rs known_bugs::heap_does_not_overlap_string_data, static_region::heap_starts_after_large_string_data_and_statics"
 
 [[bug]]
 id = "B4"
@@ -162,8 +163,9 @@ evidence = "worlds_p0_probes::p0_03_f32_arith_on_ast_emits_invalid_module_bug, p
 
 [[bug]]
 id = "B5"
-summary = "i32 parameters on the AST path produce modules that fail validation (signature widened to i64, body uses i32)"
-evidence = "worlds_p0_probes::p0_13_i32_on_ast_emits_invalid_module_bug"
+status = "fixed"
+summary = "i32 parameters on the AST path produced modules that failed validation (signature widened to i64, body used i32). Fixed in RFC 0004 D2 (2): the body treats i32 as i64 like the signature, and exports are exact i32 through an adapter."
+evidence = "worlds_p0_probes::p0_13_i32_on_ast_is_valid, p0_13_i32_is_exact_at_the_export_boundary; tests/wasm_execution.rs exact_i32_boundary"
 
 [[bug]]
 id = "B6"
@@ -172,8 +174,9 @@ evidence = "worlds_p0_probes::p0_03_if_else_both_return_emits_invalid_module_bug
 
 [[bug]]
 id = "B7"
-summary = "compile_file returns Ok for modules that fail validation (B4-B6); no validation pass before returning bytes"
-evidence = "worlds_p0_probes::invalid_module helper usage in B4-B6 tests"
+status = "fixed"
+summary = "compile_file returned Ok for modules that fail validation (B4-B6); there was no validation pass before returning bytes. Fixed in RFC 0004 D2 (5): compile_file and compile run wasmparser validation on every emitted module and return Err (\"emitted module failed validation\") instead. B4 and B6 remain, but now surface as compile errors."
+evidence = "worlds_p0_probes::invalid_module helper usage in B4-B6 tests; tests/wasm_execution.rs output_validation"
 
 [[bug]]
 id = "B8"

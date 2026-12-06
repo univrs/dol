@@ -24,7 +24,7 @@ cargo test --features wasm --test worlds_p0_probes --test worlds_abi_source
 | 4 | Emitter path per function | partial |
 | 5 | Lists, tuples, closures, genes, host imports | partial |
 | 6 | Allocator exhaustion / overflow | pass (B1, B2 fixed after the probe run) |
-| 7 | Configurable heap / pages | **fail** |
+| 7 | Configurable heap / pages | partial (was **fail**; `with_memory_pages` and B3 fixed in RFC 0004 D2) |
 | 8 | `host_time_now` unit / monotonicity | partial (wall-clock ns, not monotonic) |
 | 9 | README `host_log` | pass |
 | 10 | `host_network_recv` | pass |
@@ -47,7 +47,7 @@ cargo test --features wasm --test worlds_p0_probes --test worlds_abi_source
 4. **Arithmetic gaps (items 3, 13).**
    - There are no `as` casts and no shift operators.
    - `i32` and `f32` are widened to 64 bits at the WASM level.
-   - Several valid-looking sources compile to modules that fail validation: f32 or i32 parameters on the AST path, f32 gene-field reads, and a trailing `if`/`else` where both branches return. `compile_file` returns `Ok` for these modules anyway.
+   - Several valid-looking sources compile to modules that fail validation: f32 or i32 parameters on the AST path, f32 gene-field reads, and a trailing `if`/`else` where both branches return. `compile_file` returns `Ok` for these modules anyway. (Update, RFC 0004 D2: i32 parameters are fixed (B5), and every emitted module is now validated, so the rest are compile errors (B7).)
 5. **Host interaction.** A function that calls a host import goes through the AST emitter, and the AST emitter cannot emit lists or tuples. DOL also cannot reserve a buffer for `host_network_recv`.
 
 ## What works

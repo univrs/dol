@@ -125,6 +125,17 @@ This test runs the committed `worlds/spirits/orrery/orrery.wasm`, a spatial worl
 
 `orrery-spirit` and `spirit-runtime` are dev-dependencies, used only for replay.
 
+## RFC 0004 D2: the hello-dol Spirit (`tests/spirit_hello_dol.rs`)
+
+This test runs the committed `worlds/spirits/hello-dol/hello.wasm`. It is the first world Spirit compiled by `dol` straight from DOL (Track B), with no Rust involved; see its README. The dol repo's `tests/wasm_execution.rs` (`hello_dol_world`) checks that the committed binary matches the compiler's output.
+
+| test | evidence |
+|------|----------|
+| `h01_imports_only_world_v1_and_exports_the_world_contract` | Five imports, all from `vudo_world_v1`, all in the TOML, and linked through the TOML-checked linker. `init`, `frame`, `tick` and `state_hash_ptr` are `() -> i32`, and `world_tick` is `() -> i64`. |
+| `h02_scripted_session_validates_and_matches_golden` | 600 frames with keys, uneven frame times and a 300 ms hitch. All 600 packets pass host validation. The session ends at tick 621 with the hash in `spirit_hello_dol/script_state_hash.hex`. |
+| `h03_render_denied_or_unavailable_gives_same_hash` | Same tick and hash with render DENIED or UNAVAILABLE. As a control, denying input changes the hash. |
+| `h04_headless_ticks_match_golden_and_are_deterministic` | `init` + `tick()` x 600 gives `spirit_hello_dol/ticks_600_state_hash.hex` (`4a077a2d…`), the same hash `vudo run --ticks 600` prints through the shared WorldDriver. |
+
 ## What P3b must do (univrs-vudo)
 
 P3b means the VUDO VM linker (`vudo/vudo_vm/src/linker.rs`) and the browser host (`vudo-host.ts`).

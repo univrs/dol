@@ -1,0 +1,271 @@
+// hello.dol: the smallest world Spirit written in DOL (RFC 0004 D2 exit).
+//
+// Compiled directly to WASM by `dol` (Track B), with no Rust:
+//   vudo compile hello.dol -o hello.wasm      (or ./build.sh)
+//
+// Guest contract (worlds/abi/vudo-world-v1.toml, world.core.v1):
+//   init() -> i32            once after instantiation; 0 = SUCCESS
+//   frame() -> i32           one display frame; runs the 60 Hz fixed-step
+//                            loop itself from host_time_monotonic_us
+//   tick() -> i32            one authoritative tick (headless / replay)
+//   state_hash_ptr() -> i32  pointer to the 32-byte committed state hash
+//   world_tick() -> i64      committed tick (optional, read by vudo)
+// Imports come only from vudo_world_v1.
+//
+// The world: a gold triangle on a line. Holding D (HID 0x07) moves it one
+// step right per tick, holding A (0x04) one step left, clamped to
+// [-60, 60]. Losing focus releases both keys. The committed state is
+// (TICK, POS, PRESSES). Rendering is presentation only: the state hash
+// never depends on whether world.render is granted.
+
+sex fun host_time_monotonic_us() -> i64
+sex fun host_input_poll(buf_ptr: i32, buf_cap: i32, result_ptr: i32, result_len: i32) -> i32
+sex fun host_gpu_create_mesh(desc_ptr: i32, desc_len: i32, handle_out_ptr: i32) -> i32
+sex fun host_gpu_create_material(desc_ptr: i32, desc_len: i32, handle_out_ptr: i32) -> i32
+sex fun host_gpu_submit(packet_ptr: i32, packet_len: i32) -> i32
+
+// Committed world state
+sex var TICK: i64 = 0
+sex var POS: i64 = 0
+sex var PRESSES: i64 = 0
+
+// Input state (held keys), folded into the next ticks
+sex var RIGHT: i64 = 0
+sex var LEFT: i64 = 0
+
+// Fixed-step loop: last clock reading (STARTED = 1 once there is one) and
+// the accumulator in us x 60, so one 60 Hz tick is exactly 1 000 000 units.
+sex var STARTED: i64 = 0
+sex var LAST_US: i64 = 0
+sex var ACC: i64 = 0
+
+// Presentation
+sex var RENDER: i64 = 0
+sex var MESH: i64 = 0
+sex var MATERIAL: i64 = 0
+sex var FRAME_ID: i64 = 0
+sex var SUBMIT_STATUS: i64 = 0
+
+// One lane of the hello-dol digest: an LCG step (wrapping i64).
+fun mix(x: i64) -> i64 {
+    return x * 6364136223846793005 + 1442695040888963407
+}
+
+// Writes the 32-byte state hash: four little-endian i64 lanes over
+// (TICK, POS, PRESSES). "hello-dol digest v0" is NOT the world_hash v1
+// algorithm (SHA-256 needs shift/bit ops or a hash import; RFC 0004 D3).
+sex fun commit() {
+    let h = mem_static("state_hash", 32, 8)
+    let l0 = mix(mix(TICK) + POS)
+    let l1 = mix(l0 + PRESSES)
+    let l2 = mix(l1 + 448378203247)
+    let l3 = mix(l2 + l0)
+    mem_store_i64(h, l0)
+    mem_store_i64(h + 8, l1)
+    mem_store_i64(h + 16, l2)
+    mem_store_i64(h + 24, l3)
+}
+
+// One authoritative tick.
+sex fun step() {
+    if RIGHT == 1 {
+        POS = POS + 1
+    }
+    if LEFT == 1 {
+        POS = POS - 1
+    }
+    if POS > 60 {
+        POS = 60
+    }
+    if POS < -60 {
+        POS = -60
+    }
+    TICK = TICK + 1
+    commit()
+}
+
+sex fun key(code: i64, down: i64) {
+    if code == 7 {
+        RIGHT = down
+    }
+    if code == 4 {
+        LEFT = down
+    }
+    if down == 1 {
+        PRESSES = PRESSES + 1
+    }
+}
+
+// Drains the host input queue into the held-key state.
+sex fun poll_input() {
+    let buf = mem_static("input", 8208, 8)
+    let res = mem_static("input_result", 24, 8)
+    let status = 0
+    let count = 0
+    let i = 0
+    let e = 0
+    let kind = 0
+    mem_store_i32(res, 1)
+    mem_store_i32(res + 4, 24)
+    status = host_input_poll(buf, 8208, res, 24)
+    if status == 0 {
+        count = mem_load_i32(buf + 8)
+    }
+    while i < count {
+        e = buf + 16 + i * 32
+        kind = mem_load_u8(e) + mem_load_u8(e + 1) * 256
+        if kind == 1 {
+            key(mem_load_i32(e + 4), 1)
+        }
+        if kind == 2 {
+            key(mem_load_i32(e + 4), 0)
+        }
+        if kind == 7 {
+            if mem_load_i32(e + 24) == 0 {
+                RIGHT = 0
+                LEFT = 0
+            }
+        }
+        i = i + 1
+    }
+}
+
+// A triangle mesh and a gold material; RENDER = 1 only if both exist.
+sex fun create_render() {
+    let d = mem_static("mesh_desc", 72, 8)
+    let m = mem_static("material_desc", 24, 8)
+    let h = mem_static("handles", 8, 8)
+    let s1 = 0
+    let s2 = 0
+    mem_store_i32(d, 1)
+    mem_store_i32(d + 4, 72)
+    mem_store_i32(d + 8, 1)
+    mem_store_i32(d + 12, 3)
+    mem_store_i32(d + 16, 3)
+    mem_store_f32(d + 24, 0.0 - 0.5)
+    mem_store_f32(d + 28, 0.0 - 0.5)
+    mem_store_f32(d + 36, 0.5)
+    mem_store_f32(d + 40, 0.0 - 0.5)
+    mem_store_f32(d + 52, 0.5)
+    mem_store_i32(d + 60, 0)
+    mem_store_i32(d + 64, 1)
+    mem_store_i32(d + 68, 2)
+    s1 = host_gpu_create_mesh(d, 72, h)
+    mem_store_i32(m, 1)
+    mem_store_i32(m + 4, 24)
+    mem_store_i32(m + 12, 4284137192)
+    mem_store_u8(m + 17, 128)
+    s2 = host_gpu_create_material(m, 24, h + 4)
+    if s1 == 0 {
+        if s2 == 0 {
+            RENDER = 1
+            MESH = mem_load_i32(h)
+            MATERIAL = mem_load_i32(h + 4)
+        }
+    }
+}
+
+// Builds and submits one RenderPacket v1 with one item and no lights.
+sex fun submit() {
+    let p = mem_static("packet", 232, 8)
+    let t = mem_static("convert", 8, 8)
+    let x: f64 = 0.0
+    if RENDER == 0 {
+        return
+    }
+    FRAME_ID = FRAME_ID + 1
+    mem_store_i32(p, 1)
+    mem_store_i32(p + 4, 232)
+    mem_store_i32(p + 8, 1)
+    mem_store_i64(p + 16, FRAME_ID)
+    // view: camera at z = +3 looking down -z (column-major)
+    mem_store_f32(p + 48, 1)
+    mem_store_f32(p + 68, 1)
+    mem_store_f32(p + 88, 1)
+    mem_store_f32(p + 104, -3)
+    mem_store_f32(p + 108, 1)
+    // projection: 60 degree vertical fov, 16:9, z in [0, 1], near 0.1, far 100
+    mem_store_f32(p + 112, 0.97427857)
+    mem_store_f32(p + 132, 1.7320508)
+    mem_store_f32(p + 152, 0.0 - 1.001001)
+    mem_store_f32(p + 156, -1)
+    mem_store_f32(p + 168, 0.0 - 0.1001001)
+    // item 0: mesh, material, translation, rotation (identity), scale
+    mem_store_i32(p + 184, MESH)
+    mem_store_i32(p + 188, MATERIAL)
+    mem_store_f32(t, POS)
+    x = mem_load_f32(t) * 0.025
+    mem_store_f32(p + 192, x)
+    mem_store_f32(p + 216, 1)
+    mem_store_f32(p + 220, 1)
+    mem_store_f32(p + 224, 1)
+    mem_store_f32(p + 228, 1)
+    SUBMIT_STATUS = host_gpu_submit(p, 232)
+}
+
+sex fun init() -> i32 {
+    TICK = 0
+    POS = 0
+    PRESSES = 0
+    RIGHT = 0
+    LEFT = 0
+    STARTED = 0
+    LAST_US = 0
+    ACC = 0
+    commit()
+    create_render()
+    return 0
+}
+
+sex fun tick() -> i32 {
+    step()
+    return 0
+}
+
+// One display frame: poll input, run at most 4 catch-up ticks of the
+// 60 Hz loop (the rest of a long hitch is dropped), then render.
+sex fun frame() -> i32 {
+    let now = host_time_monotonic_us()
+    let dt = 0
+    let n = 0
+    if now >= 0 {
+        if STARTED == 1 {
+            dt = now - LAST_US
+        }
+        STARTED = 1
+        LAST_US = now
+    }
+    if dt > 250000 {
+        dt = 250000
+    }
+    poll_input()
+    ACC = ACC + dt * 60
+    while ACC >= 1000000 {
+        ACC = ACC - 1000000
+        if n < 4 {
+            step()
+        }
+        n = n + 1
+    }
+    submit()
+    return 0
+}
+
+fun state_hash_ptr() -> i32 {
+    return mem_static("state_hash", 32, 8)
+}
+
+sex fun world_tick() -> i64 {
+    return TICK
+}
+
+sex fun last_submit_status() -> i64 {
+    return SUBMIT_STATUS
+}
+
+docs {
+    hello-dol: a world Spirit compiled from DOL straight to a vudo_world_v1
+    guest. It exports init, frame, tick, state_hash_ptr and world_tick,
+    imports only vudo_world_v1, and keeps a deterministic state hash that
+    does not depend on rendering.
+}

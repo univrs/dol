@@ -60,7 +60,8 @@
 //!   `while`, `for` over ranges, `loop`, `break`, `continue`
 //! - Genes as structs in linear memory: constructors (`new_Gene`), field
 //!   access, methods, inheritance; enums as i32 discriminants
-//! - Host imports from bodiless `sex fun` declarations (module `vudo`, `host_*`; see [`host_abi`])
+//! - Host imports from bodiless `sex fun` declarations (modules `vudo` and
+//!   `vudo_world_v1`, `host_*`; see [`host_abi`])
 //!
 //! [`crate::compile_source`] (the Spirit pipeline) compiles through
 //! [`WasmCompiler::compile_file`].
