@@ -1,0 +1,41 @@
+{
+  "format": "sprout-goldens/1",
+  "format_version": 1,
+  "ticks": 360,
+  "goldens": [
+    {
+      "name": "zero",
+      "seed": "0000000000000000000000000000000000000000000000000000000000000000",
+      "script": "zero.script.json",
+      "tick": 360,
+      "state_hash": "954484328eef0a91170429b84af6c1a3dfc37cc1d62fff24ccc74671cf890117"
+    },
+    {
+      "name": "ramp",
+      "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "script": "ramp.script.json",
+      "tick": 360,
+      "state_hash": "081d3c56ca01b2e4015ce56da0b72ad48f0d03c453ed04a2978d293fe9f1ecd8"
+    },
+    {
+      "name": "random-mandala",
+      "seed": "d6e4dcb9a96e1a182e91040f2a9b9fe90c671c399a35e5ee6907f6769498b86f",
+      "script": "random-mandala.script.json",
+      "tick": 360,
+      "state_hash": "486f7a78b08f191b052bcedfd295491a1701ecb3a60f9f96ce23a29aae9c12ad"
+    },
+    {
+      "name": "random-lone",
+      "seed": "e2e77d8a3367f62f1770e64353ef9f7ae67ca5045f5304c11101cd23128b6054",
+      "script": "random-lone.script.json",
+      "tick": 360,
+      "state_hash": "3ce01362ec42839fdbd17428295085b1832360af0a8c7c32302efebbcbe3411b"
+    }
+  ],
+  "unseeded": {
+    "name": "unseeded-600-ticks",
+    "ticks": 600,
+    "tick": 600,
+    "state_hash": "7f2e045ebc513e85308d5addbae5843f7c7ffe924ef532c9fe44a08876c56d5f"
+  }
+}

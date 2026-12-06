@@ -1,0 +1,28 @@
+[package]
+name = "sprout-spirit"
+version = "0.1.0"
+edition = "2021"
+description = "Seeded mycelial growth world: a 32-byte seed arriving as world input grows a unique gold network. Integer only; imports only vudo_world_v1 time and input."
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Workspace: worlds/Cargo.toml (Spirits only). It holds Cargo.lock and the
+# release profile (reproducible sprout.wasm, see README).
+
+[lib]
+# cdylib = sprout.wasm (wasm32-unknown-unknown); rlib = the same world for
+# native tests.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# The state hash is SHA-256, as in the kernel (version pinned by
+# worlds/Cargo.lock).
+sha2 = { version = "0.10", default-features = false }
+
+[build-dependencies]
+# RFC 0004 D0: build.rs generates the world consts from world.dol.
+world-dol = { path = "../world-dol" }
+
+[dev-dependencies]
+# tests/world_dol.rs: world.dol vs the compiled consts, malformed world.dol.
+world-dol = { path = "../world-dol" }

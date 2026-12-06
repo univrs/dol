@@ -1,0 +1,39 @@
+# sprout@0.1.0: `vudo test` checks the goldens of tests/goldens.json against
+# the committed sprout.wasm (build it with ./build.sh, not `vudo build`).
+[build]
+track = "rust"
+output = "sprout.wasm"
+
+[run]
+script = "tests/random-mandala.script.json"
+capabilities = ["world_time", "world_input"]
+
+[[test.golden]]
+name = "seed-zero"
+script = "tests/zero.script.json"
+tick = 360
+state_hash = "954484328eef0a91170429b84af6c1a3dfc37cc1d62fff24ccc74671cf890117"
+
+[[test.golden]]
+name = "seed-ramp"
+script = "tests/ramp.script.json"
+tick = 360
+state_hash = "081d3c56ca01b2e4015ce56da0b72ad48f0d03c453ed04a2978d293fe9f1ecd8"
+
+[[test.golden]]
+name = "seed-random-mandala"
+script = "tests/random-mandala.script.json"
+tick = 360
+state_hash = "486f7a78b08f191b052bcedfd295491a1701ecb3a60f9f96ce23a29aae9c12ad"
+
+[[test.golden]]
+name = "seed-random-lone"
+script = "tests/random-lone.script.json"
+tick = 360
+state_hash = "3ce01362ec42839fdbd17428295085b1832360af0a8c7c32302efebbcbe3411b"
+
+[[test.golden]]
+name = "unseeded-600-ticks"
+ticks = 600
+tick = 600
+state_hash = "7f2e045ebc513e85308d5addbae5843f7c7ffe924ef532c9fe44a08876c56d5f"

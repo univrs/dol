@@ -1,0 +1,230 @@
+// The sprout world, defined in DOL (RFC 0004 D0).
+//
+// A visitor's 32-byte seed arrives as world input and grows a gold
+// mycelial network from a central spore. build.rs reads this file with
+// metadol and generates the Rust consts in $OUT_DIR/world_dol.rs (module
+// `sprout_spirit::world_dol`). Each `gen` whose fields all have values
+// becomes one Rust module of consts; a `gen` without values is a shape (a
+// record). Rules and the system are descriptive. See
+// worlds/spirits/world-dol for the rules.
+//
+// The growth algorithm is Rust in src/grow.rs; it reads every number it
+// uses from here. Changing a value changes every network: the goldens in
+// tests/goldens.json will no longer match.
+//
+// Units. Positions are Q8.24 fixed point inside the guest (16777216 = 1.0;
+// the world is the disc of radius 1 around the spore) and Q16.16 in the
+// exported node records. Angles are binary angles, 2^32 per turn
+// (11930465 = 1 degree). Ratios and probabilities are Q16 (65536 = 1).
+//
+// Check: cargo run --features cli --bin dol-check -- worlds/spirits/sprout/world.dol --typecheck
+
+module spirit.sprout @ 0.1.0
+
+// ---- Records (shapes) -----------------------------------------------------
+
+gen Node {
+  has x: i32
+  has y: i32
+  has parent: u16
+  has birth_tick: u16
+  has generation: u8
+  has flags: u8
+  has reserved: u16
+}
+
+docs {
+  One node of the network, 16 bytes little-endian at sprout_nodes_ptr().
+  x and y are Q16.16 world space in -1.0..1.0. parent is the index of the
+  node it grew from (0xFFFF for the spore). birth_tick is the world tick
+  it appeared on. generation is 0 for the spore, 1 for an arm, +1 per
+  branch. flags bit 0 is set while a growing tip sits on the node. Nodes
+  only append, so the index order is the birth order.
+}
+
+gen Meta {
+  has palette: u8
+  has arms: u8
+  has symmetry: u8
+  has reserved: u8
+  has seed_tag: u32
+  has reserved2: (u32, u32)
+}
+
+docs {
+  The 16-byte record at sprout_meta_ptr(): the seed-derived palette index
+  (0-7), the number of arms (1-7), the rotational symmetry order (divides
+  arms; 1 = every arm its own), and the first four seed bytes as a
+  little-endian u32. All zero before the seed arrives.
+}
+
+// ---- Manifest -------------------------------------------------------------
+
+gen sprout.manifest {
+  has fixed_hz: u32 = 60
+  has max_catchup_steps: u32 = 4
+  has max_frame_us: i64 = 250000
+  has exports: Vec<string> = [
+    "init", "tick", "frame", "state_hash_ptr", "world_tick",
+    "state_bytes_ptr", "state_bytes_len",
+    "sprout_nodes_ptr", "sprout_nodes_count", "sprout_meta_ptr"
+  ]
+  has capabilities: Vec<string> = ["world_time", "world_input"]
+}
+
+docs {
+  World manifest facts. The world name and version are the module header.
+  The guest-owned frame loop ticks at fixed_hz, clamps a frame to
+  max_frame_us and catches up at most max_catchup_steps ticks per frame
+  (RFC 0003 section 3.5). exports are the world.core.v1 exports of
+  sprout.wasm and capabilities the vudo_world_v1 families it imports (RFC
+  0004 C1 names): only the clock and input. No render, network or identity.
+}
+
+gen sprout.limits {
+  has max_nodes: u32 = 512
+  has max_tips: u32 = 48
+  has input_events: u32 = 64
+}
+
+docs {
+  Fixed capacities. At most max_nodes nodes and max_tips growing tips.
+  The input buffer starts with room for input_events events and grows
+  when the host reports BUFFER_TOO_SMALL.
+}
+
+// ---- Seed input -----------------------------------------------------------
+
+gen sprout.seed {
+  has format_version: u32 = 1
+  has event_kind: u16 = 1
+  has code_base: u32 = 1592590336
+  has parts: u32 = 4
+}
+
+docs {
+  How the 32-byte seed arrives (seed-script.mjs, format_version 1): parts
+  key_down events (event_kind) whose code is code_base + part, where
+  code_base is 0x5EED0000, far outside the HID keyboard page, so a real
+  keyboard never produces one. Part p carries seed bytes 8p..8p+3 as the
+  little-endian i32 x and bytes 8p+4..8p+7 as the little-endian i32 y.
+  When all parts have arrived, the next tick commits the seed and the spore
+  germinates. Later seed events are ignored: a world is seeded once.
+}
+
+gen sprout.session {
+  has ticks: u32 = 360
+  has dt_us: i64 = 16667
+}
+
+docs {
+  The growth session of seed-script.mjs: ticks + 1 frames of dt_us each.
+  The first frame delivers the seed and starts the clock, and every later
+  frame runs one tick (16667 us x 60 is 1000020 units, so the remainder
+  never adds a tick within the session). The session ends on tick ticks.
+}
+
+// ---- Growth ---------------------------------------------------------------
+
+gen sprout.growth {
+  has grow_ticks: i64 = 345
+  has radius_max: i64 = 15770583
+  has min_speed: i64 = 3000
+  has arm_weights: Vec<u32> = [4, 10, 18, 20, 20, 16, 12]
+  has mandala_chance: u32 = 26000
+  has reach: (i64, i64) = (14260633, 20132659)
+  has seg: (i64, i64) = (419430, 620757)
+  has curl: (i64, i64) = (1789570, 13123512)
+  has wander: (i64, i64) = (2386093, 9544372)
+  has branch_angle: (i64, i64) = (214748365, 715827883)
+  has rhythm: (u32, u32) = (2, 5)
+  has branch_chance: (u32, u32) = (34000, 62000)
+  has child_speed: (i64, i64) = (36045, 55706)
+  has child_life: (i64, i64) = (32768, 55706)
+  has max_generation: (u32, u32) = (3, 7)
+  has pulse_amp: (i64, i64) = (0, 29491)
+  has pulse_period: (i64, i64) = (24, 90)
+  has deflect: i64 = 22938
+  has few_arm_life: i64 = 3000
+  has few_arm_speed: i64 = 1200
+  has few_arm_rhythm: i64 = 3
+  has lone_offset: i64 = 4194304
+}
+
+docs {
+  The growth law, as ranges [lo, hi) that the seed picks from. Speed
+  follows ((grow_ticks - age) / grow_ticks)^2: fast at first, then slower,
+  and every tip has stopped by age grow_ticks. A tip also stops beyond
+  radius_max, below min_speed, when its life runs out or when its arm's
+  node budget (max_nodes / arms) is spent. arm_weights weighs 1..7 arms;
+  with probability mandala_chance the arms share one pattern (rotational
+  symmetry = arms), otherwise each arm (or each half or third, when arms
+  allows) grows its own. reach is the straight-line reach of an arm, seg
+  the distance between nodes, curl the steady turn per tick, wander the
+  random turn per tick. Every rhythm-th node may branch with
+  branch_chance at branch_angle, with the parent deflected by deflect of
+  that angle the other way; a branch keeps child_speed of the speed and
+  child_life of the remaining life, up to max_generation. Per arm short
+  of seven, a branch gets few_arm_speed more speed and few_arm_life more
+  life, and every few_arm_rhythm arms short shorten the rhythm by one. A lone arm's spore sits lone_offset behind
+  the centre, so the network is centred. pulse_amp and
+  pulse_period give the growth its heartbeat.
+}
+
+// ---- Look -----------------------------------------------------------------
+
+gen sprout.look {
+  has palettes: Vec<(u8, u8, u8)> = [
+    (232, 194, 90),
+    (244, 215, 124),
+    (185, 160, 108),
+    (243, 236, 216),
+    (226, 170, 72),
+    (214, 190, 140),
+    (240, 205, 110),
+    (198, 172, 96)
+  ]
+}
+
+docs {
+  Presentation only; never part of the state hash. A suggested base
+  colour per palette index, all from the Univrs gold family: gold
+  #e8c25a, bright #f4d77c, dim #b9a06c, cream #f3ecd8, amber, sand, honey,
+  bronze. A renderer may map the index to its own palettes.
+}
+
+// ---- Laws -----------------------------------------------------------------
+
+rule sprout.seeded_once {
+  seed requires input
+  seed never changes
+}
+
+docs {
+  The world is unseeded and empty until the seed input arrives. The tick
+  after it arrives commits it and germinates the spore. A world is seeded
+  once; later seed events are ignored.
+}
+
+rule sprout.deterministic {
+  state_hash matches seed
+}
+
+docs {
+  Integer only: the network depends only on the seed and the tick it was
+  committed on, so every host (native, vudo run and test, the browser
+  host, a nexus node) reaches the same state hash for the same session.
+}
+
+// ---- System ---------------------------------------------------------------
+
+system spirit.sprout @ 0.1.0 {
+  requires world.abi >= 1.0.0
+}
+
+docs {
+  The sprout Spirit: a seeded gold mycelial network that grows for six
+  seconds and settles. Track A: the behaviour is Rust
+  (worlds/spirits/sprout/src) without the world kernel; its state hash
+  uses the kernel's state domain tag over sprout's own record.
+}
