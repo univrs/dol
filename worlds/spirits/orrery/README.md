@@ -12,7 +12,7 @@ RFC 0003 Phase P5, "Spatial: sectors, transforms, movement". This is the God's-e
 | SHA-256 | `c2b3bf0ef9848ad76caf9394448132f9235cb14146919a43012c7090a9dfaf89` |
 | Toolchain | Rust 1.99.1, `wasm32-unknown-unknown` (pinned in `rust-toolchain.toml`) |
 | Imports | the six `vudo_world_v1` calls of the runtime (time, input poll, surface info, create mesh, create material, submit) |
-| Exports | the 17 `world.core.v1` exports of `export_spirit!` (runtime README) |
+| Exports | the 18 `world.core.v1` exports of `export_spirit!`, including the optional `world_id_ptr` (runtime README) |
 | Log | `VCIL` v2 |
 
 ```bash

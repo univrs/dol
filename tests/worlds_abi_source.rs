@@ -529,3 +529,33 @@ fn p0_report_cites_only_existing_tests() {
     }
     assert!(cited > 30, "only {cited} citations found");
 }
+
+/// Guest export conventions in the world.core.v1 notes: `state_hash_ptr`
+/// stays MANDATORY; `world_id_ptr` is an OPTIONAL, additive export that
+/// returns the 32 raw WorldId bytes of §9.2 so a host can show which world
+/// a guest is without re-deriving the manifest. Hosts must not require it.
+#[test]
+fn world_core_declares_state_hash_ptr_and_optional_world_id_ptr() {
+    let doc = doc();
+    let core = doc.arrays["world_v1.families"]
+        .iter()
+        .find(|t| t.str("name") == "world.core.v1")
+        .expect("world.core.v1 family");
+    let notes = core.str("notes");
+    assert!(notes.contains("state_hash_ptr() -> i32"), "{notes}");
+    assert!(
+        notes.contains("Every world Spirit MUST export it"),
+        "{notes}"
+    );
+    let at = notes
+        .find("world_id_ptr() -> i32")
+        .expect("world.core.v1 notes declare world_id_ptr() -> i32");
+    let decl = &notes[at..];
+    assert!(decl.contains("OPTIONAL"), "{decl}");
+    assert!(decl.contains("32"), "{decl}");
+    assert!(decl.contains("§9.2"), "{decl}");
+    // An export, never an import.
+    for t in &doc.arrays["world_v1.functions"] {
+        assert_ne!(t.str("name"), "world_id_ptr");
+    }
+}
