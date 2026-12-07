@@ -1,4 +1,4 @@
-> **RFC 0005** · Version 0.1.0 · Status: Draft 2026-12-06 · Builds on RFC 0003 (0.2.2) and RFC 0004 (0.1.0) · Groundwork: `univrs-identity/sprout/README.md` (Documents A and B)
+> **RFC 0005** · Version 0.1.1 · Status: Draft 2026-12-06 (0.1.1: user review fixes) · Builds on RFC 0003 (0.2.2) and RFC 0004 (0.1.0) · Groundwork: `univrs-identity/sprout/README.md` (Documents A and B)
 
 # Principal Identity, Credentials & Delegated Authority
 
@@ -94,6 +94,10 @@ All tags are ASCII and are followed by a single 0x00. Integers are unsigned litt
 
 **OTP verifier (Phase 1).** `code_mac = HMAC-SHA256(OTP_PEPPER, "univrs.otp.v1" 0x00 ‖ challenge_id[16] ‖ purpose[1] ‖ contact_id[32] ‖ code[6])`, 69-byte message. `purpose`: 0x01 `login`, 0x02 `link`, 0x03 `change`, 0x04 `recover`. `contact_id` is the raw 32 bytes. `code` is six ASCII digits drawn uniformly from 000000–999999 by a CSPRNG. Binding `challenge_id` and `purpose` stops a login code from being replayed as a change-email code.
 
+**Claim handle (Phase 0 birth, Phase 1 claim; frozen only when O7 resolves).** At an anonymous birth the server draws `handle` = 32 CSPRNG bytes and returns it to the browser once, as base64url without padding (43 chars). The client holds it (e.g. `localStorage`); the server MUST NOT store it, log it or derive it again. The `spirits` row stores only `claim_hash = SHA-256("univrs.claim.v1" 0x00 ‖ handle[32] ‖ sprout_id[32])` (80-byte message, 64 lowercase hex) and `claim_exp = birth + 30 days`. Binding `sprout_id` means a handle cannot match any other row. A claim MUST present the handle with an active session (IA1 or better) before `claim_exp`, is compared in constant time, and is single use: on success `claim_hash` and `claim_exp` are cleared. A handle is not a principal credential (P1) and confers nothing until combined with a session. Sprouts born before O7 is resolved carry no handle and can never be claimed (P4 still holds).
+
+**Contact-change undo token (Phase 1).** On a contact change the server draws `undo` = 32 CSPRNG bytes and `change_id` = 16 CSPRNG bytes, mails a link carrying `undo` (base64url, no padding) to the **old** address, and stores only `undo_hash = SHA-256("univrs.contact.undo.v1" 0x00 ‖ undo[32] ‖ change_id[16])` (71-byte message) with `undo_exp = changed_at + 72 h`. The token is single use.
+
 **New secrets.** Every key, including `SPROUT_SEED_KEY_V1`, is 32 random bytes, stored as 64 hex in the environment and hex-decoded before use. Where derivation from a root is unavoidable, use HKDF (RFC 5869) with a distinct `info` per purpose, equal to the purpose's domain tag.
 
 Test vectors for every Phase 0/1 derivation are in Appendix A.
@@ -131,6 +135,8 @@ Tags have the form `univrs.<area>[.<name>].v<N>`, are ASCII without 0x00, and ar
 | `univrs.contact.enc.v1` | AES-GCM associated data | contact_id ‖ key version | 0–1 |
 | `univrs.otp.v1` | HMAC | §4.2 | 1 |
 | `univrs.session.v1` | SHA-256 | session_id[32] | 1 |
+| `univrs.claim.v1` | SHA-256 | handle[32] ‖ sprout_id[32] | 0 (issue) / 1 (claim); blocked on O7 |
+| `univrs.contact.undo.v1` | SHA-256 | undo[32] ‖ change_id[16] | 1 |
 | `univrs.pairwise.v1` | HMAC | aud 0x00 user_id | 3 |
 | `univrs.identity.assertion.v1` | Ed25519 | dCBOR assertion | 3 |
 | `univrs.cap.delegation.v1` / `.invocation.v1` / `.revoke.v1` | Ed25519 | dCBOR | 3–4 |
@@ -161,11 +167,18 @@ Email OTP is labelled low assurance on purpose. NIST SP 800-63B-4 §3.1.3.1: "Em
 
 - `POST /auth/otp`: Turnstile siteverify first (server-side; the widget alone protects nothing), then `norm_v1`, then `contact_id`. Limits per IP, per `contact_id` and global, all failing closed. Create `{challenge_id, purpose, code_mac, exp = now + 10 min}` and send through Resend. The response MUST be byte-identical whether or not the contact exists. The code MUST NOT appear in the email subject.
 - `POST /auth/verify`: constant-time compare, single use, atomic attempt accounting with a D1 conditional update.
-- **Failure cap.** A per-account (per-`contact_id`) consecutive-failure counter that a new code MUST NOT reset (NIST §3.1.3.2: "Generating a new authentication secret SHALL NOT reset the failed authentication count"). Cap 20, well under NIST's 100, plus exponential backoff. At the cap: lock, recover via §15 rules. With these numbers an online attacker succeeds with probability at most 20/10⁶ per lockout cycle; the groundwork's "5 per code, counters reset" rule gives ≈20 %/year against a targeted address.
+- **Failure cap.** The consecutive-failure counter lives in `contact_auth`, keyed by `contact_id` and independent of `users` (§7). The row is created on the **first challenge** for a contact, before any account exists, so guesses against a first-time address are capped exactly like guesses against an existing account; otherwise pre-signup takeover by OTP guessing is uncapped. Issuing a new code MUST NOT reset the counter (NIST §3.1.3.2: "Generating a new authentication secret SHALL NOT reset the failed authentication count"). Only a successful verification resets it. The rule applies to every purpose (`login`, `link`, `change`, `recover`), signup included. Cap 20, well under NIST's 100, with exponential backoff between failures (`locked_until`). At the cap the contact is locked and recovers via the §6 recovery rules. With these numbers an online attacker succeeds with probability at most 20/10⁶ per lockout cycle; the groundwork's "5 per code, counters reset" rule gives ≈20 %/year against a targeted address.
 
 **Never:** passwords, SMS login (§19), plaintext codes, codes in logs.
 
-**Passkeys and principal keys (Phase 2).** Synced, discoverable passkeys for login and step-up. A user-held Ed25519 principal key is generated randomly on the client and **wrapped** with a key derived (HKDF) from the WebAuthn PRF output; the identity key MUST NOT be derived directly from PRF. Recovery codes carry ≥ 64 bits; emailed recovery codes expire within 24 h; users can register two recovery addresses (NIST §4.2.1).
+**Contact change and recovery (Phase 1).**
+
+- A contact change MUST require either an active session plus an OTP to the **new** address, or a passkey plus an OTP to the new address (Phase 2). It is a sensitive action, so it also needs step-up.
+- The **old** address MUST be notified, with an undo link valid for **72 hours** (§4.2 undo token; the window follows did:plc's 72 h recovery window). Using it within 72 h reverts the change (the old contact is restored and the new one unlinked) and revokes every session created after the change. After 72 h the undo token MUST be refused.
+- Users MAY register **two recovery addresses** (`user_contacts.is_recovery`); NIST §4.2.1: CSPs "SHALL allow the subscriber to establish at least two recovery addresses."
+- Neither a change, an undo nor a recovery rewrites authorship (P6). `user_id`, claimed Sprouts and signatures are unchanged.
+
+**Passkeys and principal keys (Phase 2).** Synced, discoverable passkeys for login and step-up. A user-held Ed25519 principal key is generated randomly on the client and **wrapped** with a key derived (HKDF) from the WebAuthn PRF output; the identity key MUST NOT be derived directly from PRF. Recovery codes carry ≥ 64 bits; emailed recovery codes expire within 24 h. Recovery addresses are defined above.
 
 ## 7. Sessions [BETA]
 
@@ -177,8 +190,9 @@ Email OTP is labelled low assurance on purpose. NIST SP 800-63B-4 §3.1.3.1: "Em
 **Beta data model (informative).**
 
 ```sql
-users(user_id TEXT PK, created_at, status /*active|locked|deleted*/,
-      age_attested NULL, failed_auth_count INT DEFAULT 0, locked_until NULL)
+users(user_id TEXT PK, created_at, status /*active|locked|deleted*/, age_attested NULL)
+contact_auth(contact_id TEXT PK, failed_count INT DEFAULT 0, locked_until INT NULL,
+      last_failure_at INT NULL)  -- created on the first challenge; no FK to users
 user_contacts(contact_id TEXT PK, key_version INT, user_id FK, kind /*email*/,
       enc_value BLOB, dek_wrapped BLOB, verified_at, is_recovery INT, norm_version INT)
 otp_challenges(challenge_id TEXT PK, contact_id, purpose, code_mac BLOB,
@@ -188,9 +202,12 @@ sessions(session_hash TEXT PK, user_id, created_at, last_seen, exp,
 user_spirits(user_id, sprout_id, role /*owner*/, claimed_at, claim_method,
       visibility /*private|unlisted|public*/, PRIMARY KEY(user_id, sprout_id))
 consents(contact_id, purpose /*newsletter*/, granted_at, text_version, source, withdrawn_at NULL)
+contact_changes(change_id TEXT PK, user_id, old_contact_id, new_contact_id, changed_at,
+      undo_hash, undo_exp, undone_at NULL)
+user_events(user_id, surface, event, ref /*e.g. instance id*/, created_at)  -- operational
 ```
 
-`spirits` (existing) gains `sprout_id` and `claimed_by` (Phase 0). The `seed` column is readable only by the birth and claim paths. `user_events` holds operational logs only, with no plaintext contacts.
+`spirits` (existing) gains `sprout_id`, `claimed_by`, `claim_hash` and `claim_exp` (Phase 0; the claim columns stay NULL until O7 resolves). The `seed` column is readable only by the birth and claim paths. `user_events` holds operational logs only: no plaintext contacts, and rows are deleted after a fixed retention period (proposal: 90 days).
 
 ## 8. Identity assertions [FUTURE: Phase 3, non-normative for beta]
 
@@ -268,6 +285,7 @@ Wrap reproducible builds (e.g. `sprout.wasm` via `build.sh`) as an in-toto State
 ## 13. Commons membership and execution receipts [FUTURE: Phase 3–5, non-normative for beta]
 
 - **Membership:** `dCBOR {principal | node, commons_id, role, capabilities, status, iat, exp}` signed by a commons root that is threshold-keyed (TUF-style: root offline, threshold ≥ 2). A node identity change requires a new membership record; expired or threshold-revoked memberships are rejected.
+- **Beta attribution (Phases 1–2, [BETA]):** imagine records `user_id → instance` in D1 `user_events` when a signed-in user summons or witnesses (operational only, no plaintext contacts, retention as in §7). Nodes learn nothing about users. The target replaces this with signed invocation capabilities (§9) plus node execution receipts naming pairwise subjects (below).
 - **Execution receipts:** a node signs `dCBOR {instance, package_hash, invoker: subject@node, fuel_used, final_state_hash}` under `univrs.exec.receipt.v1`. Receipts give VUDO attribution without the node learning `user_id`, and the rendering-off state hash (RFC 0004 §2.6) lets any other node check the result.
 - **Saints:** a Saints account is separate from author and node keys. Beta: no Saints. When introduced: credits only to verified contacts, per-contact issuance caps, no transfers before passkeys.
 
@@ -286,7 +304,7 @@ Wrap reproducible builds (e.g. `sprout.wasm` via `build.sh`) as an in-toto State
 1. Freeze `norm_v1` exactly as implemented (§4.2).
 2. Backfill `spirits.sprout_id` for every row.
 3. Treat every existing row as **unclaimed** (`claimed_by NULL`), whoever witnessed it.
-4. **Anonymous births (Phase 0):** an anonymously born Sprout stays unclaimed until its birther verifies a contact. The proposed mechanism is a claim handle given to the browser at birth (32 random bytes; the row stores only its tagged hash), presented after OTP within its lifetime. The exact mechanism is open (§18 O7), but it MUST NOT be the seed or `sprout_id` (P1).
+4. **Anonymous births:** an anonymously born Sprout stays unclaimed until its birther presents its claim handle (§4.2) with an active session within 30 days. The handle is proposed pending §18 O7; until O7 resolves, no claim of anonymous births ships and Phase 0 code implements no claim path. Whatever O7 decides MUST NOT use the seed or `sprout_id` as the proof (P1).
 5. **Legacy claim (MUST):** only after successful OTP for email *E*, the server computes the email-derived seed for `norm_v1(E)` (§4.2). If a `spirits` row exists for it, insert `user_spirits(user_id, sprout_id, 'owner', now, 'otp-email-v1', 'unlisted')`. The client never supplies a seed to claim. A squatter's earlier witness does not block the claim; the bytes are identical by determinism, and the original witness metadata is kept as operational history only.
 6. A second verified email may claim a second Sprout. Users may own several.
 7. Unlisting after a claim hides a Sprout from listings but cannot recall URLs already shared; users are told this plainly.
@@ -300,6 +318,9 @@ Wrap reproducible builds (e.g. `sprout.wasm` via `build.sh`) as an in-toto State
 |---|---|---|---|
 | Summon oracle: squatting, de-anonymisation | Ownership, privacy | Anonymous birth; no email-derived seed before verification; P4; fail-closed limits; Turnstile | 0 |
 | Online OTP guessing | Account | Non-resetting cap 20, backoff, per-contact limits | 1 |
+| Pre-signup account takeover by OTP guessing | Account not yet created | `contact_auth` counter created on the first challenge, independent of `users`; same cap and backoff for signup | 1 |
+| Contact-change hijack (stolen session) | Account | Step-up + OTP to new address; old address notified; 72 h undo revoking later sessions | 1 |
+| Stolen claim handle | Unclaimed anonymous Sprout | Handle needs an active session; single use; 30-day expiry; only its hash stored | 1 |
 | D1 dump | Contacts, OTPs, sessions | Encrypted contacts, peppered OTP MACs, hashed session IDs | 0–1 |
 | Mailbox compromise, real-time OTP phishing | Account | IA1 label; step-up; passkeys for value actions; new-login notices | 1–2 |
 | `SPROUT_SEED_KEY_V1` leak | Seed confidentiality for every email | Seed is never a credential (P1); ownership only by claim; isolation; fresh key held outside tooling (§18 O1) | 0 |
@@ -322,9 +343,9 @@ Wrap reproducible builds (e.g. `sprout.wasm` via `build.sh`) as an in-toto State
 
 | Phase | Scope | Freeze gate (MUST pass) |
 |---|---|---|
-| **0** (in progress) | Anonymous birth, key separation, `sprout_id`, `claimed_by`, fail-closed limits + Turnstile, encrypted pending contacts and subscribers | ID-T01–T04 + vectors A.1, A.3, A.4 (and A.2 where Phase 0 keys limits or pending contacts by `contact_id`) |
+| **0** (in progress) | Anonymous birth, key separation, `sprout_id`, `claimed_by`, fail-closed limits + Turnstile, encrypted pending contacts and subscribers. No claim code | ID-T01–T04 + vectors A.1, A.3, A.4 (and A.2 where Phase 0 keys limits or pending contacts by `contact_id`). **Blocked on O7:** Freeze 0 does not pass until O7 is resolved and vector A.6 is frozen; no claim of anonymous births ships before then |
 | **0.5** | dol/vudo pin hygiene tracked in RFC 0004 | Existing RFC 0003 suites |
-| **1** (beta auth) | Email OTP via Resend, sessions, six tables, claim, consent | ID-T05–T18 + vectors A.2, A.5. Freezes §3–§7 and §15 |
+| **1** (beta auth) | Email OTP via Resend, sessions, the §7 tables, claim, consent, contact change with 72 h undo, beta attribution (§13). **Then, still within Phase 1, the W0 Phase-2 live run**, which follows beta auth | ID-T05–T18, ID-T41–T42 + vectors A.2, A.5, A.6, A.7. Freezes §3–§7 and §15 |
 | **2** (strong auth) | Passkeys, step-up, recovery codes, optional PRF-wrapped principal key | ID-T19–T22 |
 | **3** (protocol) | Assertions, pairwise subjects, offline verification, revocation gossip, receipts | ID-T23–T30. Freezes §8, §9 core |
 | **4** (marketplace) | Namespaces, signed name records, log, yank, provenance, entitlements, Saints | ID-T31–T38. Freezes §10–§12 |
@@ -339,14 +360,14 @@ After a gate passes, changes to the frozen semantics require a new tag version (
 - **ID-T03** With the limiter backend unavailable, `/summon` and `/witness` return 503 (fail closed).
 - **ID-T04** `SPROUT_SEED_KEY_V1` is referenced only by the birth and claim modules (static check); a witness token under `SPIRIT_SECRET`, or past `exp`, or with a reused `challenge_id`, is rejected.
 - **ID-T05** OTP request responses are byte-identical for existing and new contacts.
-- **ID-T06** A new code does not reset the failure counter; the account locks at the cap.
+- **ID-T06** A new code does not reset the `contact_auth` failure counter; the contact locks at the cap. The same holds for a contact with **no `users` row** (first-time signup): 20 failures across any number of codes lock it.
 - **ID-T07** A `login` code fails for `change`; a code fails at `exp` + 1 s; a used code fails on reuse.
 - **ID-T08** A D1 dump contains no plaintext email or code (scan).
 - **ID-T09** Normalisation and derivation match Appendix A; the email-derived seed matches A.3.
 - **ID-T10** Same email on two devices → one `user_id`, two sessions.
 - **ID-T11** Revoking one session leaves the other valid; revoke-all invalidates both on the next request.
 - **ID-T12** OTP for *E* claims exactly the Sprout derived from *E*; a squatter's witness does not block it; an anonymous Sprout is claimed only with its claim handle.
-- **ID-T13** An email change keeps `user_id` and Sprouts and notifies the old address.
+- **ID-T13** An email change requires a session or passkey plus OTP to the new address, keeps `user_id` and Sprouts, and notifies the old address. The undo link at 72 h − 1 s reverts the change and revokes sessions created after it; at 72 h + 1 s it is refused; a second use is refused.
 - **ID-T14** One user owns several Spirits.
 - **ID-T15** A POST without a same-site `Origin` is rejected.
 - **ID-T16** Anonymous access by `sprout_id` follows visibility (`private` rejected; `unlisted` resolvable but unlisted).
@@ -374,6 +395,10 @@ After a gate passes, changes to the frozen semantics require a new tag version (
 - **ID-T38** A bound entitlement presented by a non-audience key is rejected.
 - **ID-T39** A node identity change requires a new membership record.
 - **ID-T40** An expired or threshold-revoked membership is rejected.
+- **ID-T41** Claim handle: the correct handle with an active session before `claim_exp` claims the Sprout (A.6). Rejected: no session; a wrong handle; a valid handle for another `sprout_id`; after 30 days; on reuse. D1 contains `claim_hash` but never the handle.
+- **ID-T42** A user can register two recovery addresses, and recovery through either keeps `user_id` and authorship.
+
+ID-T41 and ID-T42 were added in 0.1.1; they are Phase 1 tests.
 
 ## 18. Open issues
 
@@ -383,7 +408,7 @@ After a gate passes, changes to the frozen semantics require a new tag version (
 - **O4:** Saints settlement law; entitlement resale (requires issuer cooperation).
 - **O5:** marketplace name and audience (the "Imaginarium" name also refers to the tarot.univrs.io parlor). Identity only requires that the marketplace be a distinct audience.
 - **O6:** audience decision for minors (§14).
-- **O7:** how an anonymous birth is bound to its birther for a later claim (§15 step 4).
+- **O7:** how an anonymous birth is bound to its birther for a later claim. The proposal is the claim handle (§4.2, A.6, ID-T41). **Blocks Freeze 0** (§17.1).
 
 ## 19. Decisions log
 
@@ -396,6 +421,7 @@ After a gate passes, changes to the frozen semantics require a new tag version (
 | 2026-12-06 | Random `user_id`; `contact_id` keyed lookup; Sprout linked to the account, never the account (P1) | groundwork, adopted in this draft |
 | 2026-12-06 | Opaque server-side sessions, not stateless HMAC tokens | groundwork, adopted in this draft |
 | 2026-12-06 | **Fresh `SPROUT_SEED_KEY_V1`**: 32 random bytes, hex in env, hex-decoded for use; generated by the user with an offline backup they hold; set in Cloudflare by the user, never through tooling; rotated before any witnessed Spirit existed; permanent from here on. `SPIRIT_SECRET` retired once Phase 0 ships (§18 O1) | user |
+| 2026-12-06 | **User review (0.1.1):** (1) restored the groundwork's contact-change rules: session or passkey + OTP to the new address, 72 h undo that also revokes later sessions, two recovery addresses, no authorship rewrite; (2) specified the claim handle (tag, layout, client-held, hash-only storage, 30 days, single use, vector A.6, ID-T41) and blocked Freeze 0 on O7; (3) moved the OTP failure counter to `contact_auth`, keyed by `contact_id` and created on the first challenge, closing pre-signup takeover; **the groundwork README had the same gap** (its counter sat on `users`); (4) restored beta attribution (`user_events`) and the W0 Phase-2 live run sequencing | user |
 | 2026-12-06 | New share route `/sprout/<sprout_id>`; `/spirit/<seed>` stays seed-only (§4.1) | coordinator |
 
 ## Appendix A. Test vectors (Phase 0/1)
@@ -458,6 +484,22 @@ For the anonymous test seed (`sprout_id` `1337e753…cd26c`), the test `challeng
 | `change` (0x03) | same with `03` | `28dafbeed389ef14d6ebef45f66a8b5977ca4456738d05d0682b6e3f70f6dc34` |
 
 The two MACs differ only by the purpose byte, which is the property ID-T07 tests.
+
+### A.6 Claim handle (proposed; frozen when O7 resolves)
+
+Test `handle` = bytes 0xc0–0xdf, for the anonymous test Sprout (`sprout_id` `1337e753…cd26c`):
+
+- Handle as sent to the client (base64url, no padding): `wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t8`
+- Message (80 bytes): `756e697672732e636c61696d2e763100` `c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf` `1337e753ac76f5ca60069a8f1c33a2796aa4d191cdd3518d68bc07169b1cd26c`
+- `claim_hash`: `fcaee1e1b842c6bbd6afb37e4c2c0afd723afbe7bfc00aff487c2b40689dd7ff`
+
+### A.7 Contact-change undo token
+
+Test `undo` = bytes 0xe0–0xff, test `change_id` = bytes 0xb0–0xbf:
+
+- Undo token as mailed (base64url, no padding): `4OHi4-Tl5ufo6err7O3u7_Dx8vP09fb3-Pn6-_z9_v8`
+- Message (71 bytes): `756e697672732e636f6e746163742e756e646f2e763100` `e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff` `b0b1b2b3b4b5b6b7b8b9babbbcbdbebf`
+- `undo_hash`: `fffdf18ec85116fd647e55c0c29e65b4f074d2dbd0eb1cb2b8c13007970c640f`
 
 ## Appendix B. Implementation homes
 
