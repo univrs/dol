@@ -24,7 +24,7 @@ These facts replace the "not re-verified" caveats in the groundwork.
 1. **The summon oracle is live in code.** `imagine` `POST /api/summon` normalises the email (trim + lowercase), derives `seed = HMAC(SPIRIT_SECRET, "imagine.spirit.v1:" + email)` and `token = HMAC(SPIRIT_SECRET, "witness:" + seed)`, and returns both with no ownership check. The rate limiter fails open. One secret (`SPIRIT_SECRET`) derives both seeds and witness tokens. Consequences: anyone can witness ("squat") any email's Sprout first, and anyone holding candidate emails can de-anonymise a `/spirit/<seed>` share page.
 2. **Exposure in production is small.** Production witnessing is disabled (`NEXUS_AUTH` empty). The live D1 holds 3 subscribers, all the owner's own addresses, and 0 witnessed Spirits.
 3. **DHT name records are unsigned but cannot substitute a package.** Nexus stores `/dolos/spirit-name/{author}/{name}@{version}` → `{"hash"}` as unsigned Kademlia records. Fetch-by-name verifies that the package's signed manifest matches the requested author, name and version (univrs/network `crates/mycelial-node/src/spirit_host/packages.rs` `fetch_package_as`; test `h2c_a_name_record_pointing_at_another_spirit_is_never_stored`). Poisoning can therefore **block** resolution but cannot **substitute** a package. Version→hash immutability is **not** enforced. Signed records with `seq` remain Phase 4 work (§10.2).
-4. **Phase 0 is in progress** (imagine Worker only): anonymous birth (random server seed, no email linkage) until OTP ships; key separation into `SPROUT_SEED_KEY_V1` (seed derivation only, permanent) and `WITNESS_KEY` (tokens bound to `challenge_id` and `exp`); `sprout_id`; `claimed_by`; fail-closed rate limits with Turnstile; and pending contacts stored encrypted.
+4. **Phase 0 is in progress** (imagine Worker only): anonymous birth (random server seed, no email linkage) until OTP ships; key separation into a fresh `SPROUT_SEED_KEY_V1` (seed derivation only, permanent; §5.1) and `WITNESS_KEY` (tokens bound to `challenge_id` and `exp`); `sprout_id`; `claimed_by`; fail-closed rate limits with Turnstile; and pending contacts stored encrypted.
 5. **No per-user concept exists in vudo or the node.** nginx Basic auth (realm "Nexus Commons") gates writes; the node does not read `X-Auth-User`. Spirit authors are Ed25519 keys; nodes are libp2p Ed25519 PeerIds.
 
 ## 2. Terminology (normative)
@@ -67,7 +67,7 @@ These facts replace the "not re-verified" caveats in the groundwork.
 | `user_id` | 16 bytes CSPRNG | `usr_` + lowercase base32 (`a–z2–7`, no padding), 26 chars | imagine-internal only | Never |
 | `contact_id` | HMAC-SHA256(`CONTACT_LOOKUP_KEY_V1`, contact message) | 64 lowercase hex; key version stored beside it | Internal | Re-keyed on key rotation |
 | contact plaintext | AES-GCM under a per-user data key wrapped by `CONTACT_ENC_KEY` | Blob | Internal (needed to send mail) | Erased by destroying the data key |
-| `sprout_seed` (legacy) | HMAC-SHA256(`SPROUT_SEED_KEY_V1`, `"imagine.spirit.v1:"` ‖ norm_v1(email)) | 64 lowercase hex; seed bytes = hex-decode | Secret for unshared Sprouts; public for shared ones | Frozen forever |
+| `sprout_seed` (email-derived) | HMAC-SHA256(`SPROUT_SEED_KEY_V1` as 32 hex-decoded bytes, `"imagine.spirit.v1:"` ‖ norm_v1(email)) | 64 lowercase hex; seed bytes = hex-decode | Secret for unshared Sprouts; public for shared ones | Frozen forever |
 | `sprout_seed` (anonymous) | 32 bytes CSPRNG on the server | 64 lowercase hex | As above | Never |
 | `sprout_id` | SHA-256(`"univrs.sprout.id.v1"` ‖ 0x00 ‖ seed[32]) | 64 lowercase hex | Public handle | Never |
 | `session_id` | 32 bytes CSPRNG | Cookie: base64url, no padding; D1 stores SHA-256(`"univrs.session.v1"` ‖ 0x00 ‖ session_id) | Cookie only | Rotated on login and privilege change |
@@ -76,7 +76,7 @@ These facts replace the "not re-verified" caveats in the groundwork.
 | `namespace_id` [FUTURE] | base32(SHA-256(`"univrs.ns.genesis.v1"` ‖ 0x00 ‖ dCBOR(genesis_op)))[:24] | 24 chars | Public | Never; keys under it rotate |
 | Node ID | libp2p PeerId (existing) | Existing | Public | Rotation = new node + membership update |
 
-A `sprout_id` and a seed have the same shape (64 hex). Routes MUST NOT accept both in one position: new share links use a distinct path (e.g. `/sprout/<sprout_id>`), and the legacy `/spirit/<seed>` path stays seed-only.
+A `sprout_id` and a seed have the same shape (64 hex). Routes MUST NOT accept both in one position. The share route for new links is **`/sprout/<sprout_id>`** (Phase 0 implements it); the legacy `/spirit/<seed>` path stays seed-only.
 
 ### 4.2 Byte layouts
 
@@ -84,7 +84,7 @@ All tags are ASCII and are followed by a single 0x00. Integers are unsigned litt
 
 **`norm_v1(email)` (frozen).** Exactly what imagine does today: ECMAScript `String.prototype.trim()` then `String.prototype.toLowerCase()`, then UTF-8. Trim removes leading and trailing U+0009, U+000A, U+000B, U+000C, U+000D, U+0020, U+00A0, U+1680, U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF. Lowercasing is the locale-independent Unicode default mapping. There is **no** Unicode normalisation (NFC), so composed and decomposed forms differ (vectors A.1). The existing `validEmail` check (length 5–254 UTF-16 code units, pattern `^[^\s@]+@[^\s@]+\.[^\s@]+$`) runs on the normalised string. `norm_v1` MUST NOT change. Any later folding (e.g. provider-specific dot rules) MUST be a new `norm_v2` applied to `contact_id` only, never to seed derivation. Non-JS implementations MUST reproduce this set exactly; for example Python's `str.strip()` does not remove U+FEFF.
 
-**Legacy seed (frozen, grandfathered).** `HMAC-SHA256(key = UTF-8 bytes of the SPROUT_SEED_KEY_V1 env string, msg = "imagine.spirit.v1:" ‖ norm_v1(email))`. Note the colon separator and that the key is the env string's bytes, not hex-decoded. This is the only derivation exempt from the `tag ‖ 0x00` form, because changing it would change every existing Sprout.
+**Email-derived seed (frozen, legacy format).** `HMAC-SHA256(key = hex-decode(SPROUT_SEED_KEY_V1), 32 bytes, msg = "imagine.spirit.v1:" ‖ norm_v1(email))`. The key is the 32 hex-decoded bytes, like every other new key. The message keeps the legacy colon form, and this is the only derivation exempt from the `tag ‖ 0x00` form, so the derivation shape stays the one Sprout was born with. The retired `SPIRIT_SECRET` was keyed differently (the UTF-8 bytes of the env string); that keying is legacy, MUST NOT be used for new derivations, and survives only as regression vectors (A.3).
 
 **Contact message.** `"univrs.contact.v1" 0x00 ‖ kind 0x00 ‖ norm(contact)`, with `kind = "email"` and `norm = norm_v1`. The `kind` field keeps an email and a future phone from ever colliding.
 
@@ -94,7 +94,7 @@ All tags are ASCII and are followed by a single 0x00. Integers are unsigned litt
 
 **OTP verifier (Phase 1).** `code_mac = HMAC-SHA256(OTP_PEPPER, "univrs.otp.v1" 0x00 ‖ challenge_id[16] ‖ purpose[1] ‖ contact_id[32] ‖ code[6])`, 69-byte message. `purpose`: 0x01 `login`, 0x02 `link`, 0x03 `change`, 0x04 `recover`. `contact_id` is the raw 32 bytes. `code` is six ASCII digits drawn uniformly from 000000–999999 by a CSPRNG. Binding `challenge_id` and `purpose` stops a login code from being replayed as a change-email code.
 
-**New secrets.** Every key other than the legacy seed key is 32 random bytes, stored as 64 hex in the environment and hex-decoded before use. Where derivation from a root is unavoidable, use HKDF (RFC 5869) with a distinct `info` per purpose, equal to the purpose's domain tag.
+**New secrets.** Every key, including `SPROUT_SEED_KEY_V1`, is 32 random bytes, stored as 64 hex in the environment and hex-decoded before use. Where derivation from a root is unavoidable, use HKDF (RFC 5869) with a distinct `info` per purpose, equal to the purpose's domain tag.
 
 Test vectors for every Phase 0/1 derivation are in Appendix A.
 
@@ -104,7 +104,7 @@ Test vectors for every Phase 0/1 derivation are in Appendix A.
 
 | Secret | Only purpose | Rotation | Phase |
 |---|---|---|---|
-| `SPROUT_SEED_KEY_V1` (today's `SPIRIT_SECRET`) | Legacy seed derivation, used by birth/claim code only | **Never** (but see §18 O1); offline backup, minimal access | 0 |
+| `SPROUT_SEED_KEY_V1` (fresh; replaces `SPIRIT_SECRET`) | Email-derived seed derivation, used by birth/claim code only | **Never** (rotated once before launch, §18 O1); offline backup held by the user, minimal access | 0 |
 | `WITNESS_KEY` | Witness tokens | Any time (in-flight tokens die) | 0 |
 | `TURNSTILE_SECRET` | Turnstile siteverify | Any time | 0 |
 | `CONTACT_ENC_KEY` | Wraps per-user data keys and encrypts pending contacts | Re-wrap | 0 |
@@ -115,7 +115,7 @@ Test vectors for every Phase 0/1 derivation are in Appendix A.
 | `PAIRWISE_KEY` | Pairwise subjects | Effectively never (changes every subject) | 3 |
 | `ASSERTION_KEY` (Ed25519, `kid`) | Identity assertions | Overlapping `kid`s; published key set | 3 |
 
-Secrets MUST live in Worker or node secret storage only: never in the repository, D1, logs or client code. `SPROUT_SEED_KEY_V1` MUST be referenced only by the birth and claim modules (ID-T04). A static check SHOULD enforce the same for every row above.
+Secrets MUST live in Worker or node secret storage only: never in the repository, D1, logs or client code. `SPROUT_SEED_KEY_V1` MUST be referenced only by the birth and claim modules (ID-T04). A static check SHOULD enforce the same for every row above. `SPIRIT_SECRET` is **retired** once Phase 0 ships: no code path may read it, and it MUST be deleted from the Worker environment.
 
 ### 5.2 Domain-tag registry
 
@@ -287,12 +287,12 @@ Wrap reproducible builds (e.g. `sprout.wasm` via `build.sh`) as an in-toto State
 2. Backfill `spirits.sprout_id` for every row.
 3. Treat every existing row as **unclaimed** (`claimed_by NULL`), whoever witnessed it.
 4. **Anonymous births (Phase 0):** an anonymously born Sprout stays unclaimed until its birther verifies a contact. The proposed mechanism is a claim handle given to the browser at birth (32 random bytes; the row stores only its tagged hash), presented after OTP within its lifetime. The exact mechanism is open (§18 O7), but it MUST NOT be the seed or `sprout_id` (P1).
-5. **Legacy claim (MUST):** only after successful OTP for email *E*, the server computes the legacy seed for `norm_v1(E)`. If a `spirits` row exists for it, insert `user_spirits(user_id, sprout_id, 'owner', now, 'otp-email-v1', 'unlisted')`. The client never supplies a seed to claim. A squatter's earlier witness does not block the claim; the bytes are identical by determinism, and the original witness metadata is kept as operational history only.
+5. **Legacy claim (MUST):** only after successful OTP for email *E*, the server computes the email-derived seed for `norm_v1(E)` (§4.2). If a `spirits` row exists for it, insert `user_spirits(user_id, sprout_id, 'owner', now, 'otp-email-v1', 'unlisted')`. The client never supplies a seed to claim. A squatter's earlier witness does not block the claim; the bytes are identical by determinism, and the original witness metadata is kept as operational history only.
 6. A second verified email may claim a second Sprout. Users may own several.
 7. Unlisting after a claim hides a Sprout from listings but cannot recall URLs already shared; users are told this plainly.
 8. Subscribers are not auto-converted. One re-consent-and-verify mail; only a verified click creates `consents` or `users` rows.
 
-**Production scope.** With 3 subscribers (all the owner's) and 0 witnessed Spirits (§1), steps 2–5 are a no-op in production today. They remain normative because staging and development data exist, and because the rule must hold if witnessing is re-enabled before Phase 1.
+**Production scope.** With 3 subscribers (all the owner's) and 0 witnessed Spirits (§1), steps 2–5 are a no-op in production today. They remain normative because staging and development data exist, and because the rule must hold if witnessing is re-enabled before Phase 1. Because the seed key was rotated (§18 O1), any staging or development row born under `SPIRIT_SECRET` no longer matches its email and cannot be claimed by step 5; such rows are test data and MAY be deleted.
 
 ## 16. Threat model
 
@@ -302,7 +302,7 @@ Wrap reproducible builds (e.g. `sprout.wasm` via `build.sh`) as an in-toto State
 | Online OTP guessing | Account | Non-resetting cap 20, backoff, per-contact limits | 1 |
 | D1 dump | Contacts, OTPs, sessions | Encrypted contacts, peppered OTP MACs, hashed session IDs | 0–1 |
 | Mailbox compromise, real-time OTP phishing | Account | IA1 label; step-up; passkeys for value actions; new-login notices | 1–2 |
-| `SPROUT_SEED_KEY_V1` leak | Seed confidentiality for every email | Seed is never a credential (P1); ownership only by claim; isolation; §18 O1 | 0 |
+| `SPROUT_SEED_KEY_V1` leak | Seed confidentiality for every email | Seed is never a credential (P1); ownership only by claim; isolation; fresh key held outside tooling (§18 O1) | 0 |
 | Session theft / CSRF | Account | `__Host-`, HttpOnly, SameSite=Lax, Origin checks, rotation, revoke | 1 |
 | Author key compromise | Namespace integrity | Rotation keys, recovery window, monitors, immutable versions, yank | 4 |
 | Author key loss | Namespace continuity | Higher-priority recovery keys; legacy upgrade path | 4 |
@@ -342,7 +342,7 @@ After a gate passes, changes to the frozen semantics require a new tag version (
 - **ID-T06** A new code does not reset the failure counter; the account locks at the cap.
 - **ID-T07** A `login` code fails for `change`; a code fails at `exp` + 1 s; a used code fails on reuse.
 - **ID-T08** A D1 dump contains no plaintext email or code (scan).
-- **ID-T09** Normalisation and derivation match Appendix A; the legacy seed matches the stored corpus.
+- **ID-T09** Normalisation and derivation match Appendix A; the email-derived seed matches A.3.
 - **ID-T10** Same email on two devices → one `user_id`, two sessions.
 - **ID-T11** Revoking one session leaves the other valid; revoke-all invalidates both on the next request.
 - **ID-T12** OTP for *E* claims exactly the Sprout derived from *E*; a squatter's witness does not block it; an anonymous Sprout is claimed only with its claim handle.
@@ -377,7 +377,7 @@ After a gate passes, changes to the frozen semantics require a new tag version (
 
 ## 18. Open issues
 
-- **O1 (TODO, user decision pending): rotate the seed key before launch?** Production holds 3 subscribers (all the owner's) and 0 witnessed Spirits, so rotating `SPROUT_SEED_KEY_V1` now costs almost nothing, while rotating later is impossible (it changes every Sprout). Options: (a) keep today's secret as V1 forever; (b) generate a fresh V1 before launch and discard the old secret; (c) stop deriving new Sprouts from email at all (O2), which confines the key to legacy claims.
+- **O1 (resolved 2026-12-06): rotate the seed key before launch.** The user generated a fresh `SPROUT_SEED_KEY_V1` (32 random bytes, hex in the environment), holds its offline backup, and set it in Cloudflare directly, so the key never passed through tooling. It was rotated before any witnessed Spirit existed (0 witnessed; 3 subscribers, all the owner's), so no Sprout changed. It is permanent from here on. `SPIRIT_SECRET` is retired once Phase 0 ships (§5.1).
 - **O2: seed source for a verified signup with no anonymous Sprout.** The groundwork (§5.1) births from the email-derived seed; Phase 0 births from a random seed. Recommendation: random, keeping email linkage out of new Sprouts and the seed key on the legacy path only.
 - **O3:** transparency-log witnessing with four nodes (all operated by one party today).
 - **O4:** Saints settlement law; entitlement resale (requires issuer cooperation).
@@ -395,7 +395,8 @@ After a gate passes, changes to the frozen semantics require a new tag version (
 | 2026-12-06 | RFC 0005 lives in univrs-dol `worlds/RFC/` | user |
 | 2026-12-06 | Random `user_id`; `contact_id` keyed lookup; Sprout linked to the account, never the account (P1) | groundwork, adopted in this draft |
 | 2026-12-06 | Opaque server-side sessions, not stateless HMAC tokens | groundwork, adopted in this draft |
-| TODO | **Rotate `SPROUT_SEED_KEY_V1` before launch?** (§18 O1) | user, pending |
+| 2026-12-06 | **Fresh `SPROUT_SEED_KEY_V1`**: 32 random bytes, hex in env, hex-decoded for use; generated by the user with an offline backup they hold; set in Cloudflare by the user, never through tooling; rotated before any witnessed Spirit existed; permanent from here on. `SPIRIT_SECRET` retired once Phase 0 ships (§18 O1) | user |
+| 2026-12-06 | New share route `/sprout/<sprout_id>`; `/spirit/<seed>` stays seed-only (§4.1) | coordinator |
 
 ## Appendix A. Test vectors (Phase 0/1)
 
@@ -403,7 +404,8 @@ After a gate passes, changes to the frozen semantics require a new tag version (
 
 | Name | Value |
 |---|---|
-| `SPROUT_SEED_KEY_V1` (test) | UTF-8 string `TEST-ONLY sprout seed key v1, never deploy` |
+| `SPROUT_SEED_KEY_V1` (test) | `606162…7f` (bytes 0x60–0x7f), hex-decoded as specified |
+| `SPIRIT_SECRET` (retired keying, regression only) | UTF-8 string `TEST-ONLY sprout seed key v1, never deploy` |
 | `CONTACT_LOOKUP_KEY_V1` (test) | `000102…1f` (bytes 0x00–0x1f) |
 | `WITNESS_KEY` (test) | `202122…3f` (bytes 0x20–0x3f) |
 | `OTP_PEPPER` (test) | `404142…5f` (bytes 0x40–0x5f) |
@@ -429,14 +431,15 @@ The last two rows look identical but differ in bytes: `norm_v1` does not apply N
 | `" A@B.com "` | `756e697672732e636f6e746163742e763100656d61696c006140622e636f6d` | `1c829a696a4b14213bbaa130b6df078ea6dcf7ac6b90793afee104540aabfbd6` |
 | `"\u00c9LODIE@Exemple.FR"` | `756e697672732e636f6e746163742e763100656d61696c00c3a96c6f646965406578656d706c652e6672` | `a681fec3fcf8017938c54574c59d142b3950d18879b71c5be1a672f14dd82844` |
 
-### A.3 Legacy seed and `sprout_id`
+### A.3 Seeds and `sprout_id`
 
 | Seed source | Seed (hex) | `sprout_id` |
 |---|---|---|
-| Legacy, email `" A@B.com "` | `ac5e0ed1dbcfda966f2f598d2fdf8d128f67fbd2c1a0d840288eadea4d4b2eda` | `1196edbdb8b6d9d337c14647629aa9b01207b0bf02c216fbcd59918ebac74555` |
+| **Email-derived (normative)**, `SPROUT_SEED_KEY_V1` = bytes 0x60–0x7f, email `" A@B.com "` | `cfbd0b27f46a5a1e269c9b8efbedd9308b1d53d77c3bde050b8cc57eeb915f9c` | `ba618fd50653948a122cfdbbcbad710ec26de467c3279725f92f9362aafd8230` |
 | Anonymous, fixed test seed | `000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f` | `1337e753ac76f5ca60069a8f1c33a2796aa4d191cdd3518d68bc07169b1cd26c` |
+| Retired `SPIRIT_SECRET` keying (UTF-8 env string), email `" A@B.com "`, **regression only** | `ac5e0ed1dbcfda966f2f598d2fdf8d128f67fbd2c1a0d840288eadea4d4b2eda` | `1196edbdb8b6d9d337c14647629aa9b01207b0bf02c216fbcd59918ebac74555` |
 
-Legacy (retired) witness token for the legacy seed above, under the same test key, for regression only: `ddd6bc93bd4dc856b90f9d25a0269079b004f96684164e21fbaa7d6993a72a8b`.
+Retired `"witness:" + seed` token for the regression seed, same retired keying, regression only: `ddd6bc93bd4dc856b90f9d25a0269079b004f96684164e21fbaa7d6993a72a8b`.
 
 ### A.4 Witness token v1
 
