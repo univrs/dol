@@ -1,4 +1,4 @@
-> **RFC 0005** · Version 0.1.2 · Status: Draft 2026-12-07 (0.1.1: user review fixes; 0.1.2: Phase 1a decisions) · Builds on RFC 0003 (0.2.2) and RFC 0004 (0.1.0) · Groundwork: `univrs-identity/sprout/README.md` (Documents A and B)
+> **RFC 0005** · Version 0.1.3 · Status: Draft 2026-12-07 (0.1.1: user review fixes; 0.1.2: Phase 1a decisions; 0.1.3: Phase 1b decisions) · Builds on RFC 0003 (0.2.2) and RFC 0004 (0.1.0) · Groundwork: `univrs-identity/sprout/README.md` (Documents A and B)
 
 # Principal Identity, Credentials & Delegated Authority
 
@@ -161,7 +161,7 @@ Tags have the form `univrs.<area>[.<name>].v<N>`, are ASCII without 0x00, and ar
 
 Email OTP is labelled low assurance on purpose. NIST SP 800-63B-4 §3.1.3.1: "Email SHALL NOT be used for out-of-band authentication", although codes sent "to validate email addresses or … as recovery codes … are not authentication processes." Email OTP is acceptable for account creation, login to view one's own Sprouts, and claim (§15). It MUST NOT be the sole gate for publishing Spirits, binding author or namespace keys, changing contacts, or moving Saints.
 
-**Step-up.** Those sensitive actions require a fresh verification: in Phase 1 an OTP within the last 10 minutes recorded as `stepped_up_until` (§7); from Phase 2 a passkey assertion.
+**Step-up.** Those sensitive actions require a fresh verification: in Phase 1 an OTP (purpose `login`, to the primary address) within the last **1 hour** recorded as `stepped_up_until` (§7), matching ID-T18; a successful sign-in counts as step-up, and a step-up rotates the session ID; from Phase 2 a passkey assertion.
 
 **OTP rules.**
 
@@ -295,7 +295,7 @@ Wrap reproducible builds (e.g. `sprout.wasm` via `build.sh`) as an in-toto State
 - **Visibility:** `private` (requires authorization), `unlisted` (reachable by exact `sprout_id`, excluded from listings), `public` (listed; seed revealed for full replay). New Sprouts default to **unlisted**. Share pages publish `{sprout_id, package_hash, ticks, state_hashes}`; because the Sprout state body contains the 256-bit seed, a state hash is a hiding commitment to it and verifiability survives without revealing the seed.
 - **Entropy rule (also proposed for RFC 0003):** any secret or personal input that enters a hashed world state MUST carry ≥ 128 bits of entropy or be blinded.
 - **Already-shared URLs** (`/spirit/<seed>`) are public. They keep working, and the privacy notice says so.
-- **Erasure:** contacts are encrypted under per-user data keys. Erasure destroys the key (crypto-shredding), deletes the `users` and `user_contacts` rows and records an erasure event without PII. Spirits, namespaces and logs reference only P3-permitted identifiers. Whether crypto-shredding equals legal erasure is unsettled (EDPB Guidelines 01/2025 on pseudonymisation), so real deletion MUST be used wherever data is mutable. **Legal review required.**
+- **Erasure:** contacts are encrypted under per-user data keys. Erasure destroys the key (crypto-shredding), deletes the `users` and `user_contacts` rows and records an erasure event without PII. Spirits, namespaces and logs reference only P3-permitted identifiers. Owned Spirits are released (unclaimed, private) and their **email-derived seed is wiped**: only the witness record (`sprout_id`, state hash) remains, and nothing derived from the email is kept in `spirits`. Signing up again with the same address re-derives the same seed, so the same Sprout is recognised by `sprout_id` and re-claimed. Whether crypto-shredding equals legal erasure is unsettled (EDPB Guidelines 01/2025 on pseudonymisation), so real deletion MUST be used wherever data is mutable. **Legal review required.**
 - **Subscribers:** encrypted at rest with a `contact_id` lookup and consent provenance (source, time, text version). Never used for authentication; not auto-converted to users (§15).
 - **Minors:** the intended audience MUST be decided before public signup. If general: a self-attested age gate at signup, no data beyond email, minors excluded from Saints and payouts, no age verification in beta. Jurisdiction-specific obligations (e.g. COPPA for under-13s in the US) **require legal review** before launch.
 
@@ -424,6 +424,7 @@ ID-T41 and ID-T42 were added in 0.1.1; they are Phase 1 tests.
 | 2026-12-06 | **User review (0.1.1):** (1) restored the groundwork's contact-change rules: session or passkey + OTP to the new address, 72 h undo that also revokes later sessions, two recovery addresses, no authorship rewrite; (2) specified the claim handle (tag, layout, client-held, hash-only storage, 30 days, single use, vector A.6, ID-T41) and blocked Freeze 0 on O7; (3) moved the OTP failure counter to `contact_auth`, keyed by `contact_id` and created on the first challenge, closing pre-signup takeover; **the groundwork README had the same gap** (its counter sat on `users`); (4) restored beta attribution (`user_events`) and the W0 Phase-2 live run sequencing | user |
 | 2026-12-06 | New share route `/sprout/<sprout_id>`; `/spirit/<seed>` stays seed-only (§4.1) | coordinator |
 | 2026-12-07 | **O2: email-derived seeds for verified users**, derived only after OTP verification; anonymous births stay random (§18) | coordinator, per the user's original wish |
+| 2026-12-07 | **Phase 1b (0.1.3):** step-up window is 1 h (§6 said 10 min, contradicting ID-T18 and §7); on erasure the email-derived seed is wiped and Spirits are released unclaimed/private; sign-in records `terms` + `transactional` consents (`imagine.signin.terms.v1`), `newsletter` only when ticked (`imagine.newsletter.v1`); an email change or recovery address never grows or claims a new lasting Spirit; a successful sign-in through any of an account's addresses clears locks on all of them (lockout-griefing mitigation) | user (erasure, consent wording); coordinator (rest) |
 | 2026-12-07 | Mail secret named `RESEND_API_KEY` (was `EMAIL_API_KEY`); `contact.enc` AAD key version is one byte, `0x01`; the DEK wrap reuses the same AAD (§5) | as built, Phase 1a (imagine #13) |
 
 ## Appendix A. Test vectors (Phase 0/1)
