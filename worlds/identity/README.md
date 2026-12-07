@@ -58,7 +58,7 @@ These are the RFC's invariants in everyday language. Everything else follows fro
 - **Two recovery addresses**, each verified by code, that sign in to the same account.
 - **Consent you can see.** Signing in records that we may email you codes and account notices, and nothing else. The newsletter is a separate, unticked box.
 - **Lockout protection.** Signing in through any of your addresses clears a lock someone else caused by guessing codes.
-- **Delete your account** yourself. Your email becomes permanently unreadable and is deleted, and your Spirits are released, with nothing derived from your email kept.
+- **Delete your account** yourself. Your email becomes permanently unreadable and is deleted, the Spirit grown from your email is deleted entirely, and Spirits born anonymously are released. Nothing derived from your email is kept. Sign up again with the same email and the same Spirit regrows.
 
 The first real end-to-end sign-in was verified in production on 2026-12-07: account created, email stored encrypted, session issued, lasting Spirit grown from the email and witnessed by the network as **identical**.
 
@@ -100,7 +100,7 @@ The database is designed so that a full copy of it, in the wrong hands, reveals 
 | Your account | A random `user_id`, not derived from anything about you | Nothing |
 | Your Spirit | `sprout_id` (a hash of its seed), state hash, visibility | No email, no account |
 
-Erasure is real: deleting your account destroys your personal key, making your stored email permanently unreadable ("crypto-shredding"), deletes the rows, and wipes the seed of your email-derived Spirit, keeping only its anonymous witness record.
+Erasure is real: deleting your account destroys your personal key, making your stored email permanently unreadable ("crypto-shredding"), deletes the rows, and deletes the Spirit grown from your email entirely, including its ID and witness record, because even that ID could be recomputed from your email by whoever holds our seed key. Signing up again with the same email regrows the identical Spirit.
 
 ### Every secret has one job
 
