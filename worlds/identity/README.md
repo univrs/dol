@@ -57,7 +57,7 @@ These are the RFC's invariants in everyday language. Everything else follows fro
 - **Change your email** with a code sent to the new address. Your old address is told, and gets a **72-hour undo** link that reverts the change and signs out any session created after it. Your account and Spirits stay the same.
 - **Two recovery addresses**, each verified by code, that sign in to the same account.
 - **Consent you can see.** Signing in records that we may email you codes and account notices, and nothing else. The newsletter is a separate, unticked box.
-- **Lockout protection.** Signing in through any of your addresses clears a lock someone else caused by guessing codes.
+- **Lockout protection.** A code only works in the browser that asked for it, so nobody else can guess it or replace it. Browsers you have signed in on before keep working even if someone locks your address by guessing, and you are emailed when that happens. Signing in through any of your addresses clears the lock.
 - **Delete your account** yourself. Your email becomes permanently unreadable and is deleted, the Spirit grown from your email is deleted entirely, and Spirits born anonymously are released. Nothing derived from your email is kept. Sign up again with the same email and the same Spirit regrows.
 
 The first real end-to-end sign-in was verified in production on 2026-12-07: account created, email stored encrypted, session issued, lasting Spirit grown from the email and witnessed by the network as **identical**.
