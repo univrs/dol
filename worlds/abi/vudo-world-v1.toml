@@ -10,8 +10,11 @@
 #               their records, handle encoding, capability states and async
 #               lifecycle. status = "proposed": implemented by the native
 #               reference host worlds/host/native (P3a), which checks its
-#               linker registrations against this file; the DOL 0.8.3
-#               compiler still rejects them (see the same test file).
+#               linker registrations against this file, and accepted by the
+#               DOL compiler on main since RFC 0004 D2 (commit 83fe1dd; the
+#               released 0.8.3 crate predates D2 and still rejects them).
+#               tests/worlds_abi_source.rs checks this table against
+#               `metadol::wasm::host_abi::WORLD_V1_FUNCTIONS` entry for entry.
 #
 # Conventions (§10.4): pointer = i32, length = i32, handle = u32 carried as
 # i32, timestamp = i64, status = i32. No float params or results (§10.1).
