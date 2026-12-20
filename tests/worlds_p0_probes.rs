@@ -273,24 +273,21 @@ fn p0_03_float_neg_and_float_local_only_valid_on_hir() {
     }
 }
 
-/// Compiler bug: an `if`/`else` whose branches both `return` is the last
-/// statement of a value-returning function. Both paths emit a module that
-/// does not validate, and the HIR path still reports the function as routed.
+/// An `if`/`else` whose branches both `return` as the last statement of a
+/// value-returning function (B6). Fixed on the HIR path; the AST path still
+/// emits a module that does not validate.
 #[test]
-fn p0_03_if_else_both_return_emits_invalid_module_bug() {
-    for src in [
-        "fun f(a: f64) -> f64 { if a > 0.0 { return a } else { return 0.0 - a } }",
-        "fun f(a: i64) -> i64 { if a > 0 { return a } else { return 0 - a } }",
-    ] {
-        for path in [Path::Hir, Path::Ast] {
-            let err = invalid_module(src, path);
-            assert!(err.contains("nothing on stack"), "{path:?}: {err}");
-        }
-        let file = parse_dol_file(src).unwrap();
-        let mut compiler = WasmCompiler::new();
-        assert!(compiler.compile_file(&file).is_err());
-        assert_eq!(compiler.hir_routed_functions(), ["f"]);
+fn p0_03_if_else_both_return_only_valid_on_hir() {
+    let float = "fun f(a: f64) -> f64 { if a > 0.0 { return a } else { return 0.0 - a } }";
+    let int = "fun f(a: i64) -> i64 { if a > 0 { return a } else { return 0 - a } }";
+    for src in [float, int] {
+        let err = invalid_module(src, Path::Ast);
+        assert!(err.contains("nothing on stack"), "{err}");
     }
+    let (mut s, i) = instantiate(&build(float, Path::Hir).wasm);
+    assert_eq!(call_f64(&mut s, &i, "f", &[-1.5]), 1.5);
+    let (mut s, i) = instantiate(&build(int, Path::Hir).wasm);
+    assert_eq!(call_i64(&mut s, &i, "f", &[-3]), 3);
 }
 
 // ---------------------------------------------------------------------------
@@ -299,8 +296,7 @@ fn p0_03_if_else_both_return_emits_invalid_module_bug() {
 
 /// A Track B-shaped module (§19.2 example). `hir_routed_functions()` reports
 /// which functions the HIR emitted; everything else fell back to the AST.
-/// The fallback *reason* is not observable: `compile_file` discards the HIR
-/// emitter's error (src/wasm/compiler.rs:1303).
+/// `ast_fallbacks()` gives the reasons.
 #[test]
 fn p0_04_emitter_path_per_function() {
     let src = r#"
@@ -382,12 +378,23 @@ fun damp(v: f64) -> f64 {
     //   Transform.integrate  AST  gene method (never offered to HIR)
     //   sort_entities        HIR  supported free function
     //   sum_list             HIR  for-in-list (allocates)
-    //   classify             AST  match expression
-    //   sum_range            AST  range `for`
-    //   kernel_tick          AST  reference to global
-    //   build_render_packet  AST  string literal / host import call
+    //   classify             HIR  match expression
+    //   sum_range            HIR  range `for`
+    //   kernel_tick          HIR  reference to global
+    //   build_render_packet  HIR  string literal / host import call
     //   damp                 HIR  f64 arithmetic
-    assert_eq!(c.hir_routed, ["sort_entities", "sum_list", "damp"]);
+    assert_eq!(
+        c.hir_routed,
+        [
+            "sort_entities",
+            "sum_list",
+            "classify",
+            "sum_range",
+            "kernel_tick",
+            "build_render_packet",
+            "damp"
+        ]
+    );
 
     let (mut s, i) = {
         let engine = Engine::default();
@@ -491,17 +498,12 @@ fn p0_05_gene_struct_literal_runs_on_ast_and_allocates_per_call() {
     assert_eq!(p2 - p1, 16);
 }
 
-/// A host import call forces the AST path, and the AST path cannot emit
-/// lists: a function that needs both does not compile at all.
+/// A host import call and a list in one function (P0: did not compile).
 #[test]
-fn p0_05_host_import_plus_list_in_one_function_fails() {
+fn p0_05_host_import_plus_list_in_one_function() {
     let src = "sex fun host_time_now() -> i64\n\
                sex fun f() -> i64 { let xs = [1, 2]\n return xs.len() + host_time_now() }";
-    let err = compile_err(src, Path::Hir);
-    assert!(
-        err.contains("List/tuple literals not yet supported"),
-        "{err}"
-    );
+    assert_eq!(build(src, Path::Hir).hir_routed, ["f"]);
 }
 
 // ---------------------------------------------------------------------------
@@ -894,9 +896,7 @@ fn p0_11_init_tick_frame_are_exported_and_callable() {
     assert_eq!(names, ["frame", "helper", "init", "tick"]);
     assert_eq!(export_types(&c.wasm, "init"), (vec![], vec![]));
     assert_eq!(export_types(&c.wasm, "tick"), (vec![], vec!["i64".into()]));
-    // Globals block the HIR path: init/tick/frame use the AST emitter...
-    // except `frame`, which touches no global.
-    assert_eq!(c.hir_routed, ["frame", "helper"]);
+    assert_eq!(c.hir_routed, ["init", "tick", "frame", "helper"]);
 
     let (mut s, i) = instantiate(&c.wasm);
     call(&mut s, &i, "init", &[]).unwrap();
@@ -1025,7 +1025,7 @@ fn p0_13_i32_on_ast_is_valid() {
 /// DOL 0.8.3 has no shift or bitwise-or operators: `>>` is function
 /// composition, `<<` and `|` do not parse, and `^` is exponentiation (which
 /// the WASM backend rejects). `&` on integers is the logical-and operator;
-/// the HIR rejects it and the AST emits a bitwise `i64.and`.
+/// both emitters make it a bitwise `i64.and`.
 #[test]
 fn p0_13_no_shift_or_bitwise_operators() {
     let shr = compile_err("fun f(a: i64) -> i64 { return a >> 2 }", Path::Hir);
@@ -1040,7 +1040,7 @@ fn p0_13_no_shift_or_bitwise_operators() {
     assert!(pow.contains("Exponentiation"), "{pow}");
 
     let c = build("fun f(a: i64, b: i64) -> i64 { return a & b }", Path::Hir);
-    assert!(c.hir_routed.is_empty(), "HIR rejects `&` on i64");
+    assert_eq!(c.hir_routed, ["f"]);
     let (mut s, i) = instantiate(&c.wasm);
     assert_eq!(call_i64(&mut s, &i, "f", &[6, 3]), 2, "bitwise and");
     assert_eq!(call_i64(&mut s, &i, "f", &[-1, 0xFFFF]), 0xFFFF);

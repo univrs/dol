@@ -3155,16 +3155,10 @@ fun make() -> Int64 {
 }
 
 // ============================================
-// Known WASM codegen bugs (reproductions)
+// Fixed WASM codegen bugs (regression tests)
 // ============================================
 //
-// Each test below reproduces a confirmed defect in `src/wasm/compiler.rs`.
-// They are `#[ignore]`d so CI stays green while the bugs are open. Run them
-// with:
-//
-//     cargo test --features wasm --test wasm_execution known_bugs -- --ignored
-//
-// When fixing a bug, remove its `#[ignore]` so it becomes a regression test.
+// Each program below once compiled to a wrong or invalid module.
 
 mod known_bugs {
     use metadol::parse_dol_file;
@@ -3182,7 +3176,6 @@ mod known_bugs {
     }
 
     #[test]
-    #[ignore = "known bug: collect_locals skips `let` inside block expressions"]
     fn let_inside_if_block() {
         let mut m = compile_and_load(
             r#"
@@ -3201,7 +3194,6 @@ fun f(x: i64) -> i64 {
     }
 
     #[test]
-    #[ignore = "known bug: unary negation always emits i64 instructions"]
     fn negate_float() {
         let mut m = compile_and_load(
             r#"
@@ -3215,7 +3207,6 @@ fun f(x: f64) -> f64 {
     }
 
     #[test]
-    #[ignore = "known bug: untyped `let` defaults to i64 regardless of initializer"]
     fn untyped_float_let() {
         let mut m = compile_and_load(
             r#"
@@ -3230,7 +3221,6 @@ fun f(x: f64) -> f64 {
     }
 
     #[test]
-    #[ignore = "known bug: if-expression block type inferred as i64 for float branches"]
     fn if_expression_yielding_float() {
         let mut m = compile_and_load(
             r#"
@@ -3247,7 +3237,6 @@ fun f(c: bool, x: f64) -> f64 {
     }
 
     #[test]
-    #[ignore = "known bug: no `unreachable` after body when value-returning fn ends in loop"]
     fn value_function_ending_in_loop() {
         let mut m = compile_and_load(
             r#"
@@ -3265,7 +3254,6 @@ fun f(n: i64) -> i64 {
     }
 
     #[test]
-    #[ignore = "known bug: result of non-void call used as a statement is never dropped"]
     fn non_void_call_as_statement() {
         let mut m = compile_and_load(
             r#"
@@ -3280,7 +3268,6 @@ fun g(x: i64) {
     }
 
     #[test]
-    #[ignore = "known bug: locals use one flat map per function, so shadowing reuses a slot"]
     fn shadowed_local_with_different_type() {
         let mut m = compile_and_load(
             r#"
@@ -3592,16 +3579,6 @@ mod hir_collections {
     "#;
         let wasm = compile_routed(source, "grid");
         assert_eq!(run(&wasm, "grid", &[]), "f64:180");
-    }
-
-    #[test]
-    fn for_over_non_list_is_not_emitted_through_hir() {
-        // Range loops are not part of this change; they stay on the AST emitter.
-        let source =
-            "fun r(n: i64) -> i64 {\n let s = 0\n for k in 0..n {\n s = s + k\n }\n return s\n}\n";
-        let (wasm, routed) = compile(source).expect("AST emitter handles ranges");
-        assert!(routed.is_empty(), "{routed:?}");
-        assert_eq!(run(&wasm, "r", &[i(4)]), "i64:6");
     }
 }
 
@@ -3968,10 +3945,10 @@ fun pick(c: i64, a: i64, b: i64) -> i64 {
         }
     }
 
-    /// Negative oracle: constructs outside the skeleton (match, `for`, strings,
-    /// gene methods) are not routed through HIR and still compile via the AST.
+    /// Gene methods stay on the AST emitter; the free functions around them
+    /// are emitted through HIR.
     #[test]
-    fn unsupported_bodies_stay_on_ast_emitter() {
+    fn gene_methods_stay_on_ast_emitter() {
         let source = r#"
 gen Counter {
     has value: i64
@@ -4005,7 +3982,7 @@ fun double(x: i64) -> i64 {
 }
 "#;
         let (wasm, routed) = compile(source, true);
-        assert_eq!(routed, vec!["double".to_string()]);
+        assert_eq!(routed, ["classify", "sum_range", "greet", "double"]);
         assert_eq!(run(&wasm, "classify", &[i(0)]), "i64:100");
         assert_eq!(run(&wasm, "sum_range", &[i(5)]), "i64:10");
         assert_eq!(run(&wasm, "double", &[i(21)]), "i64:42");
@@ -4631,8 +4608,7 @@ sex fun add(x: f64) -> f64 {
     #[test]
     fn loads_and_stores_round_trip_little_endian() {
         let (mut r, routed) = Run::new(SRC);
-        // Intrinsics are AST-only; the HIR emitter falls back.
-        assert!(routed.iter().all(|f| f != "fill"), "{routed:?}");
+        assert!(routed.iter().any(|f| f == "fill"), "{routed:?}");
         let p = r.func::<(), i64>("buf").call(&mut r.store, ()).unwrap();
         assert!(p >= 1024 && p % 8 == 0, "{p}");
         let fill = r.func::<i64, i64>("fill");
@@ -4844,9 +4820,10 @@ mod output_validation {
     use metadol::wasm::WasmCompiler;
     use metadol::{parse_dol_file, parse_file};
 
-    /// B6: a trailing if/else whose branches both `return`.
+    /// B6 (a trailing if/else whose branches both `return`) on the AST
+    /// emitter, which always handles gene methods.
     const IF_ELSE_RETURN: &str =
-        "fun pick(c: bool) -> i64 {\n if c { return 1 } else { return 2 }\n}\n";
+        "gen A {\n has v: i64\n fun pick(c: bool) -> i64 {\n if c { return 1 } else { return 2 }\n }\n}\n";
 
     #[test]
     fn compile_file_rejects_an_invalid_module() {
@@ -5185,5 +5162,318 @@ mod bit_builtins {
                 .collect::<String>(),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+}
+
+// ============================================
+// One emitter: same program, same value
+// ============================================
+
+/// A function must not change meaning because it touches a global. Until the
+/// AST emitter is gone, reading a global used to move a function onto it, so
+/// every program here runs twice: as written, and with a global assignment
+/// added to the function under test.
+mod one_emitter {
+    use metadol::parse_dol_file;
+    use metadol::wasm::WasmCompiler;
+    use wasmtime::{Config, Engine, Instance, Module, Store, Trap, Val};
+
+    fn i(v: i64) -> Val {
+        Val::I64(v)
+    }
+
+    fn f(v: f64) -> Val {
+        Val::F64(v.to_bits())
+    }
+
+    fn b(v: bool) -> Val {
+        Val::I32(v as i32)
+    }
+
+    /// Compile, load and call `f`; every failure is reported as text so a
+    /// table can show all broken rows at once.
+    fn eval(source: &str, args: &[Val]) -> String {
+        let file = match parse_dol_file(source) {
+            Ok(file) => file,
+            Err(e) => return format!("parse error: {e}"),
+        };
+        let wasm = match WasmCompiler::new().compile_file(&file) {
+            Ok(wasm) => wasm,
+            Err(e) => return format!("compile error: {}", e.message),
+        };
+        // Fuel turns an endless loop into a reported row.
+        let engine = Engine::new(Config::new().consume_fuel(true)).unwrap();
+        let module = match Module::new(&engine, &wasm) {
+            Ok(module) => module,
+            Err(e) => return format!("invalid module: {e:?}"),
+        };
+        let mut store = Store::new(&engine, ());
+        store.set_fuel(1_000_000).unwrap();
+        let instance = Instance::new(&mut store, &module, &[]).expect("instantiate");
+        let func = instance.get_func(&mut store, "f").expect("export `f`");
+        let mut result = vec![Val::I64(0); func.ty(&store).results().len()];
+        if let Err(e) = func.call(&mut store, args, &mut result) {
+            return match e.downcast_ref::<Trap>() {
+                Some(Trap::OutOfFuel) => "endless loop".to_string(),
+                _ => "trap".to_string(),
+            };
+        }
+        match result.first() {
+            Some(Val::I64(v)) => format!("{v}"),
+            Some(Val::I32(v)) => format!("{v}"),
+            Some(Val::F64(bits)) => format!("{:?}", f64::from_bits(*bits)),
+            Some(other) => format!("{other:?}"),
+            None => "void".to_string(),
+        }
+    }
+
+    /// `source` with `G = G + 1` as the first statement of `fun f`.
+    fn with_global(source: &str) -> String {
+        let start = source.find("fun f(").expect("fixture defines `fun f(`");
+        let body = start + source[start..].find('{').expect("body") + 1;
+        format!(
+            "sex var G: i64 = 0\n{}\n    G = G + 1\n{}",
+            &source[..body],
+            &source[body..]
+        )
+    }
+
+    fn check(rows: &[(&str, Vec<Val>, &str)]) {
+        let mut wrong = Vec::new();
+        for (source, args, want) in rows {
+            for (kind, program) in [
+                ("plain", source.to_string()),
+                ("with global", with_global(source)),
+            ] {
+                let got = eval(&program, args);
+                if got != *want {
+                    wrong.push(format!(
+                        "[{kind}] {args:?}: want {want}, got {got}\n  {source}"
+                    ));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn logical_operators_short_circuit() {
+        let and = "fun f(x: i64) -> i64 {\n if x != 0 && 10 / x > 1 { return 1 }\n return 0\n}\n";
+        let or = "fun f(x: i64) -> i64 {\n if x == 0 || 10 / x > 1 { return 1 }\n return 0\n}\n";
+        check(&[
+            (and, vec![i(0)], "0"),
+            (and, vec![i(2)], "1"),
+            (and, vec![i(9)], "0"),
+            (or, vec![i(0)], "1"),
+            (or, vec![i(2)], "1"),
+            (or, vec![i(9)], "0"),
+        ]);
+    }
+
+    #[test]
+    fn u64_operators_are_unsigned() {
+        let max = || vec![i(-1)];
+        check(&[
+            (
+                "fun f(x: u64) -> u64 {\n return x / 2\n}\n",
+                max(),
+                "9223372036854775807",
+            ),
+            ("fun f(x: u64) -> u64 {\n return x % 10\n}\n", max(), "5"),
+            ("fun f(x: u64) -> bool {\n return x > 1\n}\n", max(), "1"),
+            ("fun f(x: u64) -> bool {\n return x >= 1\n}\n", max(), "1"),
+            ("fun f(x: u64) -> bool {\n return x < 1\n}\n", max(), "0"),
+            ("fun f(x: u64) -> bool {\n return x <= 1\n}\n", max(), "0"),
+            // the literal adopts the other side's type on the left too
+            ("fun f(x: u64) -> bool {\n return 1 < x\n}\n", max(), "1"),
+            // signedness follows the value through `let` and arithmetic
+            (
+                "fun f(x: u64) -> u64 {\n let y = x - 1\n return y / 2\n}\n",
+                max(),
+                "9223372036854775807",
+            ),
+            // i64 stays signed
+            (
+                "fun f(x: i64) -> i64 {\n return x / 2\n}\n",
+                vec![i(-9)],
+                "-4",
+            ),
+            ("fun f(x: i64) -> bool {\n return x > 1\n}\n", max(), "0"),
+        ]);
+    }
+
+    #[test]
+    fn branches_that_both_return() {
+        let int = "fun f(a: i64) -> i64 {\n if a > 0 { return a } else { return 0 - a }\n}\n";
+        let float = "fun f(a: f64) -> f64 {\n if a > 0.0 { return a } else { return 0.0 - a }\n}\n";
+        check(&[
+            (int, vec![i(3)], "3"),
+            (int, vec![i(-3)], "3"),
+            (float, vec![f(-1.5)], "1.5"),
+        ]);
+    }
+
+    #[test]
+    fn block_scopes() {
+        check(&[
+            ("fun f(x: i64) -> i64 {\n let a = 1\n if x > 0 {\n let a = 2\n }\n return a\n}\n", vec![i(1)], "1"),
+            ("fun f(x: i64) -> i64 {\n let r = 0\n if x > 0 {\n let t = x * 2\n r = t\n }\n return r\n}\n", vec![i(4)], "8"),
+            ("fun f(x: i64) -> f64 {\n let a = x\n while a > 0 {\n let a = 1.5\n break\n }\n return 2.0\n}\n", vec![i(1)], "2.0"),
+        ]);
+    }
+
+    #[test]
+    fn floats() {
+        check(&[
+            (
+                "fun f(x: f64) -> f64 {\n return -x\n}\n",
+                vec![f(1.5)],
+                "-1.5",
+            ),
+            (
+                "fun f(x: f64) -> f64 {\n let y = x * 2.0\n return y\n}\n",
+                vec![f(1.5)],
+                "3.0",
+            ),
+            (
+                "fun f(c: bool, x: f64) -> f64 {\n if c { x } else { 0.0 }\n}\n",
+                vec![b(true), f(2.5)],
+                "2.5",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn ranges() {
+        let sum =
+            "fun f(n: i64) -> i64 {\n let s = 0\n for k in 0..n {\n s = s + k\n }\n return s\n}\n";
+        // `continue` must still advance the loop variable
+        let odd = "fun f(n: i64) -> i64 {\n let s = 0\n for k in 0..n {\n if k % 2 == 0 { continue }\n s = s + k\n }\n return s\n}\n";
+        check(&[
+            (sum, vec![i(5)], "10"),
+            (sum, vec![i(0)], "0"),
+            (odd, vec![i(6)], "9"),
+        ]);
+    }
+
+    #[test]
+    fn matches() {
+        let int = "fun f(x: i64) -> i64 {\n match x {\n 0 => 100,\n 1 => 200,\n _ => 300,\n }\n}\n";
+        let float = "fun f(x: i64) -> f64 {\n match x {\n 0 => 1.5,\n _ => 2.5,\n }\n}\n";
+        let bind = "fun f(x: i64) -> i64 {\n match x {\n 0 => 7,\n n => n * 2,\n }\n}\n";
+        check(&[
+            (int, vec![i(0)], "100"),
+            (int, vec![i(1)], "200"),
+            (int, vec![i(9)], "300"),
+            (float, vec![i(0)], "1.5"),
+            (bind, vec![i(21)], "42"),
+        ]);
+    }
+
+    #[test]
+    fn constants() {
+        check(&[
+            (
+                "const N: i64 = 5\nfun f(x: i64) -> i64 {\n return x * N\n}\n",
+                vec![i(3)],
+                "15",
+            ),
+            (
+                "const H: f64 = 0.5\nfun f(x: f64) -> f64 {\n return x * H\n}\n",
+                vec![f(3.0)],
+                "1.5",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn memory_and_float_builtins() {
+        check(&[
+            ("fun f(x: i64) -> i64 {\n let p = mem_static(\"b\", 16, 8)\n mem_store_i64(p, x)\n return mem_load_i64(p)\n}\n", vec![i(-7)], "-7"),
+            ("fun f(x: i64) -> f64 {\n return f64_sqrt(f64_from_i64(x))\n}\n", vec![i(9)], "3.0"),
+            ("fun f(x: i64) -> i64 {\n return mem_load_u8(x)\n}\n", vec![i(-1)], "trap"),
+        ]);
+    }
+
+    /// Branches that yield strings, and strings passed around as values.
+    #[test]
+    fn string_values() {
+        let source = "fun d(n: i64) -> string {\n if n < 0 { \"minus\" } else { \"plus\" }\n}\nfun f(n: i64) -> bool {\n let s = d(n)\n return s == \"minus\"\n}\n";
+        check(&[(source, vec![i(-1)], "1"), (source, vec![i(1)], "0")]);
+    }
+
+    /// `call_indirect` needs a table even when the module has no lambda.
+    #[test]
+    fn function_parameter_without_any_lambda() {
+        let source = "fun twice(g: (i64) -> i64, x: i64) -> i64 {\n return g(g(x))\n}\nfun f(x: i64) -> i64 {\n return x\n}\n";
+        check(&[(source, vec![i(4)], "4")]);
+    }
+
+    /// Guards see the binding, run only when the pattern matched, and fall
+    /// through to the later arms.
+    #[test]
+    fn match_guards() {
+        let source = "fun f(x: i64) -> i64 {\n match x {\n 0 => 1,\n n if 10 / n > 4 => n,\n _ => 9,\n }\n}\n";
+        check(&[
+            (source, vec![i(0)], "1"),
+            (source, vec![i(2)], "2"),
+            (source, vec![i(5)], "9"),
+        ]);
+    }
+
+    /// Gene methods still use the AST emitter.
+    #[test]
+    fn gene_methods_short_circuit() {
+        let source = "gen A {\n has v: i64\n fun f(x: i64) -> i64 {\n if x != 0 && 10 / x > 1 { return 1 }\n if x == 0 || 10 / x > 5 { return 2 }\n return 0\n }\n}\n";
+        let wasm = WasmCompiler::new()
+            .compile_file(&parse_dol_file(source).unwrap())
+            .unwrap();
+        let engine = Engine::default();
+        let mut store = Store::new(&engine, ());
+        let module = Module::new(&engine, &wasm).unwrap();
+        let instance = Instance::new(&mut store, &module, &[]).unwrap();
+        let f = instance
+            .get_typed_func::<(i32, i64), i64>(&mut store, "A.f")
+            .unwrap();
+        for (x, want) in [(0, 2), (2, 1), (10, 0)] {
+            assert_eq!(f.call(&mut store, (0, x)).unwrap(), want, "x = {x}");
+        }
+    }
+
+    /// The compiler says which functions fell back to the AST emitter and why.
+    #[test]
+    fn fallbacks_are_reported_with_a_reason() {
+        let source = "gen A {\n has v: i64\n fun get() -> i64 {\n return v\n }\n}\nfun f() -> i64 {\n let a = A { v: 1 }\n return a.v\n}\nfun g(x: i64) -> i64 {\n return x\n}\n";
+        let mut compiler = WasmCompiler::new();
+        compiler
+            .compile_file(&parse_dol_file(source).unwrap())
+            .unwrap();
+        let fallbacks = compiler.ast_fallbacks();
+        let names: Vec<&str> = fallbacks.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["A.get", "f"]);
+        assert!(fallbacks[0].1.contains("gene method"), "{fallbacks:?}");
+        assert!(fallbacks[1].1.contains("call to `A`"), "{fallbacks:?}");
+    }
+
+    /// If neither emitter can compile a function, the error gives both
+    /// reasons: the AST emitter's alone can blame the wrong construct.
+    #[test]
+    fn compile_error_includes_the_first_emitters_reason() {
+        let source = "fun f() -> i64 {\n let g = |y| y\n return g(1)\n}\n";
+        let err = WasmCompiler::new()
+            .compile_file(&parse_dol_file(source).unwrap())
+            .unwrap_err();
+        assert!(err.message.contains("type annotation"), "{}", err.message);
+    }
+
+    #[test]
+    fn mixed_signedness_is_a_warning() {
+        let source = "fun f(a: i64, b: u64) -> bool {\n return a < b\n}\n";
+        let mut compiler = WasmCompiler::new();
+        compiler
+            .compile_file(&parse_dol_file(source).unwrap())
+            .unwrap();
+        assert_eq!(compiler.warnings().len(), 1, "{:?}", compiler.warnings());
+        assert!(compiler.warnings()[0].contains("u64"));
     }
 }

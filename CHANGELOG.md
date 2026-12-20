@@ -12,11 +12,31 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 ## [Unreleased]
 
 ### Added
-- WASM backend: `mem_load_f64` and `mem_store_f64`, and the float built-ins `f64_sqrt`, `f64_from_i64` and `f64_to_i64`. A world Spirit can now keep and hash exact f64 state. The names are reserved.
+- World Spirits in DOL: the 16 `vudo_world_v1` host functions can be declared as `sex fun`s, checked against the ABI table. A module's exports use exact `i32` signatures where the DOL signature says `i32`.
+- Raw memory built-ins for world records: `mem_load_u8/i32/i64/f32/f64`, the matching `mem_store_*`, `mem_alloc`, and `mem_static("name", size, align)` for buffers laid out at compile time. The names are reserved.
+- Integer bit built-ins: `shl`, `shr_u`, `shr_s`, `rotl`, `rotr`, `bit_and`, `bit_or`, `bit_xor`, `bit_not`, and the 32-bit `shl32`, `shr_u32`, `shr_s32`, `rotl32`, `rotr32`, `wrap32`, `sext32`. The names are reserved.
+- Float built-ins `f64_sqrt`, `f64_from_i64` and `f64_to_i64`. A world Spirit can keep and hash exact f64 state. The names are reserved.
 - `vudo compile --memory-pages <PAGES>` sets a module's initial memory, for world Spirits whose static buffers need more than the default.
+- `const` works in functions compiled to WASM, including constants defined from other constants. Before, using one was "Unknown identifier".
+- `match` in WASM accepts name patterns (`n => n * 2`), guards, and arms of any one type, not only `i64`.
+- `vudo compile --deny-fallback` fails if a function needs the old AST emitter, and says why. `WasmCompiler::ast_fallbacks()` and `warnings()` give the same to library users.
+- Warnings when `i64` and `u64` are mixed in arithmetic or comparisons, and when a `use` has no effect because WASM compilation does not resolve imports.
+
+### Changed
+- Every module is validated before `compile_file` or `compile` returns it. An unsupported construct is now a compile error instead of bytes that fail to load.
+- Free functions that use globals, strings, host calls, `match`, range loops, or the memory and float built-ins now go through the HIR emitter, like the rest. A function no longer changes meaning because it reads a global. Gene methods and functions that use records still use the AST emitter.
+- `u64` values are unsigned in `/`, `%`, `<`, `<=`, `>` and `>=`. They were signed: `u64::MAX / 2` gave 0.
+- Compile errors from the AST emitter also give the reason the HIR emitter declined the function.
 
 ### Fixed
-- WASM backend: a call to an f64 function, or an f64 `sex var`, can be the left operand of arithmetic and comparisons. Both were taken for i64 and the module failed validation.
+- `&&` and `||` evaluate their right side only when needed. `x != 0 && 10 / x > 1` trapped at `x = 0`.
+- `+`, `-`, `*`, `/`, `%`, `|>`, `@`, `&&` and `||` are left-associative: `a - b - c` is `(a - b) - c` (#72).
+- `continue` in `for i in a..b` moves on to the next value. It looped forever.
+- In functions that use globals: an inner `let` no longer overwrites an outer variable of the same name, and `let` inside `if`, float negation and float `let` compile.
+- An `if`/`else` whose branches both `return` can end a function.
+- An `if`/`else` can yield a string.
+- Calling a function-typed parameter works in a module without lambdas. The module lacked its function table and failed validation.
+- The allocator no longer wraps on huge sizes or alignments, returns 0 when memory runs out, and never hands out memory that overlaps string literals.
 
 ## [0.8.3] - 2026-12-04
 

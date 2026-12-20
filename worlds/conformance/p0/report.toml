@@ -43,8 +43,8 @@ notes = "Tag commit date recorded from git. crates.io and docs.rs need network a
 id = 3
 title = "f32/f64 emission and arithmetic on HIR and AST"
 status = "partial"
-evidence = "worlds_p0_probes::p0_03_f64_literals_arith_and_comparisons_run_on_hir, p0_03_f64_literals_arith_and_comparisons_run_on_ast, p0_03_f32_signature_is_widened_to_f64_on_hir, p0_03_f32_arith_on_ast_emits_invalid_module_bug, p0_03_f32_gene_field_read_emits_invalid_module_bug, p0_03_as_casts_are_unsupported_on_both_paths, p0_03_float_neg_and_float_local_only_valid_on_hir, p0_03_if_else_both_return_emits_invalid_module_bug"
-notes = "f64 literals, + - * /, and all six comparisons are bit-exact on both emitters. f32 does not exist at the WASM level: parameters and results become f64 (HIR). On the AST path, f32 parameters give an invalid module. An f32 gene field is stored as 4-byte f32, but a method that returns it is typed f64, so the module is invalid on both paths. `as` casts are rejected by both emitters, so int<->float conversion cannot be expressed. Float negation and untyped float locals work only on HIR. An if/else whose branches both `return` gives an invalid module on both paths."
+evidence = "worlds_p0_probes::p0_03_f64_literals_arith_and_comparisons_run_on_hir, p0_03_f64_literals_arith_and_comparisons_run_on_ast, p0_03_f32_signature_is_widened_to_f64_on_hir, p0_03_f32_arith_on_ast_emits_invalid_module_bug, p0_03_f32_gene_field_read_emits_invalid_module_bug, p0_03_as_casts_are_unsupported_on_both_paths, p0_03_float_neg_and_float_local_only_valid_on_hir, p0_03_if_else_both_return_only_valid_on_hir"
+notes = "f64 literals, + - * /, and all six comparisons are bit-exact on both emitters. f32 does not exist at the WASM level: parameters and results become f64 (HIR). On the AST path, f32 parameters give an invalid module. An f32 gene field is stored as 4-byte f32, but a method that returns it is typed f64, so the module is invalid on both paths. `as` casts are rejected by both emitters, so int<->float conversion cannot be expressed. Float negation and untyped float locals work only on HIR. An if/else whose branches both `return` gave an invalid module on both paths (B6)."
 
 [[item]]
 id = 4
@@ -57,7 +57,7 @@ notes = "WasmCompiler::hir_routed_functions() shows which functions went through
 id = 5
 title = "Lists, tuples, closures, gene construction, host imports"
 status = "partial"
-evidence = "worlds_p0_probes::p0_05_collections_and_closures_run_only_on_hir, p0_05_hir_allocations_are_per_call_and_never_freed, p0_05_gene_struct_literal_runs_on_ast_and_allocates_per_call, p0_05_host_import_plus_list_in_one_function_fails"
+evidence = "worlds_p0_probes::p0_05_collections_and_closures_run_only_on_hir, p0_05_hir_allocations_are_per_call_and_never_freed, p0_05_gene_struct_literal_runs_on_ast_and_allocates_per_call, p0_05_host_import_plus_list_in_one_function"
 notes = "Lists, tuples and lambdas work on HIR only; the AST rejects them. Each evaluation bump-allocates and nothing is ever freed: a 3-element i64 list costs 32 B, an (i64, f64, bool) tuple 24 B, and a capturing closure 8 B per captured value. A gene struct literal or new_Gene costs size_of(gene) every time. After (65536-1024)/cost calls the function traps. Non-capturing lambdas do not allocate. Host-import calls force the AST path, so one function cannot both call the host and use a list or tuple: the module fails to compile."
 
 [[item]]
@@ -169,8 +169,9 @@ evidence = "worlds_p0_probes::p0_13_i32_on_ast_is_valid, p0_13_i32_is_exact_at_t
 
 [[bug]]
 id = "B6"
-summary = "A trailing if/else whose branches both `return` gives an invalid module on HIR and AST; HIR still reports the function as routed"
-evidence = "worlds_p0_probes::p0_03_if_else_both_return_emits_invalid_module_bug"
+status = "partial"
+summary = "A trailing if/else whose branches both `return` gave an invalid module on HIR and AST. Fixed on HIR for dol 0.8.4; gene methods, which use the AST emitter, still give a compile error."
+evidence = "worlds_p0_probes::p0_03_if_else_both_return_only_valid_on_hir"
 
 [[bug]]
 id = "B7"
@@ -180,5 +181,6 @@ evidence = "worlds_p0_probes::invalid_module helper usage in B4-B6 tests; tests/
 
 [[bug]]
 id = "B8"
-summary = "Gap (not a correctness bug): HIR fallback reason is discarded, so the §19.2 emitter report cannot be produced"
-evidence = "worlds_p0_probes::p0_04_emitter_path_per_function; src/wasm/compiler.rs:1303"
+status = "partial"
+summary = "Gap (not a correctness bug): the HIR fallback reason was discarded, so the §19.2 emitter report could not be produced. dol 0.8.4: WasmCompiler::ast_fallbacks() and `vudo compile --deny-fallback` give the reason per function. Allocation and import reports are still missing."
+evidence = "worlds_p0_probes::p0_04_emitter_path_per_function; tests/wasm_execution.rs one_emitter"

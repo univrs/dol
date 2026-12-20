@@ -1,17 +1,24 @@
-//! # HIR → WASM function-body emitter (skeleton)
+//! # HIR → WASM function-body emitter
 //!
-//! Lowers the body of a [`HirFunctionDecl`] to a WASM function. This is the
-//! first piece of moving WASM emission off the AST: it covers literals,
-//! variables, unary/binary operators, `if`, blocks, `loop`/`while` (with
-//! `break`/`continue`), `return`, local bindings/assignment, direct calls,
-//! list/tuple values with `for x in <list>` (see *Collections* below), and
+//! Lowers the body of a [`HirFunctionDecl`] to a WASM function. It covers
+//! literals, operators, `if`, `match`, blocks, loops (`loop`, `while`, `for`
+//! over a list or a range), bindings, module globals and constants, enum
+//! values, strings as values, direct and host calls, the `mem_*`, `f64_*`
+//! and bit built-ins, list/tuple values (see *Collections* below), and
 //! lambdas/closures (see *Closures* below).
 //!
 //! [`WasmCompiler::compile_file`](super::WasmCompiler::compile_file) routes
-//! free functions (no gene context) through here. Anything outside the
-//! subset — strings, match, range `for`, gene fields, methods, globals, host
-//! imports, nested collections — makes [`ModuleCtx::emit_function`] return
-//! an error and the caller falls back to the AST emitter for that function.
+//! free functions (no gene context) through here. Anything else (records,
+//! methods, nested collections, or-patterns) makes
+//! [`ModuleCtx::emit_function`] return an error and the caller falls back to
+//! the AST emitter for that function, recording why.
+//!
+//! ## Integers
+//!
+//! Every integer is an `i64` on the stack; [`Num`] tracks whether it is
+//! signed, which decides `/ % < <= > >=`. A literal takes the type of the
+//! other operand. Mixing `i64` and `u64` is signed and raises a warning.
+//! `&&` and `||` evaluate the right side only if it decides the result.
 //!
 //! Unlike the AST emitter, types are tracked per value rather than guessed,
 //! `let` bindings are block-scoped (shadowing gets a fresh local), unused
@@ -70,13 +77,14 @@
 //! lambda nor later in the enclosing function. [`allocates`] reports a lambda
 //! with free variables, so the module gets memory before emission starts.
 
-use super::layout::{align_up, FieldLayout, GeneLayout, WasmFieldType};
+use super::compiler::{FloatIntrinsic, HostArg, MemIntrinsic, WasmImport};
+use super::layout::{align_up, EnumRegistry, FieldLayout, GeneLayout, WasmFieldType};
 use super::WasmError;
 use crate::bitops::BitIntrinsic;
 use crate::hir::visit::{walk_expr, HirVisitor};
 use crate::hir::{
-    HirBinaryOp, HirBlockExpr, HirExpr, HirFunctionDecl, HirLambdaExpr, HirLiteral, HirPat,
-    HirStmt, HirType, HirUnaryOp, Symbol, SymbolTable,
+    HirBinaryOp, HirBlockExpr, HirExpr, HirFunctionDecl, HirLambdaExpr, HirLiteral, HirMatchArm,
+    HirPat, HirStmt, HirType, HirUnaryOp, Symbol, SymbolTable,
 };
 use std::collections::{HashMap, HashSet};
 use wasm_encoder::{BlockType, Function, Instruction, MemArg, ValType};
@@ -99,13 +107,65 @@ pub(crate) struct FuncSig {
     result: Option<VTy>,
 }
 
+/// Type of a scalar value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Num {
+    /// An integer literal (or an expression made only of them): takes the
+    /// type of whatever it meets, else `I64`
+    Lit,
+    /// Signed integer
+    I64,
+    /// Unsigned integer, in the same 64-bit slot
+    U64,
+    F64,
+    /// `i32` 0 or 1
+    Bool,
+}
+
+impl Num {
+    fn val(self) -> ValType {
+        match self {
+            Num::Lit | Num::I64 | Num::U64 => ValType::I64,
+            Num::F64 => ValType::F64,
+            Num::Bool => ValType::I32,
+        }
+    }
+
+    fn is_int(self) -> bool {
+        self.val() == ValType::I64
+    }
+
+    /// The type a literal has once it is stored somewhere.
+    fn settled(self) -> Num {
+        match self {
+            Num::Lit => Num::I64,
+            other => other,
+        }
+    }
+
+    /// Common type of two operands or branches, if they have one. `i64` with
+    /// `u64` is `i64`, as it always was.
+    fn join(self, other: Num) -> Option<Num> {
+        match (self, other) {
+            (a, b) if a == b => Some(a),
+            (Num::Lit, b) if b.is_int() => Some(b),
+            (a, Num::Lit) if a.is_int() => Some(a),
+            (a, b) if a.is_int() && b.is_int() => Some(Num::I64),
+            _ => None,
+        }
+    }
+}
+
 /// Static type of a value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum VTy {
-    /// Integer (`i64`), float (`f64`) or boolean (`i32`)
-    Scalar(ValType),
+    Scalar(Num),
+    /// `i32` pointer to a length-prefixed string
+    Str,
+    /// `i32` discriminant of a registered enum
+    Enum,
     /// `i32` pointer to a list header; elements of this scalar type
-    List(ValType),
+    List(Num),
     /// `i32` pointer to a tuple; index into `ModuleCtx::tuples`
     Tuple(usize),
     /// Packed `i64` closure; index into `ModuleCtx::sigs`
@@ -116,11 +176,63 @@ impl VTy {
     /// WASM type of the value itself.
     fn val(self) -> ValType {
         match self {
-            VTy::Scalar(ty) => ty,
-            VTy::List(_) | VTy::Tuple(_) => ValType::I32,
+            VTy::Scalar(ty) => ty.val(),
+            VTy::Str | VTy::Enum | VTy::List(_) | VTy::Tuple(_) => ValType::I32,
             VTy::Closure(_) => ValType::I64,
         }
     }
+
+    fn settled(self) -> VTy {
+        match self {
+            VTy::Scalar(ty) => VTy::Scalar(ty.settled()),
+            other => other,
+        }
+    }
+
+    fn join(self, other: VTy) -> Option<VTy> {
+        match (self, other) {
+            (VTy::Scalar(a), VTy::Scalar(b)) => a.join(b).map(VTy::Scalar),
+            (a, b) => (a == b).then_some(a),
+        }
+    }
+}
+
+/// Turn the value of type `got` on the stack into a `want`; `false` if there
+/// is no implicit conversion. Integers convert freely between signed and
+/// unsigned (same bits), and an enum value is usable as an integer.
+fn coerce(got: VTy, want: VTy, code: &mut Code) -> bool {
+    match (got, want) {
+        (a, b) if a == b => true,
+        (VTy::Scalar(a), VTy::Scalar(b)) => a.is_int() && b.is_int(),
+        (VTy::Enum, VTy::Scalar(b)) if b.is_int() => {
+            code.push(Instruction::I64ExtendI32S);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// A module-level `const`: its value is emitted in place at each use.
+pub(crate) struct Const {
+    pub value: HirExpr,
+    pub ty: Option<VTy>,
+}
+
+/// Module-level names a function body can refer to.
+#[derive(Default)]
+pub(crate) struct ModuleEnv {
+    /// Local functions
+    pub sigs: HashMap<String, FuncSig>,
+    /// Host functions: function index and ABI mapping
+    pub hosts: HashMap<String, (u32, WasmImport)>,
+    /// `sex var`s: global index and type
+    pub globals: HashMap<String, (u32, VTy)>,
+    pub consts: HashMap<String, Const>,
+    /// String literals: offset of the length prefix, and byte length
+    pub strings: HashMap<String, (u32, u32)>,
+    /// Addresses of `mem_static` buffers
+    pub statics: HashMap<String, u32>,
+    pub enums: EnumRegistry,
 }
 
 /// Signature of a closure: parameter and result types.
@@ -144,10 +256,7 @@ enum Ty {
 type Code = Vec<Instruction<'static>>;
 
 fn unsupported<T>(what: impl Into<String>) -> Result<T, WasmError> {
-    Err(WasmError::new(format!(
-        "HIR emitter: unsupported {}",
-        what.into()
-    )))
+    Err(WasmError::new(format!("unsupported {}", what.into())))
 }
 
 /// In-memory field type of a scalar element.
@@ -158,6 +267,12 @@ fn field_type(ty: ValType) -> Result<WasmFieldType, WasmError> {
         ValType::I32 => Ok(WasmFieldType::I32),
         other => unsupported(format!("element type {:?}", other)),
     }
+}
+
+/// Type of `name.variant`, if that names a registered enum variant.
+fn enum_variant(enums: &EnumRegistry, name: &str) -> Option<i32> {
+    let (base, variant) = name.rsplit_once('.')?;
+    enums.get_variant_index(base, variant)
 }
 
 fn mem_arg(offset: u32, ty: WasmFieldType) -> MemArg {
@@ -234,8 +349,10 @@ pub(crate) struct ModuleCtx {
     /// Lifted lambdas by table slot: (signature index, body); `None` while
     /// the lambda's body is being emitted
     lifted: Vec<Option<(u32, Function)>>,
-    /// Tuple layouts in use, one per shape (`VTy::Tuple` indexes this)
-    tuples: Vec<GeneLayout>,
+    /// Tuple types in use with their layouts (`VTy::Tuple` indexes this)
+    tuples: Vec<(Vec<Num>, GeneLayout)>,
+    /// Diagnostics for code that compiles but may not mean what it says
+    pub warnings: Vec<String>,
     /// Index of the first closure type in the module's type section
     type_base: u32,
     /// Function index of the bump allocator, if the module has one; list,
@@ -291,15 +408,23 @@ impl ModuleCtx {
     ///
     /// Mirrors `WasmCompiler::dol_type_to_wasm` for the types this emitter
     /// supports; `None` means unit (`()`).
-    fn val_type(&mut self, ty: &HirType, symbols: &SymbolTable) -> Result<Option<VTy>, WasmError> {
+    pub fn val_type(
+        &mut self,
+        ty: &HirType,
+        symbols: &SymbolTable,
+        enums: &EnumRegistry,
+    ) -> Result<Option<VTy>, WasmError> {
         match ty {
             HirType::Tuple(items) if items.is_empty() => Ok(None),
             HirType::Named(named) if named.args.is_empty() => {
                 let name = symbols.resolve(named.name).unwrap_or_default();
                 let ty = match name.to_lowercase().as_str() {
-                    "i32" | "i64" | "int" | "int32" | "int64" | "u64" | "uint64" => ValType::I64,
-                    "f32" | "f64" | "float" | "float32" | "float64" => ValType::F64,
-                    "bool" | "boolean" => ValType::I32,
+                    "i32" | "i64" | "int" | "int32" | "int64" => Num::I64,
+                    "u64" | "uint64" => Num::U64,
+                    "f32" | "f64" | "float" | "float32" | "float64" => Num::F64,
+                    "bool" | "boolean" => Num::Bool,
+                    "string" | "str" => return Ok(Some(VTy::Str)),
+                    _ if enums.contains(name) => return Ok(Some(VTy::Enum)),
                     other => return unsupported(format!("type `{}`", other)),
                 };
                 Ok(Some(VTy::Scalar(ty)))
@@ -307,12 +432,12 @@ impl ModuleCtx {
             HirType::Function(func) => {
                 let mut params = Vec::new();
                 for param in &func.params {
-                    match self.val_type(param, symbols)? {
+                    match self.val_type(param, symbols, enums)? {
                         Some(ty) => params.push(ty),
                         None => return unsupported("unit-typed closure parameter"),
                     }
                 }
-                let result = self.val_type(&func.ret, symbols)?;
+                let result = self.val_type(&func.ret, symbols, enums)?;
                 Ok(Some(VTy::Closure(
                     self.intern(ClosureSig { params, result }),
                 )))
@@ -326,11 +451,12 @@ impl ModuleCtx {
         &mut self,
         func: &HirFunctionDecl,
         symbols: &SymbolTable,
+        enums: &EnumRegistry,
         index: u32,
     ) -> Result<FuncSig, WasmError> {
         let mut params = Vec::new();
         for param in &func.params {
-            match self.val_type(&param.ty, symbols)? {
+            match self.val_type(&param.ty, symbols, enums)? {
                 Some(ty) => params.push(ty),
                 None => return unsupported("unit-typed parameter"),
             }
@@ -338,28 +464,25 @@ impl ModuleCtx {
         Ok(FuncSig {
             index,
             params,
-            result: self.val_type(&func.return_type, symbols)?,
+            result: self.val_type(&func.return_type, symbols, enums)?,
         })
     }
 
     /// Emit a WASM function for `func`.
     ///
-    /// * `sigs` — local functions callable by name (index + signature)
-    /// * `globals` — names of module globals; referencing one is unsupported
-    ///   (the AST emitter resolves globals before locals)
-    ///
-    /// On error, lambdas lifted while emitting `func` are discarded.
+    /// On error, lambdas lifted and warnings raised while emitting `func`
+    /// are discarded.
     pub fn emit_function(
         &mut self,
         func: &HirFunctionDecl,
         symbols: &SymbolTable,
-        sigs: &HashMap<String, FuncSig>,
-        globals: &HashSet<String>,
+        env: &ModuleEnv,
     ) -> Result<Function, WasmError> {
-        let lifted = self.lifted.len();
-        let result = self.emit_function_inner(func, symbols, sigs, globals);
+        let (lifted, warnings) = (self.lifted.len(), self.warnings.len());
+        let result = self.emit_function_inner(func, symbols, env);
         if result.is_err() {
             self.lifted.truncate(lifted);
+            self.warnings.truncate(warnings);
         }
         result
     }
@@ -368,26 +491,25 @@ impl ModuleCtx {
         &mut self,
         func: &HirFunctionDecl,
         symbols: &SymbolTable,
-        sigs: &HashMap<String, FuncSig>,
-        globals: &HashSet<String>,
+        env: &ModuleEnv,
     ) -> Result<Function, WasmError> {
         let body = match &func.body {
             Some(HirExpr::Block(block)) => block,
             Some(_) => return unsupported("non-block function body"),
             None => return unsupported("function without a body"),
         };
-        let result = self.val_type(&func.return_type, symbols)?;
+        let result = self.val_type(&func.return_type, symbols, &env.enums)?;
 
-        let mut emitter = Emitter::new(self, symbols, sigs, globals, func.params.len() as u32);
+        let mut emitter = Emitter::new(self, symbols, env, func.params.len() as u32);
+        emitter.func = symbols.resolve(func.name).unwrap_or_default();
         emitter.result = result;
         for (i, param) in func.params.iter().enumerate() {
             let HirPat::Var(sym) = param.pat else {
                 return unsupported("non-variable parameter pattern");
             };
-            let Some(ty) = emitter.ctx.val_type(&param.ty, symbols)? else {
+            let Some(ty) = emitter.ctx.val_type(&param.ty, symbols, &env.enums)? else {
                 return unsupported("unit-typed parameter");
             };
-            emitter.check_not_global(sym)?;
             emitter.scopes[0].insert(sym, (i as u32, ty));
         }
 
@@ -397,33 +519,26 @@ impl ModuleCtx {
         Ok(emitter.finish(&code))
     }
 
-    /// Index into `self.tuples` of the layout for a tuple of `shape`,
-    /// computing it (gene-style: aligned fields, padded size) on first use.
-    fn tuple_layout(&mut self, shape: &[WasmFieldType]) -> usize {
-        let same_shape = |layout: &GeneLayout| {
-            layout.fields.len() == shape.len()
-                && layout
-                    .fields
-                    .iter()
-                    .zip(shape)
-                    .all(|(f, t)| f.wasm_type == *t)
-        };
-        if let Some(id) = self.tuples.iter().position(same_shape) {
-            return id;
+    /// Index into `self.tuples` for a tuple of `shape`, computing the
+    /// layout (gene-style: aligned fields, padded size) on first use.
+    fn tuple_layout(&mut self, shape: &[Num]) -> Result<usize, WasmError> {
+        if let Some(id) = self.tuples.iter().position(|(s, _)| s == shape) {
+            return Ok(id);
         }
         let mut layout = GeneLayout::new(format!("tuple{:?}", shape));
         let mut offset = 0;
         for (k, ty) in shape.iter().enumerate() {
+            let ty = field_type(ty.val())?;
             offset = align_up(offset, ty.alignment());
             layout
                 .fields
-                .push(FieldLayout::primitive(k.to_string(), offset, *ty));
+                .push(FieldLayout::primitive(k.to_string(), offset, ty));
             offset += ty.size();
             layout.alignment = layout.alignment.max(ty.alignment());
         }
         layout.total_size = align_up(offset, layout.alignment);
-        self.tuples.push(layout);
-        self.tuples.len() - 1
+        self.tuples.push((shape.to_vec(), layout));
+        Ok(self.tuples.len() - 1)
     }
 }
 
@@ -450,13 +565,26 @@ enum LoopHead<'h> {
         len: u32,
         idx: u32,
     },
+    /// `for var in a..b`: exit unless `next < end`, else copy `next` into
+    /// `var` and advance it. Counting in `next` lets `continue` advance.
+    Range {
+        var: u32,
+        next: u32,
+        end: u32,
+        ty: Num,
+    },
 }
 
 struct Emitter<'a> {
     ctx: &'a mut ModuleCtx,
     symbols: &'a SymbolTable,
-    sigs: &'a HashMap<String, FuncSig>,
-    globals: &'a HashSet<String>,
+    env: &'a ModuleEnv,
+    /// Name of the function being emitted, for warnings
+    func: &'a str,
+    /// Scratch local for address checks, once one is needed
+    addr: Option<u32>,
+    /// Constants being emitted, to reject one defined through itself
+    open_consts: Vec<String>,
     /// Declared return type of the function
     result: Option<VTy>,
     /// The result type is not declared (unannotated lambda): take it from
@@ -479,15 +607,16 @@ impl<'a> Emitter<'a> {
     fn new(
         ctx: &'a mut ModuleCtx,
         symbols: &'a SymbolTable,
-        sigs: &'a HashMap<String, FuncSig>,
-        globals: &'a HashSet<String>,
+        env: &'a ModuleEnv,
         param_count: u32,
     ) -> Self {
         Emitter {
             ctx,
             symbols,
-            sigs,
-            globals,
+            env,
+            func: "",
+            addr: None,
+            open_consts: Vec::new(),
             result: None,
             infer_result: false,
             param_count,
@@ -512,13 +641,6 @@ impl<'a> Emitter<'a> {
         self.symbols.resolve(sym).unwrap_or_default()
     }
 
-    fn check_not_global(&self, sym: Symbol) -> Result<(), WasmError> {
-        if self.globals.contains(self.name(sym)) {
-            return unsupported(format!("reference to global `{}`", self.name(sym)));
-        }
-        Ok(())
-    }
-
     fn find_local(&self, sym: Symbol) -> Option<(u32, VTy)> {
         self.scopes
             .iter()
@@ -527,7 +649,6 @@ impl<'a> Emitter<'a> {
     }
 
     fn lookup(&self, sym: Symbol) -> Result<(u32, VTy), WasmError> {
-        self.check_not_global(sym)?;
         self.find_local(sym)
             .map_or_else(|| unsupported(format!("variable `{}`", self.name(sym))), Ok)
     }
@@ -558,14 +679,14 @@ impl<'a> Emitter<'a> {
         index
     }
 
-    fn declare(&mut self, sym: Symbol, ty: VTy) -> Result<u32, WasmError> {
-        self.check_not_global(sym)?;
+    fn declare(&mut self, sym: Symbol, ty: VTy) -> u32 {
+        let ty = ty.settled();
         let index = self.temp(ty.val());
         self.scopes
             .last_mut()
             .expect("scope stack is never empty")
             .insert(sym, (index, ty));
-        Ok(index)
+        index
     }
 
     fn grouped_locals(&self) -> Vec<(u32, ValType)> {
@@ -608,7 +729,7 @@ impl<'a> Emitter<'a> {
         if self.infer_result {
             self.infer_result = false;
             self.result = match tail_ty {
-                Ty::Value(ty) => Some(ty),
+                Ty::Value(ty) => Some(ty.settled()),
                 Ty::Unit if !diverged => None,
                 _ => return unsupported("lambda whose result type cannot be inferred"),
             };
@@ -616,7 +737,7 @@ impl<'a> Emitter<'a> {
         }
         match (self.result, tail_ty) {
             (_, Ty::Never) => {}
-            (Some(want), Ty::Value(got)) if want == got => {}
+            (Some(want), Ty::Value(got)) if coerce(got, want, code) => {}
             (Some(_), Ty::Value(got)) => {
                 return unsupported(format!("result type mismatch ({:?})", got))
             }
@@ -630,12 +751,24 @@ impl<'a> Emitter<'a> {
     /// Emit a statement; returns `Never` if it unconditionally diverges.
     fn emit_stmt(&mut self, stmt: &HirStmt, code: &mut Code) -> Result<Ty, WasmError> {
         match stmt {
-            HirStmt::Val(val) => self.emit_binding(&val.pat, &val.init, code),
-            HirStmt::Var(var) => self.emit_binding(&var.pat, &var.init, code),
+            HirStmt::Val(val) => self.emit_binding(&val.pat, val.ty.as_ref(), &val.init, code),
+            HirStmt::Var(var) => self.emit_binding(&var.pat, var.ty.as_ref(), &var.init, code),
             HirStmt::Assign(assign) => {
                 let HirExpr::Var(sym) = assign.lhs else {
                     return unsupported("assignment to a non-variable place");
                 };
+                if self.find_local(sym).is_none() {
+                    let Some(&(index, ty)) = self.env.globals.get(self.name(sym)) else {
+                        return unsupported(format!("assignment to `{}`", self.name(sym)));
+                    };
+                    match self.emit_expr(&assign.rhs, code)? {
+                        Ty::Value(got) if coerce(got, ty, code) => {}
+                        Ty::Never => return Ok(Ty::Never),
+                        _ => return unsupported("assignment type mismatch"),
+                    }
+                    code.push(Instruction::GlobalSet(index));
+                    return Ok(Ty::Unit);
+                }
                 let (index, ty) = self.lookup(sym)?;
                 if self.readonly.contains(&index) {
                     return unsupported(format!(
@@ -644,7 +777,7 @@ impl<'a> Emitter<'a> {
                     ));
                 }
                 match self.emit_expr(&assign.rhs, code)? {
-                    Ty::Value(got) if got == ty => {}
+                    Ty::Value(got) if coerce(got, ty, code) => {}
                     Ty::Never => return Ok(Ty::Never),
                     _ => return unsupported("assignment type mismatch"),
                 }
@@ -668,7 +801,7 @@ impl<'a> Emitter<'a> {
                 };
                 match (self.result, ty) {
                     (_, Ty::Never) | (None, Ty::Unit) => {}
-                    (Some(want), Ty::Value(got)) if want == got => {}
+                    (Some(want), Ty::Value(got)) if coerce(got, want, code) => {}
                     _ => return unsupported("return type mismatch"),
                 }
                 code.push(Instruction::Return);
@@ -695,6 +828,7 @@ impl<'a> Emitter<'a> {
     fn emit_binding(
         &mut self,
         pat: &HirPat,
+        declared: Option<&HirType>,
         init: &HirExpr,
         code: &mut Code,
     ) -> Result<Ty, WasmError> {
@@ -706,8 +840,16 @@ impl<'a> Emitter<'a> {
             Ty::Never => return Ok(Ty::Never),
             Ty::Unit => return unsupported("unit-valued binding"),
         };
+        let declared = declared
+            .and_then(|want| self.ctx.val_type(want, self.symbols, &self.env.enums).ok())
+            .flatten();
+        let ty = match declared {
+            Some(want) if coerce(ty, want, code) => want,
+            Some(_) => return unsupported("binding whose value does not have its declared type"),
+            None => ty,
+        };
         // Declare after the initializer so it sees any shadowed binding.
-        let index = self.declare(sym, ty)?;
+        let index = self.declare(sym, ty);
         code.push(Instruction::LocalSet(index));
         Ok(Ty::Unit)
     }
@@ -717,36 +859,24 @@ impl<'a> Emitter<'a> {
             HirExpr::Literal(lit) => Ok(match lit {
                 HirLiteral::Int(v) => {
                     code.push(Instruction::I64Const(*v));
-                    Ty::Value(VTy::Scalar(ValType::I64))
+                    Ty::Value(VTy::Scalar(Num::Lit))
                 }
                 HirLiteral::Float(v) => {
                     code.push(Instruction::F64Const(*v));
-                    Ty::Value(VTy::Scalar(ValType::F64))
+                    Ty::Value(VTy::Scalar(Num::F64))
                 }
                 HirLiteral::Bool(b) => {
                     code.push(Instruction::I32Const(i32::from(*b)));
-                    Ty::Value(VTy::Scalar(ValType::I32))
+                    Ty::Value(VTy::Scalar(Num::Bool))
                 }
                 HirLiteral::Unit => Ty::Unit,
-                HirLiteral::String(_) => return unsupported("string literal"),
-            }),
-            HirExpr::Var(sym) => match self.lookup(*sym) {
-                Ok((index, ty)) => {
-                    code.push(Instruction::LocalGet(index));
-                    Ok(Ty::Value(ty))
+                HirLiteral::String(s) => {
+                    let (offset, _) = self.string(s)?;
+                    code.push(Instruction::I32Const(offset as i32));
+                    Ty::Value(VTy::Str)
                 }
-                // `t.0` arrives as one fused name
-                Err(err) => match self.name(*sym).rsplit_once('.') {
-                    Some((base, field)) => {
-                        let (index, ty) = self.lookup_name(base)?;
-                        let mut field_code = vec![Instruction::LocalGet(index)];
-                        let ty = self.emit_tuple_field(ty, field, &mut field_code)?;
-                        code.extend(field_code);
-                        Ok(ty)
-                    }
-                    None => Err(err),
-                },
-            },
+            }),
+            HirExpr::Var(sym) => self.emit_name(*sym, code),
             HirExpr::Unary(unary) => {
                 let operand = match unary.op {
                     // `0 - x` for integers, as the AST emitter does
@@ -754,12 +884,12 @@ impl<'a> Emitter<'a> {
                         let mut inner = Code::new();
                         let ty = self.emit_scalar(&unary.operand, &mut inner)?;
                         match ty {
-                            ValType::I64 => {
+                            _ if ty.is_int() => {
                                 code.push(Instruction::I64Const(0));
                                 code.extend(inner);
                                 code.push(Instruction::I64Sub);
                             }
-                            ValType::F64 => {
+                            Num::F64 => {
                                 code.extend(inner);
                                 code.push(Instruction::F64Neg);
                             }
@@ -770,19 +900,14 @@ impl<'a> Emitter<'a> {
                     HirUnaryOp::Not => self.emit_scalar(&unary.operand, code)?,
                 };
                 match operand {
-                    ValType::I32 => code.push(Instruction::I32Eqz),
-                    ValType::I64 => code.push(Instruction::I64Eqz),
+                    Num::Bool => code.push(Instruction::I32Eqz),
+                    ty if ty.is_int() => code.push(Instruction::I64Eqz),
                     _ => return unsupported("`!` on a float"),
                 }
-                Ok(Ty::Value(VTy::Scalar(ValType::I32)))
+                Ok(Ty::Value(VTy::Scalar(Num::Bool)))
             }
             HirExpr::Binary(binary) => {
-                let left = self.emit_scalar(&binary.left, code)?;
-                let right = self.emit_scalar(&binary.right, code)?;
-                if left != right {
-                    return unsupported(format!("mixed operand types {:?}/{:?}", left, right));
-                }
-                binary_op(binary.op, left, code)
+                self.emit_binary(&binary.left, binary.op, &binary.right, code)
             }
             HirExpr::Call(call) => {
                 let HirExpr::Var(sym) = call.func else {
@@ -798,7 +923,17 @@ impl<'a> Emitter<'a> {
                 if let Some(op) = BitIntrinsic::from_name(&name) {
                     return self.emit_bit_intrinsic(op, &name, &call.args, code);
                 }
-                let Some(sig) = self.sigs.get(&name).cloned() else {
+                if let Some(op) = MemIntrinsic::from_name(&name) {
+                    return self.emit_mem_intrinsic(op, &name, &call.args, code);
+                }
+                if let Some(op) = FloatIntrinsic::from_name(&name) {
+                    return self.emit_float_intrinsic(op, &name, &call.args, code);
+                }
+                let env = self.env;
+                if let Some((index, import)) = env.hosts.get(&name) {
+                    return self.emit_host_call(*index, import, &call.args, code);
+                }
+                let Some(sig) = self.env.sigs.get(&name).cloned() else {
                     return unsupported(format!("call to `{}`", name));
                 };
                 self.emit_args(&call.args, &sig.params, &name, code)?;
@@ -812,7 +947,7 @@ impl<'a> Emitter<'a> {
                 result
             }
             HirExpr::If(if_expr) => {
-                if self.emit_scalar(&if_expr.cond, code)? != ValType::I32 {
+                if self.emit_scalar(&if_expr.cond, code)? != Num::Bool {
                     return unsupported("non-boolean `if` condition");
                 }
                 self.depth += 1;
@@ -826,36 +961,12 @@ impl<'a> Emitter<'a> {
                 self.depth -= 1;
                 let (then_ty, else_ty) = (then_ty?, else_ty?);
 
-                let (block_type, ty) = match (then_ty, else_ty) {
-                    (Ty::Value(a), Ty::Value(b)) if a == b && if_expr.else_branch.is_some() => {
-                        (BlockType::Result(a.val()), Ty::Value(a))
-                    }
-                    (Ty::Value(a), Ty::Never) if if_expr.else_branch.is_some() => {
-                        (BlockType::Result(a.val()), Ty::Value(a))
-                    }
-                    (Ty::Never, Ty::Value(b)) => (BlockType::Result(b.val()), Ty::Value(b)),
-                    (Ty::Never, Ty::Never) if if_expr.else_branch.is_some() => {
-                        (BlockType::Empty, Ty::Never)
-                    }
-                    _ => {
-                        // Statement-position `if`: discard any branch value.
-                        if matches!(then_ty, Ty::Value(_)) {
-                            then_code.push(Instruction::Drop);
-                        }
-                        if matches!(else_ty, Ty::Value(_)) {
-                            else_code.push(Instruction::Drop);
-                        }
-                        (BlockType::Empty, Ty::Unit)
-                    }
-                };
-                code.push(Instruction::If(block_type));
-                code.extend(then_code);
-                if if_expr.else_branch.is_some() {
-                    code.push(Instruction::Else);
-                    code.extend(else_code);
-                }
-                code.push(Instruction::End);
-                Ok(ty)
+                let has_else = if_expr.else_branch.is_some();
+                Ok(emit_if(
+                    (then_ty, then_code),
+                    has_else.then_some((else_ty, else_code)),
+                    code,
+                ))
             }
             HirExpr::Loop(loop_expr) => {
                 self.emit_loop(LoopHead::Always, &loop_expr.body, code)?;
@@ -869,10 +980,13 @@ impl<'a> Emitter<'a> {
                 let HirPat::Var(sym) = for_expr.pat else {
                     return unsupported("destructuring `for` pattern");
                 };
-                let VTy::List(elem) = self.emit_value(&for_expr.iter, code)? else {
-                    return unsupported("`for` over something other than a list");
+                if let Some((start, end)) = self.as_range(&for_expr.iter) {
+                    return self.emit_range_loop(sym, start, end, &for_expr.body, code);
+                }
+                let VTy::List(elem_ty) = self.emit_value(&for_expr.iter, code)? else {
+                    return unsupported("`for` over something other than a list or a range");
                 };
-                let elem = field_type(elem)?;
+                let elem = field_type(elem_ty.val())?;
                 let header = self.temp(ValType::I32);
                 let data = self.temp(ValType::I32);
                 let len = self.temp(ValType::I32);
@@ -890,18 +1004,14 @@ impl<'a> Emitter<'a> {
                 ]);
                 // The loop variable is scoped to the loop.
                 self.scopes.push(HashMap::new());
-                let result = self
-                    .declare(sym, VTy::Scalar(elem.to_val_type()))
-                    .and_then(|var| {
-                        let head = LoopHead::Each {
-                            var,
-                            elem,
-                            data,
-                            len,
-                            idx,
-                        };
-                        self.emit_loop(head, &for_expr.body, code)
-                    });
+                let head = LoopHead::Each {
+                    var: self.declare(sym, VTy::Scalar(elem_ty)),
+                    elem,
+                    data,
+                    len,
+                    idx,
+                };
+                let result = self.emit_loop(head, &for_expr.body, code);
                 self.scopes.pop();
                 result?;
                 Ok(Ty::Unit)
@@ -915,9 +1025,512 @@ impl<'a> Emitter<'a> {
             }
             HirExpr::MethodCall(_) => unsupported("method call"),
             HirExpr::Index(_) => unsupported("index expression"),
-            HirExpr::Match(_) => unsupported("match expression"),
+            HirExpr::Match(m) => self.emit_match(&m.scrutinee, &m.arms, code),
             HirExpr::Lambda(lambda) => self.emit_lambda(lambda, code),
         }
+    }
+
+    /// Pool entry of a string literal.
+    fn string(&self, s: &str) -> Result<(u32, u32), WasmError> {
+        match self.env.strings.get(s) {
+            Some(entry) => Ok(*entry),
+            None => unsupported("string literal outside the string pool"),
+        }
+    }
+
+    /// Read a name: a local, then a `const`, a global, an enum variant, or a
+    /// tuple field (`t.0` arrives as one fused name).
+    fn emit_name(&mut self, sym: Symbol, code: &mut Code) -> Result<Ty, WasmError> {
+        if let Some((index, ty)) = self.find_local(sym) {
+            code.push(Instruction::LocalGet(index));
+            return Ok(Ty::Value(ty));
+        }
+        let env = self.env;
+        let name = self.name(sym).to_string();
+        if let Some(constant) = env.consts.get(&name) {
+            return self.emit_const(&name, constant, code);
+        }
+        if let Some(&(index, ty)) = env.globals.get(&name) {
+            code.push(Instruction::GlobalGet(index));
+            return Ok(Ty::Value(ty));
+        }
+        if let Some(discriminant) = enum_variant(&env.enums, &name) {
+            code.push(Instruction::I32Const(discriminant));
+            return Ok(Ty::Value(VTy::Enum));
+        }
+        let Some((base, field)) = name.rsplit_once('.') else {
+            return unsupported(format!("variable `{}`", name));
+        };
+        let (index, ty) = self.lookup_name(base)?;
+        code.push(Instruction::LocalGet(index));
+        self.emit_tuple_field(ty, field, code)
+    }
+
+    /// Emit the value of a `const` in place. The value sees other constants
+    /// but none of the locals at the point of use.
+    fn emit_const(
+        &mut self,
+        name: &str,
+        constant: &Const,
+        code: &mut Code,
+    ) -> Result<Ty, WasmError> {
+        fn is_constant(expr: &HirExpr) -> bool {
+            match expr {
+                HirExpr::Literal(lit) => *lit != HirLiteral::Unit,
+                HirExpr::Var(_) => true,
+                HirExpr::Unary(u) => is_constant(&u.operand),
+                HirExpr::Binary(b) => is_constant(&b.left) && is_constant(&b.right),
+                _ => false,
+            }
+        }
+        if !is_constant(&constant.value) {
+            return unsupported(format!("value of const `{}`", name));
+        }
+        if self.open_consts.iter().any(|open| open == name) {
+            return unsupported(format!("const `{}` defined through itself", name));
+        }
+        self.open_consts.push(name.to_string());
+        let scopes = std::mem::replace(&mut self.scopes, vec![HashMap::new()]);
+        let value = self.emit_value(&constant.value, code);
+        self.scopes = scopes;
+        self.open_consts.pop();
+        let got = value?;
+        match constant.ty {
+            Some(want) if coerce(got, want, code) => Ok(Ty::Value(want)),
+            Some(_) => unsupported(format!("const `{}` without its declared type", name)),
+            None => Ok(Ty::Value(got)),
+        }
+    }
+
+    fn emit_binary(
+        &mut self,
+        left: &HirExpr,
+        op: HirBinaryOp,
+        right: &HirExpr,
+        code: &mut Code,
+    ) -> Result<Ty, WasmError> {
+        let left_ty = self.emit_value(left, code)?;
+        let logical = matches!(op, HirBinaryOp::And | HirBinaryOp::Or);
+        if logical && left_ty == VTy::Scalar(Num::Bool) {
+            // `a && b` is `if a { b } else { false }`; `b` may trap.
+            let mut right_code = Code::new();
+            self.depth += 1;
+            let right_ty = self.emit_scalar(right, &mut right_code);
+            self.depth -= 1;
+            if right_ty? != Num::Bool {
+                return unsupported("logical operator on a boolean and a non-boolean");
+            }
+            code.push(Instruction::If(BlockType::Result(ValType::I32)));
+            if op == HirBinaryOp::And {
+                code.extend(right_code);
+                code.extend([Instruction::Else, Instruction::I32Const(0)]);
+            } else {
+                code.extend([Instruction::I32Const(1), Instruction::Else]);
+                code.extend(right_code);
+            }
+            code.push(Instruction::End);
+            return Ok(Ty::Value(left_ty));
+        }
+
+        let mut right_code = Code::new();
+        let right_ty = self.emit_value(right, &mut right_code)?;
+        let (a, b) = match (left_ty, right_ty) {
+            (VTy::Enum, VTy::Enum) | (VTy::Str, VTy::Str)
+                if matches!(op, HirBinaryOp::Eq | HirBinaryOp::Ne) =>
+            {
+                code.extend(right_code);
+                return binary_op(op, Num::Bool, code);
+            }
+            (VTy::Enum, VTy::Scalar(b)) if b.is_int() => {
+                code.push(Instruction::I64ExtendI32S);
+                (Num::I64, b)
+            }
+            (VTy::Scalar(a), VTy::Enum) if a.is_int() => {
+                right_code.push(Instruction::I64ExtendI32S);
+                (a, Num::I64)
+            }
+            (VTy::Scalar(a), VTy::Scalar(b)) => (a, b),
+            (a, b) => return unsupported(format!("operator {:?} on {:?}/{:?}", op, a, b)),
+        };
+        code.extend(right_code);
+        let Some(ty) = a.join(b) else {
+            return unsupported(format!("mixed operand types {:?}/{:?}", a, b));
+        };
+        let sign_matters = !matches!(op, HirBinaryOp::Eq | HirBinaryOp::Ne) && !logical;
+        if sign_matters && matches!((a, b), (Num::I64, Num::U64) | (Num::U64, Num::I64)) {
+            self.ctx.warnings.push(format!(
+                "in `{}`: {:?} mixes i64 and u64; both are treated as signed",
+                self.func, op
+            ));
+        }
+        binary_op(op, ty, code)
+    }
+
+    /// `a..b`, which lowering turns into a call to `range`.
+    fn as_range<'h>(&self, iter: &'h HirExpr) -> Option<(&'h HirExpr, &'h HirExpr)> {
+        let HirExpr::Call(call) = iter else {
+            return None;
+        };
+        let HirExpr::Var(sym) = call.func else {
+            return None;
+        };
+        let [start, end] = call.args.as_slice() else {
+            return None;
+        };
+        (self.name(sym) == "range" && !self.env.sigs.contains_key("range")).then_some((start, end))
+    }
+
+    fn emit_range_loop(
+        &mut self,
+        sym: Symbol,
+        start: &HirExpr,
+        end: &HirExpr,
+        body: &HirExpr,
+        code: &mut Code,
+    ) -> Result<Ty, WasmError> {
+        let next = self.temp(ValType::I64);
+        let start_ty = self.emit_int(start, "range", code)?;
+        code.push(Instruction::LocalSet(next));
+        let end_local = self.temp(ValType::I64);
+        let end_ty = self.emit_int(end, "range", code)?;
+        code.push(Instruction::LocalSet(end_local));
+        let ty = start_ty.join(end_ty).map_or(Num::I64, Num::settled);
+        self.scopes.push(HashMap::new());
+        let head = LoopHead::Range {
+            var: self.declare(sym, VTy::Scalar(ty)),
+            next,
+            end: end_local,
+            ty,
+        };
+        let result = self.emit_loop(head, body, code);
+        self.scopes.pop();
+        result.map(|()| Ty::Unit)
+    }
+
+    /// `match` as a chain of `if`s over a saved scrutinee. Falling off the
+    /// last arm traps.
+    fn emit_match(
+        &mut self,
+        scrutinee: &HirExpr,
+        arms: &[HirMatchArm],
+        code: &mut Code,
+    ) -> Result<Ty, WasmError> {
+        let ty = self.emit_value(scrutinee, code)?.settled();
+        let value = self.temp(ty.val());
+        code.push(Instruction::LocalSet(value));
+        self.emit_arms(value, ty, arms, code)
+    }
+
+    fn emit_arms(
+        &mut self,
+        value: u32,
+        ty: VTy,
+        arms: &[HirMatchArm],
+        code: &mut Code,
+    ) -> Result<Ty, WasmError> {
+        let Some((arm, rest)) = arms.split_first() else {
+            code.push(Instruction::Unreachable);
+            return Ok(Ty::Never);
+        };
+        let mut scope = HashMap::new();
+        // Leaves a boolean, or nothing if the pattern always matches.
+        let always = match &arm.pat {
+            HirPat::Wildcard => true,
+            HirPat::Var(sym) => match enum_variant(&self.env.enums, self.name(*sym)) {
+                Some(discriminant) if ty == VTy::Enum => {
+                    code.extend([
+                        Instruction::LocalGet(value),
+                        Instruction::I32Const(discriminant),
+                        Instruction::I32Eq,
+                    ]);
+                    false
+                }
+                Some(_) => return unsupported("enum pattern on a non-enum value"),
+                None if self.name(*sym).contains('.') => {
+                    return unsupported(format!("pattern `{}`", self.name(*sym)))
+                }
+                None => {
+                    scope.insert(*sym, (value, ty));
+                    true
+                }
+            },
+            HirPat::Literal(HirLiteral::Int(n)) if matches!(ty, VTy::Scalar(t) if t.is_int()) => {
+                code.extend([
+                    Instruction::LocalGet(value),
+                    Instruction::I64Const(*n),
+                    Instruction::I64Eq,
+                ]);
+                false
+            }
+            HirPat::Literal(HirLiteral::Bool(b)) if ty == VTy::Scalar(Num::Bool) => {
+                code.extend([
+                    Instruction::LocalGet(value),
+                    Instruction::I32Const(i32::from(*b)),
+                    Instruction::I32Eq,
+                ]);
+                false
+            }
+            other => return unsupported(format!("pattern {:?} on {:?}", other, ty)),
+        };
+        self.scopes.push(scope);
+        let result = self.emit_arm(value, ty, always, arm, rest, code);
+        self.scopes.pop();
+        result
+    }
+
+    /// Emit one arm, whose pattern test (unless it `always` matches) is on
+    /// the stack and whose bindings are in scope, and the arms after it.
+    fn emit_arm(
+        &mut self,
+        value: u32,
+        ty: VTy,
+        always: bool,
+        arm: &HirMatchArm,
+        rest: &[HirMatchArm],
+        code: &mut Code,
+    ) -> Result<Ty, WasmError> {
+        if let Some(guard) = &arm.guard {
+            // The guard only runs if the pattern matched.
+            let mut guard_code = Code::new();
+            self.depth += u32::from(!always);
+            let guard_ty = self.emit_scalar(guard, &mut guard_code);
+            self.depth -= u32::from(!always);
+            if guard_ty? != Num::Bool {
+                return unsupported("non-boolean match guard");
+            }
+            if always {
+                code.extend(guard_code);
+            } else {
+                code.push(Instruction::If(BlockType::Result(ValType::I32)));
+                code.extend(guard_code);
+                code.extend([
+                    Instruction::Else,
+                    Instruction::I32Const(0),
+                    Instruction::End,
+                ]);
+            }
+        } else if always {
+            return self.emit_expr(&arm.body, code);
+        }
+        self.depth += 1;
+        let mut then_code = Code::new();
+        let then_ty = self.emit_expr(&arm.body, &mut then_code);
+        // The remaining arms do not see this arm's bindings.
+        let scope = self.scopes.pop().expect("scope stack is never empty");
+        let mut else_code = Code::new();
+        let else_ty = self.emit_arms(value, ty, rest, &mut else_code);
+        self.scopes.push(scope);
+        self.depth -= 1;
+        Ok(emit_if(
+            (then_ty?, then_code),
+            Some((else_ty?, else_code)),
+            code,
+        ))
+    }
+
+    /// Emit an integer operand (an enum value counts as one).
+    fn emit_int(&mut self, expr: &HirExpr, what: &str, code: &mut Code) -> Result<Num, WasmError> {
+        match self.emit_value(expr, code)? {
+            VTy::Scalar(ty) if ty.is_int() => Ok(ty),
+            got if coerce(got, VTy::Scalar(Num::I64), code) => Ok(Num::I64),
+            got => unsupported(format!("non-integer {:?} as `{}` argument", got, what)),
+        }
+    }
+
+    /// Emit an address or size as an `i32` in `[0, 2^31)`, trapping otherwise.
+    fn emit_address(
+        &mut self,
+        expr: &HirExpr,
+        name: &str,
+        code: &mut Code,
+    ) -> Result<(), WasmError> {
+        self.emit_int(expr, name, code)?;
+        let addr = match self.addr {
+            Some(addr) => addr,
+            None => {
+                let addr = self.temp(ValType::I64);
+                self.addr = Some(addr);
+                addr
+            }
+        };
+        code.extend([
+            Instruction::LocalTee(addr),
+            Instruction::I64Const(0x7FFF_FFFF),
+            Instruction::I64GtU,
+            Instruction::If(BlockType::Empty),
+            Instruction::Unreachable,
+            Instruction::End,
+            Instruction::LocalGet(addr),
+            Instruction::I32WrapI64,
+        ]);
+        Ok(())
+    }
+
+    /// Emit a raw memory intrinsic (see [`MemIntrinsic`]).
+    fn emit_mem_intrinsic(
+        &mut self,
+        op: MemIntrinsic,
+        name: &str,
+        args: &[HirExpr],
+        code: &mut Code,
+    ) -> Result<Ty, WasmError> {
+        use Instruction as I;
+        use MemIntrinsic::*;
+        if args.len() != op.arity() {
+            return unsupported(format!("arity mismatch calling `{}`", name));
+        }
+        match op {
+            Static => {
+                let addr = match &args[0] {
+                    HirExpr::Literal(HirLiteral::String(n)) => self.env.statics.get(n),
+                    _ => None,
+                };
+                let Some(addr) = addr else {
+                    return unsupported("`mem_static` outside the static region");
+                };
+                code.push(I::I64Const(i64::from(*addr)));
+                return Ok(Ty::Value(VTy::Scalar(Num::I64)));
+            }
+            Alloc => {
+                let Some(alloc) = self.ctx.alloc else {
+                    return unsupported("allocation in a module without an allocator");
+                };
+                self.emit_address(&args[0], name, code)?;
+                self.emit_address(&args[1], name, code)?;
+                code.extend([I::Call(alloc), I::I64ExtendI32U]);
+                return Ok(Ty::Value(VTy::Scalar(Num::I64)));
+            }
+            _ => self.emit_address(&args[0], name, code)?,
+        }
+        if let Some(value) = args.get(1) {
+            let got = self.emit_value(value, code)?;
+            let float = matches!(op, StoreF32 | StoreF64);
+            match got {
+                VTy::Scalar(Num::F64) if float => {}
+                VTy::Scalar(ty) if float && ty.is_int() => code.push(I::F64ConvertI64S),
+                VTy::Scalar(Num::Bool) if !float => code.push(I::I64ExtendI32S),
+                _ if !float && coerce(got, VTy::Scalar(Num::I64), code) => {}
+                _ => return unsupported(format!("{:?} value for `{}`", got, name)),
+            }
+        }
+        let mem = |align: u32| MemArg {
+            offset: 0,
+            align,
+            memory_index: 0,
+        };
+        match op {
+            LoadU8 => code.push(I::I64Load8U(mem(0))),
+            LoadI32 => code.push(I::I64Load32S(mem(2))),
+            LoadI64 => code.push(I::I64Load(mem(3))),
+            LoadF32 => code.extend([I::F32Load(mem(2)), I::F64PromoteF32]),
+            LoadF64 => code.push(I::F64Load(mem(3))),
+            StoreU8 => code.push(I::I64Store8(mem(0))),
+            StoreI32 => code.push(I::I64Store32(mem(2))),
+            StoreI64 => code.push(I::I64Store(mem(3))),
+            StoreF32 => code.extend([I::F32DemoteF64, I::F32Store(mem(2))]),
+            StoreF64 => code.push(I::F64Store(mem(3))),
+            Alloc | Static => unreachable!("handled above"),
+        }
+        Ok(match op.result() {
+            Some(ValType::F64) => Ty::Value(VTy::Scalar(Num::F64)),
+            Some(_) => Ty::Value(VTy::Scalar(Num::I64)),
+            None => Ty::Unit,
+        })
+    }
+
+    /// Emit a float built-in (see [`FloatIntrinsic`]).
+    fn emit_float_intrinsic(
+        &mut self,
+        op: FloatIntrinsic,
+        name: &str,
+        args: &[HirExpr],
+        code: &mut Code,
+    ) -> Result<Ty, WasmError> {
+        let [arg] = args else {
+            return unsupported(format!("arity mismatch calling `{}`", name));
+        };
+        let (instruction, result) = match (op, self.emit_value(arg, code)?) {
+            (FloatIntrinsic::Sqrt, VTy::Scalar(Num::F64)) => (Instruction::F64Sqrt, Num::F64),
+            (FloatIntrinsic::ToI64, VTy::Scalar(Num::F64)) => {
+                (Instruction::I64TruncSatF64S, Num::I64)
+            }
+            (FloatIntrinsic::FromI64, VTy::Scalar(Num::Bool) | VTy::Enum) => {
+                (Instruction::F64ConvertI32S, Num::F64)
+            }
+            (FloatIntrinsic::FromI64, VTy::Scalar(ty)) if ty.is_int() => {
+                (Instruction::F64ConvertI64S, Num::F64)
+            }
+            (_, got) => return unsupported(format!("{:?} argument to `{}`", got, name)),
+        };
+        code.push(instruction);
+        Ok(Ty::Value(VTy::Scalar(result)))
+    }
+
+    /// Call a host function: integers convert to the ABI width, a string
+    /// becomes `(pointer to its bytes, byte length)`.
+    fn emit_host_call(
+        &mut self,
+        index: u32,
+        import: &WasmImport,
+        args: &[HirExpr],
+        code: &mut Code,
+    ) -> Result<Ty, WasmError> {
+        let name = &import.name;
+        if args.len() != import.args.len() {
+            return unsupported(format!("arity mismatch calling `{}`", name));
+        }
+        for (arg, mapping) in args.iter().zip(&import.args) {
+            match (mapping, arg) {
+                (HostArg::Int { dol, abi }, _) => {
+                    let got = self.emit_value(arg, code)?;
+                    let want = match dol {
+                        ValType::I32 => VTy::Scalar(Num::Bool),
+                        _ => VTy::Scalar(Num::I64),
+                    };
+                    if !coerce(got, want, code) && got.val() != *dol {
+                        return unsupported(format!("{:?} argument to `{}`", got, name));
+                    }
+                    code.extend(int_conversion(*dol, *abi));
+                }
+                (HostArg::Str, HirExpr::Literal(HirLiteral::String(s))) => {
+                    let (offset, len) = self.string(s)?;
+                    code.extend([
+                        Instruction::I32Const((offset + 4) as i32),
+                        Instruction::I32Const(len as i32),
+                    ]);
+                }
+                (HostArg::Str, _) => {
+                    let got = self.emit_value(arg, code)?;
+                    if got != VTy::Str {
+                        return unsupported(format!("{:?} for a string of `{}`", got, name));
+                    }
+                    let s = self.temp(ValType::I32);
+                    code.extend([
+                        Instruction::LocalTee(s),
+                        Instruction::I32Const(4),
+                        Instruction::I32Add,
+                        Instruction::LocalGet(s),
+                        load(WasmFieldType::I32, 0),
+                    ]);
+                }
+            }
+        }
+        code.push(Instruction::Call(index));
+        Ok(match (import.result, import.dol_result) {
+            (Some(abi), Some(dol)) => {
+                code.extend(int_conversion(abi, dol));
+                Ty::Value(VTy::Scalar(if dol == ValType::I32 {
+                    Num::Bool
+                } else {
+                    Num::I64
+                }))
+            }
+            (Some(_), None) => {
+                code.push(Instruction::Drop);
+                Ty::Unit
+            }
+            _ => Ty::Unit,
+        })
     }
 
     /// Emit an integer bit built-in (see [`BitIntrinsic`]): `i64` operands,
@@ -932,14 +1545,18 @@ impl<'a> Emitter<'a> {
         if args.len() != op.arity() {
             return unsupported(format!("arity mismatch calling `{}`", name));
         }
-        for arg in args {
-            if self.emit_scalar(arg, code)? != ValType::I64 {
-                return unsupported(format!("non-integer argument to `{}`", name));
+        let mut result = Num::I64;
+        for (k, arg) in args.iter().enumerate() {
+            let ty = self.emit_int(arg, name, code)?;
+            // The bits of an unsigned value are still an unsigned value;
+            // `sext32` is the one built-in that makes a signed one.
+            if k == 0 && ty == Num::U64 && op != BitIntrinsic::Sext32 {
+                result = Num::U64;
             }
             code.extend(op.arg_instructions().iter().cloned());
         }
         code.extend(op.op_instructions());
-        Ok(Ty::Value(VTy::Scalar(ValType::I64)))
+        Ok(Ty::Value(VTy::Scalar(result)))
     }
 
     /// Emit an expression that must leave exactly one value.
@@ -951,7 +1568,7 @@ impl<'a> Emitter<'a> {
     }
 
     /// Emit an expression that must leave one scalar (non-collection) value.
-    fn emit_scalar(&mut self, expr: &HirExpr, code: &mut Code) -> Result<ValType, WasmError> {
+    fn emit_scalar(&mut self, expr: &HirExpr, code: &mut Code) -> Result<Num, WasmError> {
         match self.emit_value(expr, code)? {
             VTy::Scalar(ty) => Ok(ty),
             other => unsupported(format!("non-scalar {:?} in scalar position", other)),
@@ -970,7 +1587,8 @@ impl<'a> Emitter<'a> {
             return unsupported(format!("arity mismatch calling `{}`", callee));
         }
         for (arg, want) in args.iter().zip(params) {
-            if self.emit_value(arg, code)? != *want {
+            let got = self.emit_value(arg, code)?;
+            if !coerce(got, *want, code) {
                 return unsupported(format!("argument type mismatch calling `{}`", callee));
             }
         }
@@ -1019,13 +1637,16 @@ impl<'a> Emitter<'a> {
             if param.ty == HirType::Error {
                 return unsupported("lambda parameter without a type annotation");
             }
-            let Some(ty) = self.ctx.val_type(&param.ty, self.symbols)? else {
+            let Some(ty) = self
+                .ctx
+                .val_type(&param.ty, self.symbols, &self.env.enums)?
+            else {
                 return unsupported("unit-typed lambda parameter");
             };
             params.push((sym, ty));
         }
         let declared = match &lambda.return_type {
-            Some(ty) => Some(self.ctx.val_type(ty, self.symbols)?),
+            Some(ty) => Some(self.ctx.val_type(ty, self.symbols, &self.env.enums)?),
             None => None,
         };
 
@@ -1050,7 +1671,6 @@ impl<'a> Emitter<'a> {
             if captures.iter().any(|(s, _, _)| *s == sym) || bound.contains(&sym) {
                 continue;
             }
-            self.check_not_global(sym)?;
             let (index, ty) = self.lookup(sym)?;
             captures.push((sym, index, ty));
         }
@@ -1059,18 +1679,18 @@ impl<'a> Emitter<'a> {
         let slot = self.ctx.lifted.len() as u32;
         self.ctx.lifted.push(None);
 
-        let (symbols, sigs, globals) = (self.symbols, self.sigs, self.globals);
-        let mut inner = Emitter::new(self.ctx, symbols, sigs, globals, 1 + params.len() as u32);
+        let (symbols, env, func) = (self.symbols, self.env, self.func);
+        let mut inner = Emitter::new(self.ctx, symbols, env, 1 + params.len() as u32);
+        inner.func = func;
         inner.result = declared.flatten();
         inner.infer_result = declared.is_none();
         for (i, (sym, ty)) in params.iter().enumerate() {
-            inner.check_not_global(*sym)?;
             inner.scopes[0].insert(*sym, (1 + i as u32, *ty));
         }
         let mut body_code = Code::new();
         // Prologue: copy captures out of the environment (local 0).
         for (k, (sym, _, ty)) in captures.iter().enumerate() {
-            let index = inner.declare(*sym, *ty)?;
+            let index = inner.declare(*sym, *ty);
             inner.readonly.insert(index);
             body_code.extend([
                 Instruction::LocalGet(0),
@@ -1171,7 +1791,7 @@ impl<'a> Emitter<'a> {
         match head {
             LoopHead::Always => {}
             LoopHead::While(cond) => {
-                if self.emit_scalar(cond, code)? != ValType::I32 {
+                if self.emit_scalar(cond, code)? != Num::Bool {
                     return unsupported("non-boolean `while` condition");
                 }
                 code.push(Instruction::I32Eqz);
@@ -1202,6 +1822,21 @@ impl<'a> Emitter<'a> {
                 Instruction::I32Const(1),
                 Instruction::I32Add,
                 Instruction::LocalSet(idx),
+            ]),
+            LoopHead::Range { var, next, end, ty } => code.extend([
+                Instruction::LocalGet(next),
+                Instruction::LocalGet(end),
+                if ty == Num::U64 {
+                    Instruction::I64GeU
+                } else {
+                    Instruction::I64GeS
+                },
+                Instruction::BrIf(1),
+                Instruction::LocalGet(next),
+                Instruction::LocalTee(var),
+                Instruction::I64Const(1),
+                Instruction::I64Add,
+                Instruction::LocalSet(next),
             ]),
         }
         if let Ty::Value(_) = self.emit_expr(body, code)? {
@@ -1236,13 +1871,13 @@ impl<'a> Emitter<'a> {
         &mut self,
         items: &[HirExpr],
         what: &str,
-    ) -> Result<Vec<(ValType, Code)>, WasmError> {
+    ) -> Result<Vec<(Num, Code)>, WasmError> {
         items
             .iter()
             .map(|item| {
                 let mut item_code = Code::new();
                 match self.emit_value(item, &mut item_code)? {
-                    VTy::Scalar(ty) => Ok((ty, item_code)),
+                    VTy::Scalar(ty) => Ok((ty.settled(), item_code)),
                     _ => unsupported(format!("nested collection in a {}", what)),
                 }
             })
@@ -1259,7 +1894,7 @@ impl<'a> Emitter<'a> {
         if elements.iter().any(|(ty, _)| *ty != elem_ty) {
             return unsupported("list with mixed element types");
         }
-        let elem = field_type(elem_ty)?;
+        let elem = field_type(elem_ty.val())?;
         let len = elements.len() as u32;
 
         let header = self.emit_alloc(LIST_HEADER_SIZE, 4, code)?;
@@ -1285,19 +1920,14 @@ impl<'a> Emitter<'a> {
     /// each field.
     fn emit_tuple(&mut self, items: &[HirExpr], code: &mut Code) -> Result<Ty, WasmError> {
         let elements = self.emit_elements(items, "tuple")?;
-        let shape = elements
-            .iter()
-            .map(|(ty, _)| field_type(*ty))
-            .collect::<Result<Vec<_>, _>>()?;
-        let id = self.ctx.tuple_layout(&shape);
-        let (size, align) = (
-            self.ctx.tuples[id].total_size,
-            self.ctx.tuples[id].alignment,
-        );
+        let shape = elements.iter().map(|(ty, _)| *ty).collect::<Vec<_>>();
+        let id = self.ctx.tuple_layout(&shape)?;
+        let layout = &self.ctx.tuples[id].1;
+        let (size, align) = (layout.total_size, layout.alignment);
 
         let ptr = self.emit_alloc(size, align, code)?;
         for (k, (_, item_code)) in elements.into_iter().enumerate() {
-            let field = &self.ctx.tuples[id].fields[k];
+            let field = &self.ctx.tuples[id].1.fields[k];
             code.push(Instruction::LocalGet(ptr));
             code.extend(item_code);
             code.push(store(field.wasm_type, field.offset));
@@ -1311,11 +1941,16 @@ impl<'a> Emitter<'a> {
         let VTy::Tuple(id) = base else {
             return unsupported(format!("field access `.{}`", field));
         };
-        let Some(layout) = self.ctx.tuples[id].get_field(field) else {
+        let (shape, layout) = &self.ctx.tuples[id];
+        let found = field
+            .parse()
+            .ok()
+            .and_then(|k: usize| Some((*shape.get(k)?, layout.fields.get(k)?)));
+        let Some((ty, field)) = found else {
             return unsupported(format!("tuple field `.{}`", field));
         };
-        code.push(load(layout.wasm_type, layout.offset));
-        Ok(Ty::Value(VTy::Scalar(layout.wasm_type.to_val_type())))
+        code.push(load(field.wasm_type, field.offset));
+        Ok(Ty::Value(VTy::Scalar(ty)))
     }
 
     /// `xs[i]` and `xs.len()` on a local list, which the parser produces as
@@ -1328,11 +1963,9 @@ impl<'a> Emitter<'a> {
         code: &mut Code,
     ) -> Result<Option<Ty>, WasmError> {
         // xs[i]
-        if let (Ok((list, VTy::List(elem))), [index]) = (self.lookup(func), args) {
-            let elem = field_type(elem)?;
-            if self.emit_scalar(index, code)? != ValType::I64 {
-                return unsupported("non-integer list index");
-            }
+        if let (Ok((list, VTy::List(elem_ty))), [index]) = (self.lookup(func), args) {
+            let elem = field_type(elem_ty.val())?;
+            self.emit_int(index, "list index", code)?;
             let k = self.temp(ValType::I64);
             code.extend([
                 Instruction::LocalSet(k),
@@ -1355,7 +1988,7 @@ impl<'a> Emitter<'a> {
                 Instruction::I32Add,
                 load(elem, 0),
             ]);
-            return Ok(Some(Ty::Value(VTy::Scalar(elem.to_val_type()))));
+            return Ok(Some(Ty::Value(VTy::Scalar(elem_ty))));
         }
         // xs.len()
         if let (Some(base), []) = (name.strip_suffix(".len"), args) {
@@ -1365,7 +1998,7 @@ impl<'a> Emitter<'a> {
                     load(WasmFieldType::I32, LIST_LEN_OFFSET),
                     Instruction::I64ExtendI32U,
                 ]);
-                return Ok(Some(Ty::Value(VTy::Scalar(ValType::I64))));
+                return Ok(Some(Ty::Value(VTy::Scalar(Num::I64))));
             }
         }
         Ok(None)
@@ -1489,37 +2122,86 @@ fn pat_vars(pat: &HirPat, bound: &mut Vec<Symbol>) {
     }
 }
 
+/// Integer width conversion between a DOL value and the host ABI.
+fn int_conversion(from: ValType, to: ValType) -> Option<Instruction<'static>> {
+    match (from, to) {
+        (ValType::I64, ValType::I32) => Some(Instruction::I32WrapI64),
+        (ValType::I32, ValType::I64) => Some(Instruction::I64ExtendI32S),
+        _ => None,
+    }
+}
+
+/// Emit `if` around two branches, with the condition on the stack. It has a
+/// value if every branch that completes has one of a common type; otherwise
+/// branch values are discarded.
+fn emit_if(then: (Ty, Code), otherwise: Option<(Ty, Code)>, code: &mut Code) -> Ty {
+    let (then_ty, mut then_code) = then;
+    let has_else = otherwise.is_some();
+    let (else_ty, mut else_code) = otherwise.unwrap_or((Ty::Unit, Code::new()));
+    let ty = match (then_ty, else_ty) {
+        (Ty::Value(a), Ty::Value(b)) => a.join(b).map_or(Ty::Unit, Ty::Value),
+        (Ty::Value(a), Ty::Never) | (Ty::Never, Ty::Value(a)) => Ty::Value(a),
+        (Ty::Never, Ty::Never) => Ty::Never,
+        _ => Ty::Unit,
+    };
+    if ty == Ty::Unit {
+        if matches!(then_ty, Ty::Value(_)) {
+            then_code.push(Instruction::Drop);
+        }
+        if matches!(else_ty, Ty::Value(_)) {
+            else_code.push(Instruction::Drop);
+        }
+    }
+    code.push(Instruction::If(match ty {
+        Ty::Value(ty) => BlockType::Result(ty.val()),
+        _ => BlockType::Empty,
+    }));
+    code.extend(then_code);
+    if has_else {
+        code.push(Instruction::Else);
+        code.extend(else_code);
+    }
+    code.push(Instruction::End);
+    if ty == Ty::Never {
+        // Validation does not see that control cannot get here.
+        code.push(Instruction::Unreachable);
+    }
+    ty
+}
+
 /// Emit a binary operator over two operands of type `ty`.
-fn binary_op(op: HirBinaryOp, ty: ValType, code: &mut Code) -> Result<Ty, WasmError> {
+fn binary_op(op: HirBinaryOp, ty: Num, code: &mut Code) -> Result<Ty, WasmError> {
     use HirBinaryOp::*;
     use Instruction as I;
-    let (instruction, result) = match (op, ty) {
+    let unsigned = ty == Num::U64;
+    let sign = |s: I<'static>, u: I<'static>| if unsigned { u } else { s };
+    let (instruction, result) = match (op, ty.val()) {
         (Add, ValType::I64) => (I::I64Add, ty),
         (Sub, ValType::I64) => (I::I64Sub, ty),
         (Mul, ValType::I64) => (I::I64Mul, ty),
-        (Div, ValType::I64) => (I::I64DivS, ty),
-        (Mod, ValType::I64) => (I::I64RemS, ty),
+        (Div, ValType::I64) => (sign(I::I64DivS, I::I64DivU), ty),
+        (Mod, ValType::I64) => (sign(I::I64RemS, I::I64RemU), ty),
         (Add, ValType::F64) => (I::F64Add, ty),
         (Sub, ValType::F64) => (I::F64Sub, ty),
         (Mul, ValType::F64) => (I::F64Mul, ty),
         (Div, ValType::F64) => (I::F64Div, ty),
-        (Eq, ValType::I64) => (I::I64Eq, ValType::I32),
-        (Ne, ValType::I64) => (I::I64Ne, ValType::I32),
-        (Lt, ValType::I64) => (I::I64LtS, ValType::I32),
-        (Le, ValType::I64) => (I::I64LeS, ValType::I32),
-        (Gt, ValType::I64) => (I::I64GtS, ValType::I32),
-        (Ge, ValType::I64) => (I::I64GeS, ValType::I32),
-        (Eq, ValType::F64) => (I::F64Eq, ValType::I32),
-        (Ne, ValType::F64) => (I::F64Ne, ValType::I32),
-        (Lt, ValType::F64) => (I::F64Lt, ValType::I32),
-        (Le, ValType::F64) => (I::F64Le, ValType::I32),
-        (Gt, ValType::F64) => (I::F64Gt, ValType::I32),
-        (Ge, ValType::F64) => (I::F64Ge, ValType::I32),
+        (Eq, ValType::I64) => (I::I64Eq, Num::Bool),
+        (Ne, ValType::I64) => (I::I64Ne, Num::Bool),
+        (Lt, ValType::I64) => (sign(I::I64LtS, I::I64LtU), Num::Bool),
+        (Le, ValType::I64) => (sign(I::I64LeS, I::I64LeU), Num::Bool),
+        (Gt, ValType::I64) => (sign(I::I64GtS, I::I64GtU), Num::Bool),
+        (Ge, ValType::I64) => (sign(I::I64GeS, I::I64GeU), Num::Bool),
+        (Eq, ValType::F64) => (I::F64Eq, Num::Bool),
+        (Ne, ValType::F64) => (I::F64Ne, Num::Bool),
+        (Lt, ValType::F64) => (I::F64Lt, Num::Bool),
+        (Le, ValType::F64) => (I::F64Le, Num::Bool),
+        (Gt, ValType::F64) => (I::F64Gt, Num::Bool),
+        (Ge, ValType::F64) => (I::F64Ge, Num::Bool),
         (Eq, ValType::I32) => (I::I32Eq, ty),
         (Ne, ValType::I32) => (I::I32Ne, ty),
-        // Operands are booleans (0/1), so bitwise and/or match the AST emitter.
-        (And, ValType::I32) => (I::I32And, ty),
-        (Or, ValType::I32) => (I::I32Or, ty),
+        // `&` on integers parses as `And` and is bitwise.
+        (And, ValType::I64) => (I::I64And, ty),
+        (Or, ValType::I64) => (I::I64Or, ty),
         _ => return unsupported(format!("operator {:?} on {:?}", op, ty)),
     };
     code.push(instruction);
@@ -1542,7 +2224,7 @@ mod tests {
 
     fn emit_with(source: &str, module: &mut ModuleCtx) -> Result<Function, WasmError> {
         let (func, ctx) = lower(source);
-        module.emit_function(&func, &ctx.symbols, &HashMap::new(), &HashSet::new())
+        module.emit_function(&func, &ctx.symbols, &ModuleEnv::default())
     }
 
     fn emit(source: &str) -> Result<Function, WasmError> {
@@ -1556,25 +2238,34 @@ mod tests {
     }
 
     #[test]
-    fn rejects_match() {
-        let source = "fun f(x: i64) -> i64 {\n match x {\n 0 => 1,\n _ => 2,\n }\n}\n";
-        let err = emit(source).expect_err("match is outside the skeleton");
-        assert!(err.message.contains("match"), "{}", err.message);
-    }
-
-    #[test]
     fn rejects_unknown_call_and_string() {
         assert!(emit("fun f() -> i64 {\n return g()\n}\n").is_err());
         assert!(emit("fun f() -> string {\n return \"s\"\n}\n").is_err());
     }
 
     #[test]
-    fn rejects_globals() {
-        let (func, ctx) = lower("fun f(x: i64) -> i64 {\n return x\n}\n");
-        let globals: HashSet<String> = ["x".to_string()].into();
-        assert!(ModuleCtx::default()
-            .emit_function(&func, &ctx.symbols, &HashMap::new(), &globals)
-            .is_err());
+    fn rejects_const_defined_through_itself() {
+        let (func, mut ctx) = lower("fun f() -> i64 {\n return A\n}\n");
+        let value = HirExpr::Var(ctx.intern("A"));
+        let mut env = ModuleEnv::default();
+        env.consts.insert("A".into(), Const { value, ty: None });
+        let err = ModuleCtx::default()
+            .emit_function(&func, &ctx.symbols, &env)
+            .expect_err("cycle");
+        assert!(err.message.contains("itself"), "{}", err.message);
+    }
+
+    #[test]
+    fn warns_on_mixed_signedness() {
+        let mut module = ModuleCtx::default();
+        emit_with(
+            "fun f(a: i64, b: u64) -> bool {\n return a < b\n}\n",
+            &mut module,
+        )
+        .unwrap();
+        assert_eq!(module.warnings.len(), 1, "{:?}", module.warnings);
+        emit_with("fun g(b: u64) -> bool {\n return 1 < b\n}\n", &mut module).unwrap();
+        assert_eq!(module.warnings.len(), 1, "{:?}", module.warnings);
     }
 
     #[test]
@@ -1601,14 +2292,14 @@ mod tests {
     fn tuple_layout_is_gene_style() {
         let mut module = ModuleCtx::default();
         // (bool, f64, bool): i32 @0, f64 @8, i32 @16, padded to 24
-        let shape = [WasmFieldType::I32, WasmFieldType::F64, WasmFieldType::I32];
-        let id = module.tuple_layout(&shape);
-        let layout = &module.tuples[id];
+        let shape = [Num::Bool, Num::F64, Num::Bool];
+        let id = module.tuple_layout(&shape).unwrap();
+        let layout = &module.tuples[id].1;
         let offsets: Vec<u32> = layout.fields.iter().map(|f| f.offset).collect();
         assert_eq!(offsets, vec![0, 8, 16]);
         assert_eq!((layout.total_size, layout.alignment), (24, 8));
         // same shape reuses the layout
-        assert_eq!(module.tuple_layout(&shape), id);
+        assert_eq!(module.tuple_layout(&shape).unwrap(), id);
     }
 
     #[test]
