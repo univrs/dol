@@ -48,3 +48,22 @@ fn changelog_starts_with_this_version() {
         "newest entry is `{newest}`, the crate is {VERSION}"
     );
 }
+
+/// docs.rs builds the features named in Cargo.toml. `mlir` needs an LLVM
+/// version docs.rs does not have, so with `all-features` every release up to
+/// 0.8.4 was published without API docs.
+#[test]
+fn docs_rs_builds_only_features_it_can() {
+    let manifest = include_str!("../Cargo.toml");
+    let section: String = manifest
+        .split("[package.metadata.docs.rs]")
+        .nth(1)
+        .and_then(|rest| rest.split("\n[").next())
+        .expect("a docs.rs section")
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .collect();
+    assert!(!section.contains("all-features"), "{section}");
+    assert!(!section.contains("mlir"), "{section}");
+    assert!(section.contains("\"wasm\""), "{section}");
+}
