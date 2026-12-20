@@ -90,6 +90,10 @@ struct CompileArgs {
     #[arg(short, long)]
     output: Option<PathBuf>,
 
+    /// Initial memory in pages of 64 KiB (default: the compiler's own)
+    #[arg(long, value_name = "PAGES")]
+    memory_pages: Option<u32>,
+
     /// Enable optimization
     #[arg(long)]
     optimize: bool,
@@ -358,6 +362,9 @@ fn cmd_compile(args: CompileArgs, verbose: bool, quiet: bool) -> Result<(), Stri
     let mut compiler = WasmCompiler::new();
     if args.optimize {
         compiler = compiler.with_optimization(true);
+    }
+    if let Some(pages) = args.memory_pages {
+        compiler = compiler.with_memory_pages(pages);
     }
 
     let wasm_bytes = compiler

@@ -4541,6 +4541,93 @@ fun huge() -> i64 { return mem_alloc(1000000000, 8) }
         }
     }
 
+    /// An f64 survives memory bit for bit, so a world can keep f64 state and
+    /// hash it. Storing as one type and loading as the other reinterprets.
+    #[test]
+    fn f64_round_trips_exactly() {
+        let (mut r, _) = Run::new(
+            r#"
+fun bits(p: i64, x: f64) -> i64 {
+    mem_store_f64(p, x)
+    return mem_load_i64(p)
+}
+fun from_bits(p: i64, b: i64) -> f64 {
+    mem_store_i64(p, b)
+    return mem_load_f64(p)
+}
+fun three(p: i64) -> f64 {
+    mem_store_f64(p, 3)
+    return mem_load_f64(p) * 0.5
+}
+"#,
+        );
+        for x in [0.1, -0.0, 1e-310, f64::MAX, f64::INFINITY, -2.5] {
+            let b = r.func::<(i64, f64), i64>("bits");
+            assert_eq!(b.call(&mut r.store, (64, x)).unwrap(), x.to_bits() as i64);
+            let f = r.func::<(i64, i64), f64>("from_bits");
+            let y = f.call(&mut r.store, (64, x.to_bits() as i64)).unwrap();
+            assert_eq!(y.to_bits(), x.to_bits());
+        }
+        let three = r.func::<i64, f64>("three");
+        assert_eq!(three.call(&mut r.store, 64).unwrap(), 1.5);
+    }
+
+    #[test]
+    fn float_built_ins_match_rust() {
+        let (mut r, _) = Run::new(
+            r#"
+fun root(x: f64) -> f64 { return f64_sqrt(x) }
+fun up(n: i64) -> f64 { return f64_from_i64(n) }
+fun down(x: f64) -> i64 { return f64_to_i64(x * 2.0) }
+"#,
+        );
+        for x in [2.0, 0.1, 1e300, 5e-324] {
+            let f = r.func::<f64, f64>("root");
+            assert_eq!(f.call(&mut r.store, x).unwrap(), x.sqrt());
+        }
+        for n in [0, -7, (1 << 53) + 1, i64::MIN, i64::MAX] {
+            let f = r.func::<i64, f64>("up");
+            assert_eq!(f.call(&mut r.store, n).unwrap(), n as f64);
+        }
+        for x in [1.9, -1.9, 0.0, 1e300, -1e300, f64::NAN] {
+            let f = r.func::<f64, i64>("down");
+            assert_eq!(f.call(&mut r.store, x).unwrap(), (x * 2.0) as i64);
+        }
+    }
+
+    /// The type of `half(x)` and of a global is f64, wherever they stand.
+    #[test]
+    fn f64_calls_and_globals_work_in_arithmetic() {
+        let (mut r, _) = Run::new(
+            r#"
+sex var SUM: f64 = 0.5
+fun half(x: f64) -> f64 { return x * 0.5 }
+sex fun add(x: f64) -> f64 {
+    SUM = SUM + half(x) * 2.0
+    return f64_sqrt(half(SUM) + half(SUM))
+}
+"#,
+        );
+        let add = r.func::<f64, f64>("add");
+        assert_eq!(add.call(&mut r.store, 3.5).unwrap(), 2.0);
+    }
+
+    #[test]
+    fn float_built_in_names_are_reserved_and_typed() {
+        for (src, want) in [
+            ("fun f64_sqrt(x: f64) -> f64 { return x }", "reserved float"),
+            ("fun f(n: i64) -> f64 { return f64_sqrt(n) }", "cannot take"),
+            (
+                "fun f(x: f64) -> f64 { return f64_sqrt(x, x) }",
+                "1 argument",
+            ),
+        ] {
+            let file = parse_dol_file(src).expect("parse");
+            let err = WasmCompiler::new().compile_file(&file).unwrap_err();
+            assert!(err.to_string().contains(want), "{src}: {err}");
+        }
+    }
+
     #[test]
     fn loads_and_stores_round_trip_little_endian() {
         let (mut r, routed) = Run::new(SRC);

@@ -153,10 +153,12 @@ enum HostArg {
 /// | `mem_load_i32(addr) -> i64` | sign-extended 32-bit |
 /// | `mem_load_i64(addr) -> i64` | 64-bit |
 /// | `mem_load_f32(addr) -> f64` | binary32, promoted |
+/// | `mem_load_f64(addr) -> f64` | binary64 |
 /// | `mem_store_u8(addr, v)` | low 8 bits of `v` |
 /// | `mem_store_i32(addr, v)` | low 32 bits of `v` |
 /// | `mem_store_i64(addr, v)` | 64-bit |
 /// | `mem_store_f32(addr, v)` | `v` (f64, or an integer converted) rounded to binary32 |
+/// | `mem_store_f64(addr, v)` | `v` (f64, or an integer converted) |
 /// | `mem_alloc(size, align) -> i64` | bump-heap buffer, `0` when the heap is exhausted |
 /// | `mem_static("name", size, align) -> i64` | address of a reserved static buffer (D2 item 4) |
 ///
@@ -171,26 +173,30 @@ enum MemIntrinsic {
     LoadI32,
     LoadI64,
     LoadF32,
+    LoadF64,
     StoreU8,
     StoreI32,
     StoreI64,
     StoreF32,
+    StoreF64,
     Alloc,
     Static,
 }
 
 #[cfg(feature = "wasm-compile")]
 impl MemIntrinsic {
-    const ALL: [(&'static str, MemIntrinsic); 10] = [
+    const ALL: [(&'static str, MemIntrinsic); 12] = [
         ("mem_static", MemIntrinsic::Static),
         ("mem_load_u8", MemIntrinsic::LoadU8),
         ("mem_load_i32", MemIntrinsic::LoadI32),
         ("mem_load_i64", MemIntrinsic::LoadI64),
         ("mem_load_f32", MemIntrinsic::LoadF32),
+        ("mem_load_f64", MemIntrinsic::LoadF64),
         ("mem_store_u8", MemIntrinsic::StoreU8),
         ("mem_store_i32", MemIntrinsic::StoreI32),
         ("mem_store_i64", MemIntrinsic::StoreI64),
         ("mem_store_f32", MemIntrinsic::StoreF32),
+        ("mem_store_f64", MemIntrinsic::StoreF64),
         ("mem_alloc", MemIntrinsic::Alloc),
     ];
 
@@ -200,7 +206,7 @@ impl MemIntrinsic {
 
     fn arity(self) -> usize {
         match self {
-            Self::LoadU8 | Self::LoadI32 | Self::LoadI64 | Self::LoadF32 => 1,
+            Self::LoadU8 | Self::LoadI32 | Self::LoadI64 | Self::LoadF32 | Self::LoadF64 => 1,
             Self::Static => 3,
             _ => 2,
         }
@@ -209,11 +215,13 @@ impl MemIntrinsic {
     /// The DOL-level result type (`None` for stores).
     fn result(self) -> Option<wasm_encoder::ValType> {
         match self {
-            Self::LoadF32 => Some(wasm_encoder::ValType::F64),
+            Self::LoadF32 | Self::LoadF64 => Some(wasm_encoder::ValType::F64),
             Self::LoadU8 | Self::LoadI32 | Self::LoadI64 | Self::Alloc | Self::Static => {
                 Some(wasm_encoder::ValType::I64)
             }
-            Self::StoreU8 | Self::StoreI32 | Self::StoreI64 | Self::StoreF32 => None,
+            Self::StoreU8 | Self::StoreI32 | Self::StoreI64 | Self::StoreF32 | Self::StoreF64 => {
+                None
+            }
         }
     }
 
@@ -222,6 +230,43 @@ impl MemIntrinsic {
         matches!(expr, crate::ast::Expr::Call { callee, .. }
             if matches!(callee.as_ref(), crate::ast::Expr::Identifier(n)
                 if Self::from_name(n).is_some()))
+    }
+}
+
+/// Float built-ins, callable from DOL as plain functions. Their names are
+/// reserved. Each is one WASM instruction with a fully specified result, so
+/// it is the same on every host.
+///
+/// | built-in | effect |
+/// |---|---|
+/// | `f64_sqrt(x) -> f64` | square root, correctly rounded |
+/// | `f64_from_i64(n) -> f64` | nearest f64, ties to even |
+/// | `f64_to_i64(x) -> i64` | rounds toward zero; saturates; NaN gives 0 |
+#[cfg(feature = "wasm-compile")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FloatIntrinsic {
+    Sqrt,
+    FromI64,
+    ToI64,
+}
+
+#[cfg(feature = "wasm-compile")]
+impl FloatIntrinsic {
+    const ALL: [(&'static str, FloatIntrinsic); 3] = [
+        ("f64_sqrt", FloatIntrinsic::Sqrt),
+        ("f64_from_i64", FloatIntrinsic::FromI64),
+        ("f64_to_i64", FloatIntrinsic::ToI64),
+    ];
+
+    fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.iter().find(|(n, _)| *n == name).map(|(_, i)| *i)
+    }
+
+    fn result(self) -> wasm_encoder::ValType {
+        match self {
+            Self::Sqrt | Self::FromI64 => wasm_encoder::ValType::F64,
+            Self::ToI64 => wasm_encoder::ValType::I64,
+        }
     }
 }
 
@@ -1394,6 +1439,15 @@ impl WasmCompiler {
                 f.func.name
             )));
         }
+        if let Some(f) = functions
+            .iter()
+            .find(|f| FloatIntrinsic::from_name(&f.func.name).is_some())
+        {
+            return Err(WasmError::new(format!(
+                "`{}` is a reserved float built-in and cannot be redefined",
+                f.func.name
+            )));
+        }
         let uses_mem_intrinsics = Self::any_expr(&declarations, &MemIntrinsic::is_call);
 
         // Allow modules with only imports (no local functions)
@@ -1770,6 +1824,21 @@ impl WasmCompiler {
 
         // Build function name map for call resolution
         // Include both imports and local functions
+        let mut float_functions: Vec<String> = Vec::new();
+        for f in &functions {
+            if let Some(ty) = &f.func.return_type {
+                if matches!(self.dol_type_to_wasm(ty), Ok(ValType::F64)) {
+                    float_functions.push(f.exported_name.clone());
+                    float_functions.push(f.func.name.clone());
+                }
+            }
+        }
+        let mut float_globals: Vec<String> = Vec::new();
+        for (name, var) in &user_globals {
+            if self.get_global_type_and_init(var)?.0 == ValType::F64 {
+                float_globals.push(name.clone());
+            }
+        }
         let mut func_name_map: std::collections::HashMap<String, u32> =
             std::collections::HashMap::new();
 
@@ -1812,6 +1881,19 @@ impl WasmCompiler {
             // Register all function indices for call resolution
             for (name, wasm_idx) in &func_name_map {
                 locals_table.register_function(name, *wasm_idx);
+            }
+            // Calls and globals default to i64 in type inference, so the f64
+            // ones have to be known by name.
+            for name in &float_functions {
+                locals_table
+                    .func_return_types
+                    .insert(name.clone(), ValType::F64);
+            }
+            for name in &float_globals {
+                locals_table
+                    .var_types
+                    .entry(name.clone())
+                    .or_insert(ValType::F64);
             }
 
             // Register all global variables (sex var) for global.get/set
@@ -2487,8 +2569,8 @@ impl WasmCompiler {
             self.emit_expression(function, value, locals, loop_ctx, string_pool)?;
             let ty = self.infer_expression_type(value, locals);
             match (intrinsic, ty) {
-                (StoreF32, ValType::F64) => {}
-                (StoreF32, ValType::I64) => {
+                (StoreF32 | StoreF64, ValType::F64) => {}
+                (StoreF32 | StoreF64, ValType::I64) => {
                     function.instruction(&I::F64ConvertI64S);
                 }
                 (StoreU8 | StoreI32 | StoreI64, ValType::I64) => {}
@@ -2511,6 +2593,8 @@ impl WasmCompiler {
                 function.instruction(&I::F32Load(mem(2)));
                 function.instruction(&I::F64PromoteF32)
             }
+            LoadF64 => function.instruction(&I::F64Load(mem(3))),
+            StoreF64 => function.instruction(&I::F64Store(mem(3))),
             StoreU8 => function.instruction(&I::I64Store8(mem(0))),
             StoreI32 => function.instruction(&I::I64Store32(mem(2))),
             StoreI64 => function.instruction(&I::I64Store(mem(3))),
@@ -2519,6 +2603,42 @@ impl WasmCompiler {
                 function.instruction(&I::F32Store(mem(2)))
             }
             Alloc | Static => unreachable!("handled above"),
+        };
+        Ok(())
+    }
+
+    /// Emit a float built-in call (see [`FloatIntrinsic`]).
+    #[allow(clippy::too_many_arguments)]
+    fn emit_float_intrinsic(
+        &self,
+        function: &mut wasm_encoder::Function,
+        name: &str,
+        op: FloatIntrinsic,
+        args: &[crate::ast::Expr],
+        locals: &LocalsTable,
+        loop_ctx: LoopContext,
+        string_pool: &StringPool,
+    ) -> Result<(), WasmError> {
+        use wasm_encoder::{Instruction as I, ValType};
+        let [arg] = args else {
+            return Err(WasmError::new(format!(
+                "`{}` takes 1 argument(s), got {}",
+                name,
+                args.len()
+            )));
+        };
+        self.emit_expression(function, arg, locals, loop_ctx, string_pool)?;
+        match (op, self.infer_expression_type(arg, locals)) {
+            (FloatIntrinsic::Sqrt, ValType::F64) => function.instruction(&I::F64Sqrt),
+            (FloatIntrinsic::ToI64, ValType::F64) => function.instruction(&I::I64TruncSatF64S),
+            (FloatIntrinsic::FromI64, ValType::I64) => function.instruction(&I::F64ConvertI64S),
+            (FloatIntrinsic::FromI64, ValType::I32) => function.instruction(&I::F64ConvertI32S),
+            (_, other) => {
+                return Err(WasmError::new(format!(
+                    "`{}` cannot take a value of type {:?}",
+                    name, other
+                )))
+            }
         };
         Ok(())
     }
@@ -3679,6 +3799,21 @@ impl WasmCompiler {
                             string_pool,
                         )?;
                     }
+                    // Float built-in: f64_sqrt/f64_from_i64/f64_to_i64
+                    Expr::Identifier(func_name)
+                        if FloatIntrinsic::from_name(func_name).is_some() =>
+                    {
+                        let op = FloatIntrinsic::from_name(func_name).expect("checked");
+                        self.emit_float_intrinsic(
+                            function,
+                            func_name,
+                            op,
+                            args,
+                            locals,
+                            loop_ctx,
+                            string_pool,
+                        )?;
+                    }
                     // Integer bit built-in: shl/shr_u/.../rotr32/wrap32
                     Expr::Identifier(func_name) if BitIntrinsic::from_name(func_name).is_some() => {
                         let op = BitIntrinsic::from_name(func_name).expect("checked");
@@ -4432,6 +4567,9 @@ impl WasmCompiler {
                     if BitIntrinsic::from_name(func_name).is_some() {
                         return ValType::I64;
                     }
+                    if let Some(op) = FloatIntrinsic::from_name(func_name) {
+                        return op.result();
+                    }
                     locals
                         .lookup_function_return_type(func_name)
                         .unwrap_or(ValType::I64)
@@ -4733,10 +4871,11 @@ impl WasmCompiler {
                     if MemIntrinsic::from_name(name).is_some_and(|i| i.result().is_some())
             ),
 
-            // Bit built-ins always yield an integer
+            // Bit and float built-ins always yield a value
             Expr::Call { callee, .. }
                 if matches!(callee.as_ref(), Expr::Identifier(name)
-                    if BitIntrinsic::from_name(name).is_some()) =>
+                    if BitIntrinsic::from_name(name).is_some()
+                        || FloatIntrinsic::from_name(name).is_some()) =>
             {
                 true
             }

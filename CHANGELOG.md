@@ -9,6 +9,15 @@ Releases 0.2.3, 0.3.1, 0.4.0, 0.4.1, 0.6.0, 0.7.0, 0.7.1 and 0.7.2 were tagged w
 entries; see `git log` between the tags for their changes. Dates below are git tag dates
 (0.8.x: crates.io publish dates).
 
+## [Unreleased]
+
+### Added
+- WASM backend: `mem_load_f64` and `mem_store_f64`, and the float built-ins `f64_sqrt`, `f64_from_i64` and `f64_to_i64`. A world Spirit can now keep and hash exact f64 state. The names are reserved.
+- `vudo compile --memory-pages <PAGES>` sets a module's initial memory, for world Spirits whose static buffers need more than the default.
+
+### Fixed
+- WASM backend: a call to an f64 function, or an f64 `sex var`, can be the left operand of arithmetic and comparisons. Both were taken for i64 and the module failed validation.
+
 ## [0.8.3] - 2026-12-04
 
 ### Added
