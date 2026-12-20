@@ -3808,8 +3808,9 @@ impl WasmCompiler {
             Expr::Binary { left, op, right } => {
                 // Infer the operand type for correct instruction selection
                 let operand_type = self.infer_expression_type(left, locals);
-                // `a && b` on booleans: `b` may trap, so it runs only if needed
                 use crate::ast::BinaryOp;
+                self.check_operands(*op, left, right, locals)?;
+                // `a && b` on booleans: `b` may trap, so it runs only if needed
                 if matches!(op, BinaryOp::And | BinaryOp::Or)
                     && operand_type == wasm_encoder::ValType::I32
                 {
@@ -4435,6 +4436,18 @@ impl WasmCompiler {
             ));
         }
 
+        if arms.iter().any(|arm| arm.guard.is_some()) {
+            return Err(WasmError::new(
+                "`match` with a guard is not supported in gene methods; use `if`",
+            ));
+        }
+        let wildcard = arms
+            .iter()
+            .position(|arm| matches!(arm.pattern, Pattern::Wildcard));
+        if wildcard.is_some_and(|i| i + 1 < arms.len()) {
+            return Err(WasmError::new("`match` arms after `_` are never reached"));
+        }
+
         let arm = &arms[current_idx];
 
         // Skip wildcard pattern if we're iterating - it's handled as the else case
@@ -4647,6 +4660,38 @@ impl WasmCompiler {
             }
             _ => ValType::I64, // default
         }
+    }
+
+    /// Reject arithmetic and ordering on strings and booleans. Both are `i32`
+    /// in WASM, so the instructions would validate and compute on pointers.
+    fn check_operands(
+        &self,
+        op: crate::ast::BinaryOp,
+        left: &crate::ast::Expr,
+        right: &crate::ast::Expr,
+        locals: &LocalsTable,
+    ) -> Result<(), WasmError> {
+        use crate::ast::{BinaryOp::*, Expr, Literal};
+
+        if !matches!(op, Add | Sub | Mul | Div | Mod | Lt | Le | Gt | Ge) {
+            return Ok(());
+        }
+        for operand in [left, right] {
+            let kind = match operand {
+                Expr::Literal(Literal::String(_)) => "text",
+                Expr::Literal(Literal::Bool(_)) => "a boolean",
+                Expr::Binary {
+                    op: Eq | Ne | Lt | Le | Gt | Ge,
+                    ..
+                } => "a boolean",
+                place if self.is_string_place(place, locals) => "text",
+                _ => continue,
+            };
+            return Err(WasmError::new(format!(
+                "operator {op:?} does not work on {kind}"
+            )));
+        }
+        Ok(())
     }
 
     /// Emit a binary operation as a WASM instruction.

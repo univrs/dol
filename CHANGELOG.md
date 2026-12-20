@@ -11,6 +11,8 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-20
+
 ### Added
 - World Spirits in DOL: the 16 `vudo_world_v1` host functions can be declared as `sex fun`s, checked against the ABI table. A module's exports use exact `i32` signatures where the DOL signature says `i32`.
 - Raw memory built-ins for world records: `mem_load_u8/i32/i64/f32/f64`, the matching `mem_store_*`, `mem_alloc`, and `mem_static("name", size, align)` for buffers laid out at compile time. The names are reserved.
@@ -29,13 +31,17 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 - Compile errors from the AST emitter also give the reason the HIR emitter declined the function.
 
 ### Fixed
+- Arithmetic and ordering on strings or booleans is a compile error. It computed on pointers: `"a" + "b"` returned "b". Joining strings is not supported yet.
 - `&&` and `||` evaluate their right side only when needed. `x != 0 && 10 / x > 1` trapped at `x = 0`.
 - `+`, `-`, `*`, `/`, `%`, `|>`, `@`, `&&` and `||` are left-associative: `a - b - c` is `(a - b) - c` (#72).
 - `continue` in `for i in a..b` moves on to the next value. It looped forever.
 - In functions that use globals: an inner `let` no longer overwrites an outer variable of the same name, and `let` inside `if`, float negation and float `let` compile.
 - An `if`/`else` whose branches both `return` can end a function.
 - An `if`/`else` can yield a string.
+- `match` guards are honoured. An arm with a guard was always taken. In gene methods, a guard or an arm after `_` is a compile error.
+- `match` can yield booleans.
 - Calling a function-typed parameter works in a module without lambdas. The module lacked its function table and failed validation.
+- The README and API front page describe the release they ship with. 0.8.3 was published with the 0.8.2 README. A test now checks the README and changelog against the crate version.
 - The allocator no longer wraps on huge sizes or alignments, returns 0 when memory runs out, and never hands out memory that overlaps string literals.
 
 ## [0.8.3] - 2026-12-04

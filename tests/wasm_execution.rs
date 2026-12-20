@@ -5476,4 +5476,62 @@ mod one_emitter {
         assert_eq!(compiler.warnings().len(), 1, "{:?}", compiler.warnings());
         assert!(compiler.warnings()[0].contains("u64"));
     }
+
+    /// Strings and booleans are `i32`s in WASM, so `+` on them once added
+    /// pointers: `"a" + "b"` returned "b". It is an error until it works.
+    #[test]
+    fn arithmetic_on_text_and_booleans_is_an_error() {
+        for (body, want) in [
+            (r#"fun f() -> string { "a" + "b" }"#, "text"),
+            (r#"fun f() -> string { "a" + "b" + "c" }"#, "text"),
+            (r#"fun f() -> bool { "b" < "a" }"#, "text"),
+            ("fun f() -> bool { true + true }", "boolean"),
+            ("fun f(a: i64) -> bool { (a < 1) + (a < 2) }", "boolean"),
+            (
+                "gen A {\n has v: i64\n fun m() -> string { \"a\" + \"b\" }\n}\n",
+                "text",
+            ),
+            (
+                "gen A {\n has s: string\n fun m() -> string { s + \"b\" }\n}\n",
+                "text",
+            ),
+        ] {
+            let result = WasmCompiler::new().compile_file(&parse_dol_file(body).unwrap());
+            let err = result.expect_err(body);
+            assert!(err.message.contains(want), "{body}: {}", err.message);
+        }
+        // Equality, logic and arithmetic on record fields are unaffected.
+        for body in [
+            r#"fun f() -> bool { "a" == "b" }"#,
+            "fun f() -> bool { true && false }",
+            "gen A {\n has v: i64\n has w: i64\n fun m() -> bool { v + w < w }\n}\n",
+        ] {
+            let result = WasmCompiler::new().compile_file(&parse_dol_file(body).unwrap());
+            assert!(result.is_ok(), "{body}: {}", result.unwrap_err().message);
+        }
+    }
+
+    /// The AST emitter, which gene methods use, ignored guards and tried the
+    /// arms after `_` first. Both are errors there.
+    #[test]
+    fn gene_method_match_never_picks_the_wrong_arm() {
+        for (arms, want) in [
+            ("5 if v > 0 => 1, _ => 3", "guard"),
+            ("x if x < 0 => 1, _ => 3", "guard"),
+            ("_ => 1, 0 => 2", "after `_`"),
+        ] {
+            let source = format!(
+                "gen A {{\n has v: i64\n fun c(n: i64) -> i64 {{\n match n {{ {arms} }}\n }}\n}}\n"
+            );
+            let result = WasmCompiler::new().compile_file(&parse_dol_file(&source).unwrap());
+            let err = result.map(|_| ()).expect_err(arms);
+            assert!(err.message.contains(want), "{arms}: {}", err.message);
+        }
+    }
+
+    #[test]
+    fn match_yielding_booleans() {
+        let source = "fun f(s: i64) -> bool {\n match s { 2 => true, _ => false }\n}\n";
+        check(&[(source, vec![i(2)], "1"), (source, vec![i(3)], "0")]);
+    }
 }

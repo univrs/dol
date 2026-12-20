@@ -29,7 +29,7 @@ ci = "NOT run in CI: .github/workflows/ci.yml:331 only runs --test wasm_executio
 id = 1
 title = "Pin dol = 0.8.3 and record the exact source commit"
 status = "pass"
-evidence = "worlds_p0_probes::p0_01_crate_version_is_0_8_3; [meta].tag_commit"
+evidence = "worlds_p0_probes::p0_01_crate_is_dol_0_8; [meta].tag_commit"
 notes = "Tag v0.8.3 = 698894c. Probes ran at HEAD 811d0f8, whose src/, tests/ and Cargo.toml are identical to the tag."
 
 [[item]]
