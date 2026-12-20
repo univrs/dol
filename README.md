@@ -10,11 +10,15 @@
 
 DOL is a declarative DSL for ontology-first development. You declare what a system *is* — genes (data shapes), traits (behaviours), rules (invariants), systems (compositions) and evolutions (version lineage), each with a `docs` block — and the toolchain parses, validates and generates code from it. The language also has functions, pattern matching, effects (`sex`) and meta-programming.
 
-This README describes **crate `dol` v0.8.4** (library name `metadol`). The syntax era is v0.8 "Clarity". For the current release notes see [CHANGELOG.md](CHANGELOG.md); for a line-by-line audit see [docs/DOL-STATUS-2026-11.md](docs/DOL-STATUS-2026-11.md) (a dated 2026-11-20 snapshot, partly reconciled 2026-11-26, before 0.8.3).
+This README describes **crate `dol` v0.8.5** (library name `metadol`). The syntax era is v0.8 "Clarity". For the current release notes see [CHANGELOG.md](CHANGELOG.md); for a line-by-line audit see [docs/DOL-STATUS-2026-11.md](docs/DOL-STATUS-2026-11.md) (a dated 2026-11-20 snapshot, partly reconciled 2026-11-26, before 0.8.3).
 
 > **About "DOL 2.0".** Older docs call the language "DOL 2.0". That is a historical name for the generation of the language that added expressions (functions, `match`, lambdas, pipes, quote/eval, `sex` effects) on top of the original declarative DOL 1.x. It is not a version number and there is no separate DOL 2.0 specification. The only enforced version is the crate version.
 
 ---
+
+## What's new in 0.8.5
+
+API documentation on [docs.rs](https://docs.rs/dol). Earlier releases have none there, because the docs build asked for the `mlir` feature, which needs an LLVM version docs.rs does not have. The language and compiler are unchanged from 0.8.4 ([changelog](CHANGELOG.md#085---2026-12-20)).
 
 ## What's new in 0.8.4: world Spirits in DOL
 
@@ -86,8 +90,8 @@ To use DOL as a library:
 
 ```toml
 [dependencies]
-dol = "0.8.4"                                          # parser, validator, codegen, transforms
-# dol = { version = "0.8.4", features = ["wasm-compile"] }  # + direct WASM compiler
+dol = "0.8.5"                                          # parser, validator, codegen, transforms
+# dol = { version = "0.8.5", features = ["wasm-compile"] }  # + direct WASM compiler
 ```
 
 The library is imported as `metadol`, not `dol`.
@@ -351,7 +355,7 @@ let optimized = pipeline.run_all(decls)?;
 
 ---
 
-## Component status (v0.8.4)
+## Component status (v0.8.5)
 
 | Component | Status | Notes |
 |-----------|--------|-------|
@@ -394,7 +398,7 @@ cargo test                             # default features
 cargo test --features cli,serde,wasm   # CLI and WASM, including doctests
 ```
 
-For 0.8.4, `cargo test --features cli,serde,wasm` ran 2,779 tests (including doctests) with 0 failures. These counts cover the root crate only. The crates under `crates/`, `apps/`, `llvm-backend/` and `benchmarks/` are not part of a Cargo workspace and are not built in CI.
+For 0.8.5, `cargo test --features cli,serde,wasm` ran 2,779 tests (including doctests) with 0 failures. These counts cover the root crate only. The crates under `crates/`, `apps/`, `llvm-backend/` and `benchmarks/` are not part of a Cargo workspace and are not built in CI.
 
 ---
 

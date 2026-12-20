@@ -11,6 +11,8 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-12-20
+
 ### Fixed
 - The API docs build on docs.rs. The build asked for every feature, including `mlir`, which needs an LLVM version docs.rs does not have, so no recent release has API docs there.
 
@@ -419,7 +421,10 @@ cargo run --bin dol-migrate --features cli -- 0.2-to-0.3 src/
 
 ---
 
-[Unreleased]: https://github.com/univrs/dol/compare/v0.8.2...HEAD
+[Unreleased]: https://github.com/univrs/dol/compare/v0.8.5...HEAD
+[0.8.5]: https://github.com/univrs/dol/compare/v0.8.4...v0.8.5
+[0.8.4]: https://github.com/univrs/dol/compare/v0.8.3...v0.8.4
+[0.8.3]: https://github.com/univrs/dol/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/univrs/dol/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/univrs/dol/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/univrs/dol/compare/v0.7.2...v0.8.0
