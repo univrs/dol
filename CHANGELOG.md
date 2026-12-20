@@ -11,6 +11,8 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-20
+
 ### Added
 - World Spirits in DOL: the 16 `vudo_world_v1` host functions can be declared as `sex fun`s, checked against the ABI table. A module's exports use exact `i32` signatures where the DOL signature says `i32`.
 - Raw memory built-ins for world records: `mem_load_u8/i32/i64/f32/f64`, the matching `mem_store_*`, `mem_alloc`, and `mem_static("name", size, align)` for buffers laid out at compile time. The names are reserved.

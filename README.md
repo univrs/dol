@@ -10,15 +10,35 @@
 
 DOL is a declarative DSL for ontology-first development. You declare what a system *is* — genes (data shapes), traits (behaviours), rules (invariants), systems (compositions) and evolutions (version lineage), each with a `docs` block — and the toolchain parses, validates and generates code from it. The language also has functions, pattern matching, effects (`sex`) and meta-programming.
 
-This README describes **crate `dol` v0.8.3** (library name `metadol`). The syntax era is v0.8 "Clarity". For the current release notes see [CHANGELOG.md](CHANGELOG.md); for a line-by-line audit see [docs/DOL-STATUS-2026-11.md](docs/DOL-STATUS-2026-11.md) (a dated 2026-11-20 snapshot, partly reconciled 2026-11-26 — predates 0.8.3).
+This README describes **crate `dol` v0.8.4** (library name `metadol`). The syntax era is v0.8 "Clarity". For the current release notes see [CHANGELOG.md](CHANGELOG.md); for a line-by-line audit see [docs/DOL-STATUS-2026-11.md](docs/DOL-STATUS-2026-11.md) (a dated 2026-11-20 snapshot, partly reconciled 2026-11-26, before 0.8.3).
 
 > **About "DOL 2.0".** Older docs call the language "DOL 2.0". That is a historical name for the generation of the language that added expressions (functions, `match`, lambdas, pipes, quote/eval, `sex` effects) on top of the original declarative DOL 1.x. It is not a version number and there is no separate DOL 2.0 specification. The only enforced version is the crate version.
 
 ---
 
-## What's new in 0.8.3 — host_network_recv, lambdas, collections
+## What's new in 0.8.4: world Spirits in DOL
 
-0.8.3 adds `host_network_recv` to the host ABI (#58) so DOL Spirits can **receive** on the mesh, not only connect/listen/broadcast; lambdas and closures on the HIR→WASM path (#57); lists, tuples and `for`-in-list (#56); the HIR function-body emitter (#54); loops in HIR — `loop`/`while`/`for` no longer run exactly once (#53); `string`/`u64` in gene layouts and host calls (#50); gradual type enforcement under `dol-check --typecheck` (bodies are checked for primitive type mismatches; user-defined, generic, tuple and numeric-width checks are not yet enforced); and the Lean-alignment operators `a implies b` and parameterless `law name { ... }` with multi-binder quantifiers. The VUDO host ABI now has 16 functions. This completes the W0 local half: a DOL-compiled Spirit publishes, is summoned by content hash on a node that never saw the publish, runs under fuel + capability limits, and survives the publisher node going down (network oracle #45); Saint settlement on summon is Ed25519-signed and conserved (enr #6).
+A world Spirit can now be written and compiled in DOL alone, with no Rust: 0.8.4 is the first release with the `vudo_world_v1` host functions, raw memory, bit and float built-ins, and exact `i32` exports. [`worlds/spirits/hello-dol`](https://github.com/univrs/dol/tree/main/worlds/spirits/hello-dol) is a complete example.
+
+Code that reads a global now compiles like any other code, `const` works, and several wrong results are fixed:
+
+```dol
+const LIMIT: u64 = 10
+
+sex var CALLS: i64 = 0
+
+pub fun ratio(x: u64) -> u64 {
+    CALLS = CALLS + 1
+    if x != 0 && LIMIT / x > 1 {
+        return LIMIT / x
+    }
+    return 0
+}
+```
+
+Two results differ from 0.8.3: `u64` values are unsigned in `/`, `%` and comparisons, and `&&`/`||` evaluate their right side only when needed. `vudo compile --deny-fallback` lists any function that still needs the old code generator. See [CHANGELOG.md](CHANGELOG.md#084---2026-12-20).
+
+### The VUDO host ABI
 
 DOL-compiled Spirits now link and run in the VUDO VM. A bodiless `sex fun host_*` declaration compiles to a WebAssembly import from module `vudo`, with the exact signature the VM linker registers (`src/wasm/host_abi.rs`). There are 16 host functions:
 
@@ -38,7 +58,7 @@ sex fun hello() -> i64 {
 }
 ```
 
-A `string` argument lowers to a `(ptr, len)` pair, and modules that import pointer-taking host functions export `memory`. Declaring a `host_*` function the VM does not provide, or with the wrong arity or parameter types, is a compile error. See [CHANGELOG.md](CHANGELOG.md#083---2026-12-04) for details.
+A `string` argument lowers to a `(ptr, len)` pair, and modules that import pointer-taking host functions export `memory`. Declaring a `host_*` function the VM does not provide, or with the wrong arity or parameter types, is a compile error.
 
 ---
 
@@ -66,8 +86,8 @@ To use DOL as a library:
 
 ```toml
 [dependencies]
-dol = "0.8.3"                                          # parser, validator, codegen, transforms
-# dol = { version = "0.8.3", features = ["wasm-compile"] }  # + direct WASM compiler
+dol = "0.8.4"                                          # parser, validator, codegen, transforms
+# dol = { version = "0.8.4", features = ["wasm-compile"] }  # + direct WASM compiler
 ```
 
 The library is imported as `metadol`, not `dol`.
@@ -83,7 +103,7 @@ The library is imported as `metadol`, not `dol`.
 | `wasm-runtime` | WASM execution via `wasmtime` (native only) |
 | `wasm` | `wasm-compile` + `wasm-runtime` |
 | `mlir`, `wasm-mlir` | Experimental MLIR backend. Needs MLIR/LLVM development headers; not built in CI |
-| `vudo` | The `vudo` binary. Compiles in 0.8.3 (requires `--features vudo`). |
+| `vudo` | The `vudo` binary. Requires `--features vudo`. |
 
 ---
 
@@ -331,14 +351,14 @@ let optimized = pipeline.run_all(decls)?;
 
 ---
 
-## Component status (v0.8.3)
+## Component status (v0.8.4)
 
 | Component | Status | Notes |
 |-----------|--------|-------|
 | Lexer, parser, AST | Real | Some syntax is parsed then discarded (see below) |
 | Validator | Real, shallow | Checks naming, docs and CRDT strategies; does **not** enforce types |
 | Typechecker | Gradual | `dol-check --typecheck` enforces primitive type mismatches in function bodies and resolves undeclared type names; user-defined/generic/tuple/numeric-width checks are not yet enforced |
-| HIR lowering | Real | Used by the WASM backend for free functions (HIR emitter, 0.8.3), with a per-function AST fallback |
+| HIR lowering | Real | Used by the WASM backend for free functions (HIR emitter); gene methods and functions that use records fall back to the older AST emitter |
 | Direct WASM backend + VUDO host ABI | Beta | Subset of the language |
 | Rust codegen | Real, quality varies | Output does not always compile standalone |
 | TypeScript / JSON Schema codegen | Real, quality varies | Emits typed `has x: T` fields (0.8.3); previously these were silently dropped |
@@ -348,7 +368,7 @@ let optimized = pipeline.run_all(decls)?;
 | `dol-build` (Spirit → Rust → WASM) | Experimental | Fails on the example Spirits |
 | LLVM native backend (`llvm-backend/`) | Beta | Separate crate, not published, not in CI; needs a manual LLVM 18 setup |
 | MLIR backend (`mlir` feature) | Experimental | Largely stubs; not in CI |
-| `vudo` binary | Builds | Compiles in 0.8.3 with `--features vudo` |
+| `vudo` binary | Builds | With `--features vudo` |
 | Automerge codegen (`crates/dol-codegen-rust`) | Experimental | Separate unpublished crate, not wired into any CLI |
 | Self-hosting (`dol/*.dol`) | Not working | The sources parse, but the generated Rust crate does not compile |
 
@@ -360,7 +380,7 @@ let optimized = pipeline.run_all(decls)?;
 - **Type enforcement is gradual.** `dol-check --typecheck` (and `ValidationOptions { typecheck: true }`) now checks `fun` bodies for primitive type mismatches — `let x: T = e` and `return e` against the declared type — and resolves type names declared nowhere. Not yet enforced: user-defined, generic, tuple and function types; numeric widths and signedness (`has n: u32 = -1` passes); and field access (`a.b`). Those have `#[ignore]`d tests in `tests/type_enforcement.rs`.
 - **Parsed but discarded:** `pub` visibility, generic parameters on `gen`/`trait`, a `rule` nested inside a `gen`, the contents of `mod x { … }`, and a `docs` block placed inside a `gen` body that has fields (put `docs` after the closing brace instead).
 - **Not parseable** (even though some older docs show it): `let mut`, `+=`, `&T`, `[T]`, generic functions `fun id<T>(…)`, `impl`, top-level `spirit`, `extern`, `with IO` effect annotations, quasi-quote, versioned headers like `gen name @1.0.0 {`, and float exponents such as `1e9`.
-- **WASM is a subset.** Not supported: lambdas, tuples, lists, `sex { }` blocks, `?`, quote/eval and other meta-programming, idiom brackets, `this`, casts, and `for` loops over anything except a range. Gene layouts reject `u64` and `string` fields. `println` is unknown. Purely declarative files compile to an empty module.
+- **WASM is a subset.** Not supported: sized integers below 64 bits (`i32` is exact only in exports), `as` casts, fixed arrays, records in free functions, patterns with a payload (`Some(x)`), or-patterns, `Map`, `sex { }` blocks, `?`, quote/eval and other meta-programming, idiom brackets and `this`. `f32` is computed as `f64`. Lists and tuples cannot be nested, passed or returned. Imports are not resolved: a `use` gives a warning and has no effect. `println` is unknown. Purely declarative files compile to an empty module.
 - **Self-hosting does not work.** The bootstrap sources in `dol/` parse, but the crate generated from them fails to compile.
 - **MLIR is experimental** and does not build without MLIR headers.
 - `docs/grammar.ebnf` is out of date: it describes only the original declarative language. The de facto specification is `src/lexer.rs`, `src/parser.rs` and [CHANGELOG.md](CHANGELOG.md).
