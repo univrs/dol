@@ -168,7 +168,8 @@ required-features = ["wasm"]
 # harness = false
 
 [package.metadata.docs.rs]
-all-features = true
+# Not all-features: `mlir` needs LLVM 18, which docs.rs does not have.
+features = ["cli", "serde", "wasm"]
 rustdoc-args = ["--cfg", "docsrs"]
 
 [badges]

@@ -11,6 +11,9 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 
 ## [Unreleased]
 
+### Fixed
+- The API docs build on docs.rs. The build asked for every feature, including `mlir`, which needs an LLVM version docs.rs does not have, so no recent release has API docs there.
+
 ## [0.8.4] - 2026-12-20
 
 ### Added
