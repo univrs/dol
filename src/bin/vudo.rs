@@ -94,6 +94,10 @@ struct CompileArgs {
     #[arg(long, value_name = "PAGES")]
     memory_pages: Option<u32>,
 
+    /// Fail if any function needs the old emitter (gene methods, records)
+    #[arg(long)]
+    deny_fallback: bool,
+
     /// Enable optimization
     #[arg(long)]
     optimize: bool,
@@ -370,6 +374,27 @@ fn cmd_compile(args: CompileArgs, verbose: bool, quiet: bool) -> Result<(), Stri
     let wasm_bytes = compiler
         .compile_file(&file)
         .map_err(|e| format!("Compile error: {}", e.message))?;
+
+    if !quiet {
+        for warning in compiler.warnings() {
+            eprintln!("{}: {}", "warning".yellow(), warning);
+        }
+    }
+    let fallbacks: Vec<String> = compiler
+        .ast_fallbacks()
+        .iter()
+        .map(|(name, reason)| format!("  {name}: {reason}"))
+        .collect();
+    if args.deny_fallback && !fallbacks.is_empty() {
+        return Err(format!(
+            "{} function(s) need the old emitter (--deny-fallback):\n{}",
+            fallbacks.len(),
+            fallbacks.join("\n")
+        ));
+    }
+    if verbose && !fallbacks.is_empty() {
+        eprintln!("  Compiled with the old emitter:\n{}", fallbacks.join("\n"));
+    }
 
     if verbose {
         eprintln!("  Generated {} bytes of WASM", wasm_bytes.len());

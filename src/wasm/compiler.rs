@@ -95,6 +95,10 @@ pub struct WasmCompiler {
     hir_emitter: bool,
     /// Functions the last `compile_file` emitted through the HIR emitter.
     hir_routed: Vec<String>,
+    /// Functions the last `compile_file` left to the AST emitter, and why
+    ast_fallbacks: Vec<(String, String)>,
+    /// Warnings from the last `compile_file`
+    warnings: Vec<String>,
     /// Initial memory pages for `compile_file` (heap end = pages * 64 KiB).
     memory_pages: u32,
     /// Addresses of the `mem_static` buffers of the file being compiled.
@@ -106,20 +110,20 @@ pub struct WasmCompiler {
 /// Used for sex functions without bodies, which are treated as host function imports.
 #[cfg(feature = "wasm-compile")]
 #[derive(Debug, Clone)]
-struct WasmImport {
+pub(crate) struct WasmImport {
     /// Module name for the import ([`host_abi::HOST_MODULE`] or
     /// [`host_abi::WORLD_V1_MODULE`])
     module: String,
     /// Function name for the import
-    name: String,
+    pub(crate) name: String,
     /// Parameter types, as defined by the host ABI
     params: Vec<wasm_encoder::ValType>,
     /// Return type, as defined by the host ABI (None for void)
-    result: Option<wasm_encoder::ValType>,
+    pub(crate) result: Option<wasm_encoder::ValType>,
     /// How each DOL-declared parameter maps onto the host ABI params
-    args: Vec<HostArg>,
+    pub(crate) args: Vec<HostArg>,
     /// Return type as declared in DOL (`result` is converted to it, or dropped)
-    dol_result: Option<wasm_encoder::ValType>,
+    pub(crate) dol_result: Option<wasm_encoder::ValType>,
     /// Whether the host accesses guest memory (module must export `memory`)
     takes_pointer: bool,
     /// Type index in the type section (set during compilation)
@@ -129,7 +133,7 @@ struct WasmImport {
 /// Mapping of one DOL host-function parameter onto the host ABI.
 #[cfg(feature = "wasm-compile")]
 #[derive(Debug, Clone, Copy)]
-enum HostArg {
+pub(crate) enum HostArg {
     /// One integer param: DOL type `dol`, converted to ABI type `abi`.
     Int {
         dol: wasm_encoder::ValType,
@@ -168,7 +172,7 @@ enum HostArg {
 /// calls with the same name return the same compile-time address.
 #[cfg(feature = "wasm-compile")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum MemIntrinsic {
+pub(crate) enum MemIntrinsic {
     LoadU8,
     LoadI32,
     LoadI64,
@@ -200,11 +204,11 @@ impl MemIntrinsic {
         ("mem_alloc", MemIntrinsic::Alloc),
     ];
 
-    fn from_name(name: &str) -> Option<Self> {
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
         Self::ALL.iter().find(|(n, _)| *n == name).map(|(_, i)| *i)
     }
 
-    fn arity(self) -> usize {
+    pub(crate) fn arity(self) -> usize {
         match self {
             Self::LoadU8 | Self::LoadI32 | Self::LoadI64 | Self::LoadF32 | Self::LoadF64 => 1,
             Self::Static => 3,
@@ -213,7 +217,7 @@ impl MemIntrinsic {
     }
 
     /// The DOL-level result type (`None` for stores).
-    fn result(self) -> Option<wasm_encoder::ValType> {
+    pub(crate) fn result(self) -> Option<wasm_encoder::ValType> {
         match self {
             Self::LoadF32 | Self::LoadF64 => Some(wasm_encoder::ValType::F64),
             Self::LoadU8 | Self::LoadI32 | Self::LoadI64 | Self::Alloc | Self::Static => {
@@ -244,7 +248,7 @@ impl MemIntrinsic {
 /// | `f64_to_i64(x) -> i64` | rounds toward zero; saturates; NaN gives 0 |
 #[cfg(feature = "wasm-compile")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FloatIntrinsic {
+pub(crate) enum FloatIntrinsic {
     Sqrt,
     FromI64,
     ToI64,
@@ -258,7 +262,7 @@ impl FloatIntrinsic {
         ("f64_to_i64", FloatIntrinsic::ToI64),
     ];
 
-    fn from_name(name: &str) -> Option<Self> {
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
         Self::ALL.iter().find(|(n, _)| *n == name).map(|(_, i)| *i)
     }
 
@@ -787,6 +791,8 @@ impl WasmCompiler {
             string_fields: HashSet::new(),
             hir_emitter: true,
             hir_routed: Vec::new(),
+            ast_fallbacks: Vec::new(),
+            warnings: Vec::new(),
             memory_pages: crate::wasm::alloc::DEFAULT_MEMORY_PAGES,
             static_buffers: HashMap::new(),
         }
@@ -819,6 +825,20 @@ impl WasmCompiler {
     /// call emitted through the HIR emitter.
     pub fn hir_routed_functions(&self) -> &[String] {
         &self.hir_routed
+    }
+
+    /// Functions the last [`compile_file`](Self::compile_file) call left to
+    /// the older AST emitter, each with the reason. That emitter has known
+    /// gaps (function-wide locals, signed-only integers), so a Spirit should
+    /// compile without any. Filled in even if compilation fails.
+    pub fn ast_fallbacks(&self) -> &[(String, String)] {
+        &self.ast_fallbacks
+    }
+
+    /// Warnings from the last [`compile_file`](Self::compile_file) call: code
+    /// that compiles but may not do what it says.
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
     }
 
     /// Register an enum type for compilation.
@@ -1388,6 +1408,18 @@ impl WasmCompiler {
             ImportSection, Module, TypeSection, ValType,
         };
 
+        self.ast_fallbacks.clear();
+        self.warnings = file
+            .uses
+            .iter()
+            .map(|u| {
+                format!(
+                    "`use {}` has no effect: imports are not resolved when compiling to WASM",
+                    u.path.join(".")
+                )
+            })
+            .collect();
+
         // Apply tree shaking if enabled
         let declarations = if self.tree_shaking {
             use crate::transform::TreeShaking;
@@ -1462,7 +1494,9 @@ impl WasmCompiler {
         // Lower free functions to HIR up front: the HIR emitter's list/tuple
         // literals and capturing closures allocate, which decides whether the
         // module needs memory.
-        let mut lowering = crate::lower::LoweringContext::new();
+        use crate::lower::LoweringContext;
+        use crate::wasm::hir_emit::{Const, Num, VTy};
+        let mut lowering = LoweringContext::new();
         let hir_functions: Vec<Option<crate::hir::HirFunctionDecl>> = functions
             .iter()
             .map(|f| {
@@ -1484,6 +1518,10 @@ impl WasmCompiler {
             || hir_allocates
             || uses_mem_intrinsics;
 
+        // Static buffer addresses are constants in function bodies.
+        let static_end =
+            self.layout_static_region(&declarations, string_pool.data_size().max(16))?;
+
         // ============= HIR EMISSION =============
         // Free functions go through the HIR emitter when it covers the body.
         // This runs before any section is written: lifted lambdas add types,
@@ -1499,32 +1537,77 @@ impl WasmCompiler {
         );
         self.hir_routed.clear();
         let mut hir_bodies: HashMap<usize, Function> = HashMap::new();
+        let mut fallback_reasons: Vec<Option<String>> = functions
+            .iter()
+            .map(|f| f.gene_context.as_ref().map(|_| "gene method".to_string()))
+            .collect();
         if hir_functions.iter().any(Option::is_some) {
+            let mut env = crate::wasm::hir_emit::ModuleEnv {
+                hosts: imports
+                    .iter()
+                    .enumerate()
+                    .map(|(i, import)| (import.name.clone(), (i as u32, import.clone())))
+                    .collect(),
+                strings: string_pool.strings.clone(),
+                statics: self.static_buffers.clone(),
+                enums: self.enum_registry.clone(),
+                ..Default::default()
+            };
             // Signatures of free functions, for calls from HIR-emitted bodies
-            let mut hir_sigs: HashMap<String, crate::wasm::hir_emit::FuncSig> = HashMap::new();
             for (i, (f, hir)) in functions.iter().zip(&hir_functions).enumerate() {
                 let Some(hir) = hir else { continue };
-                if let Ok(sig) =
-                    hir_module.signature(hir, &lowering.symbols, local_func_idx_offset + i as u32)
-                {
-                    hir_sigs.insert(f.func.name.clone(), sig);
+                if let Ok(sig) = hir_module.signature(
+                    hir,
+                    &lowering.symbols,
+                    &env.enums,
+                    local_func_idx_offset + i as u32,
+                ) {
+                    env.sigs.insert(f.func.name.clone(), sig);
                 }
             }
-            let hir_globals: HashSet<String> = self
-                .extract_sex_vars(&declarations)?
-                .into_iter()
-                .map(|(name, _)| name)
-                .collect();
+            let mut value_type = |ty: &crate::ast::TypeExpr, lowering: &mut LoweringContext| {
+                let ty = lowering.lower_type_expr(ty);
+                hir_module.val_type(&ty, &lowering.symbols, &env.enums)
+            };
+            // The allocator's two globals come first
+            let first_global = if needs_memory { 2 } else { 0 };
+            for (i, (name, var)) in self.extract_sex_vars(&declarations)?.iter().enumerate() {
+                let ty = match &var.type_ann {
+                    Some(ty) => value_type(ty, &mut lowering),
+                    None => Ok(Some(VTy::Scalar(Num::I64))),
+                };
+                if let Ok(Some(ty)) = ty {
+                    env.globals
+                        .insert(name.clone(), (first_global + i as u32, ty));
+                }
+            }
+            for (name, decl) in self.extract_consts(&declarations)? {
+                let ty = match &decl.type_ann {
+                    Some(ty) => value_type(ty, &mut lowering)?,
+                    None => None,
+                };
+                let value = lowering.lower_ast_expr(&decl.value);
+                env.consts.insert(name, Const { value, ty });
+            }
             for (i, (f, hir)) in functions.iter().zip(&hir_functions).enumerate() {
                 let Some(hir) = hir else { continue };
-                if let Ok(function) =
-                    hir_module.emit_function(hir, &lowering.symbols, &hir_sigs, &hir_globals)
-                {
-                    hir_bodies.insert(i, function);
-                    self.hir_routed.push(f.func.name.clone());
+                match hir_module.emit_function(hir, &lowering.symbols, &env) {
+                    Ok(function) => {
+                        hir_bodies.insert(i, function);
+                        self.hir_routed.push(f.func.name.clone());
+                    }
+                    Err(e) => fallback_reasons[i] = Some(e.message),
                 }
             }
         }
+        if self.hir_emitter {
+            self.ast_fallbacks = functions
+                .iter()
+                .zip(&fallback_reasons)
+                .filter_map(|(f, reason)| Some((f.exported_name.clone(), reason.clone()?)))
+                .collect();
+        }
+        self.warnings.append(&mut hir_module.warnings);
         let closure_types = hir_module.closure_types();
         let lifted = hir_module.into_lifted();
 
@@ -1551,8 +1634,6 @@ impl WasmCompiler {
                 self.memory_pages
             )));
         }
-        let static_end =
-            self.layout_static_region(&declarations, string_pool.data_size().max(16))?;
         let heap_start = align_up(static_end, 8).max(DEFAULT_HEAP_START);
         let heap_end = u64::from(self.memory_pages) * u64::from(PAGE_SIZE);
         if needs_memory && u64::from(heap_start) >= heap_end {
@@ -1704,7 +1785,8 @@ impl WasmCompiler {
 
         // ============= TABLE SECTION =============
         // Table slot i holds lifted lambda i (closure values index it)
-        if !lifted.is_empty() {
+        // `call_indirect` needs the table even if no lambda was lifted.
+        if !closure_types.is_empty() {
             let mut tables = wasm_encoder::TableSection::new();
             tables.table(wasm_encoder::TableType {
                 element_type: wasm_encoder::RefType::FUNCREF,
@@ -1902,7 +1984,8 @@ impl WasmCompiler {
             }
 
             // Collect locals from function body
-            self.collect_locals(&extracted.func.body, &mut locals_table)?;
+            self.collect_locals(&extracted.func.body, &mut locals_table)
+                .map_err(|e| self.explain_fallback(e))?;
 
             // If we have gene layouts, add a temp local for struct pointer
             if !self.gene_layouts.is_empty() {
@@ -1922,7 +2005,8 @@ impl WasmCompiler {
 
             let mut function = Function::new(locals);
             let _ = idx;
-            self.emit_function_body(&mut function, extracted.func, &locals_table, &string_pool)?;
+            self.emit_function_body(&mut function, extracted.func, &locals_table, &string_pool)
+                .map_err(|e| self.explain_fallback(e))?;
             code.function(&function);
         }
 
@@ -1994,7 +2078,18 @@ impl WasmCompiler {
             wasm_module.section(&data);
         }
 
-        validate_module(wasm_module.finish())
+        validate_module(wasm_module.finish()).map_err(|e| self.explain_fallback(e))
+    }
+
+    /// Add why functions fell back to the AST emitter to an error from that
+    /// emitter, whose own message can blame a construct that does work.
+    fn explain_fallback(&self, mut error: WasmError) -> WasmError {
+        for (name, reason) in &self.ast_fallbacks {
+            error.message.push_str(&format!(
+                "\n  note: `{name}` uses the old emitter: {reason}"
+            ));
+        }
+        error
     }
 
     /// Register gene layouts in dependency order (parents before children).
@@ -2733,7 +2828,6 @@ impl WasmCompiler {
     /// Extract const declarations from DOL modules.
     ///
     /// Returns a vector of (name, ConstDecl) pairs for all Const declarations.
-    #[allow(dead_code)]
     fn extract_consts<'a>(
         &self,
         declarations: &'a [Declaration],
@@ -2747,70 +2841,6 @@ impl WasmCompiler {
         }
 
         Ok(consts)
-    }
-
-    /// Get the WASM type and initialization expression for a const declaration.
-    #[allow(dead_code)]
-    fn get_const_type_and_init(
-        &self,
-        const_decl: &crate::ast::ConstDecl,
-    ) -> Result<(wasm_encoder::ValType, wasm_encoder::ConstExpr), WasmError> {
-        use wasm_encoder::{ConstExpr, ValType};
-
-        // Determine the type from the type annotation or infer from value
-        let val_type = if let Some(ref type_ann) = const_decl.type_ann {
-            self.dol_type_to_wasm(type_ann)?
-        } else {
-            // Infer from value
-            match &const_decl.value {
-                crate::ast::Expr::Literal(lit) => match lit {
-                    crate::ast::Literal::Int(_) => ValType::I64,
-                    crate::ast::Literal::Float(_) => ValType::F64,
-                    crate::ast::Literal::Bool(_) => ValType::I32,
-                    _ => return Err(WasmError::new("Cannot infer type for const")),
-                },
-                _ => {
-                    return Err(WasmError::new(
-                        "Cannot infer type for complex const expression",
-                    ))
-                }
-            }
-        };
-
-        // Determine the initial value
-        let init_expr = match &const_decl.value {
-            crate::ast::Expr::Literal(lit) => match lit {
-                crate::ast::Literal::Int(i) => match val_type {
-                    ValType::I32 => ConstExpr::i32_const(*i as i32),
-                    ValType::I64 => ConstExpr::i64_const(*i),
-                    ValType::F32 => ConstExpr::f32_const(*i as f32),
-                    ValType::F64 => ConstExpr::f64_const(*i as f64),
-                    _ => return Err(WasmError::new("Unsupported const type")),
-                },
-                crate::ast::Literal::Float(f) => match val_type {
-                    ValType::F32 => ConstExpr::f32_const(*f as f32),
-                    ValType::F64 => ConstExpr::f64_const(*f),
-                    ValType::I32 => ConstExpr::i32_const(*f as i32),
-                    ValType::I64 => ConstExpr::i64_const(*f as i64),
-                    _ => return Err(WasmError::new("Unsupported const type")),
-                },
-                crate::ast::Literal::Bool(b) => ConstExpr::i32_const(if *b { 1 } else { 0 }),
-                _ => return Err(WasmError::new("Unsupported literal for const")),
-            },
-            _ => {
-                // For complex expressions, use a default value
-                // In a full implementation, we'd evaluate the const expression at compile time
-                match val_type {
-                    ValType::I32 => ConstExpr::i32_const(0),
-                    ValType::I64 => ConstExpr::i64_const(0),
-                    ValType::F32 => ConstExpr::f32_const(0.0),
-                    ValType::F64 => ConstExpr::f64_const(0.0),
-                    _ => return Err(WasmError::new("Unsupported const type")),
-                }
-            }
-        };
-
-        Ok((val_type, init_expr))
     }
 
     /// Get the WASM type and initialization expression for a sex var.
@@ -3090,6 +3120,7 @@ impl WasmCompiler {
                     }
                 }
             }
+            Declaration::Const(decl) => self.collect_strings_from_expr(&decl.value, pool),
             _ => {}
         }
     }
@@ -3777,6 +3808,28 @@ impl WasmCompiler {
             Expr::Binary { left, op, right } => {
                 // Infer the operand type for correct instruction selection
                 let operand_type = self.infer_expression_type(left, locals);
+                // `a && b` on booleans: `b` may trap, so it runs only if needed
+                use crate::ast::BinaryOp;
+                if matches!(op, BinaryOp::And | BinaryOp::Or)
+                    && operand_type == wasm_encoder::ValType::I32
+                {
+                    self.emit_expression(function, left, locals, loop_ctx, string_pool)?;
+                    function.instruction(&Instruction::If(wasm_encoder::BlockType::Result(
+                        wasm_encoder::ValType::I32,
+                    )));
+                    let if_ctx = loop_ctx.enter_block();
+                    if *op == BinaryOp::And {
+                        self.emit_expression(function, right, locals, if_ctx, string_pool)?;
+                        function.instruction(&Instruction::Else);
+                        function.instruction(&Instruction::I32Const(0));
+                    } else {
+                        function.instruction(&Instruction::I32Const(1));
+                        function.instruction(&Instruction::Else);
+                        self.emit_expression(function, right, locals, if_ctx, string_pool)?;
+                    }
+                    function.instruction(&Instruction::End);
+                    return Ok(());
+                }
                 // Emit left operand
                 self.emit_expression(function, left, locals, loop_ctx, string_pool)?;
                 // Emit right operand
