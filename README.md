@@ -380,7 +380,7 @@ let optimized = pipeline.run_all(decls)?;
 - **Type enforcement is gradual.** `dol-check --typecheck` (and `ValidationOptions { typecheck: true }`) now checks `fun` bodies for primitive type mismatches — `let x: T = e` and `return e` against the declared type — and resolves type names declared nowhere. Not yet enforced: user-defined, generic, tuple and function types; numeric widths and signedness (`has n: u32 = -1` passes); and field access (`a.b`). Those have `#[ignore]`d tests in `tests/type_enforcement.rs`.
 - **Parsed but discarded:** `pub` visibility, generic parameters on `gen`/`trait`, a `rule` nested inside a `gen`, the contents of `mod x { … }`, and a `docs` block placed inside a `gen` body that has fields (put `docs` after the closing brace instead).
 - **Not parseable** (even though some older docs show it): `let mut`, `+=`, `&T`, `[T]`, generic functions `fun id<T>(…)`, `impl`, top-level `spirit`, `extern`, `with IO` effect annotations, quasi-quote, versioned headers like `gen name @1.0.0 {`, and float exponents such as `1e9`.
-- **WASM is a subset.** Not supported: sized integers below 64 bits (`i32` is exact only in exports), `as` casts, fixed arrays, records in free functions, patterns with a payload (`Some(x)`), or-patterns, `Map`, `sex { }` blocks, `?`, quote/eval and other meta-programming, idiom brackets and `this`. `f32` is computed as `f64`. Lists and tuples cannot be nested, passed or returned. Imports are not resolved: a `use` gives a warning and has no effect. `println` is unknown. Purely declarative files compile to an empty module.
+- **WASM is a subset.** Not supported: sized integers below 64 bits (`i32` is exact only in exports), `as` casts, fixed arrays, records in free functions, patterns with a payload (`Some(x)`), or-patterns, `Map`, `sex { }` blocks, `?`, quote/eval and other meta-programming, idiom brackets and `this`. `f32` is computed as `f64`. Lists and tuples cannot be nested, passed or returned. Imports are not resolved: a `use` gives a warning and has no effect. Strings cannot be joined (`+` is a compile error). `println` is unknown. Purely declarative files compile to an empty module.
 - **Self-hosting does not work.** The bootstrap sources in `dol/` parse, but the crate generated from them fails to compile.
 - **MLIR is experimental** and does not build without MLIR headers.
 - `docs/grammar.ebnf` is out of date: it describes only the original declarative language. The de facto specification is `src/lexer.rs`, `src/parser.rs` and [CHANGELOG.md](CHANGELOG.md).
@@ -394,7 +394,7 @@ cargo test                             # default features
 cargo test --features cli,serde,wasm   # CLI and WASM, including doctests
 ```
 
-On 2026-11-24, on `main`, `cargo test --features cli,serde,wasm` ran 2,567 tests (including doctests) with 0 failures. The v0.8.2 release had 2,512. These counts cover the root crate only. The crates under `crates/`, `apps/`, `llvm-backend/` and `benchmarks/` are not part of a Cargo workspace and are not built in CI.
+For 0.8.4, `cargo test --features cli,serde,wasm` ran 2,779 tests (including doctests) with 0 failures. These counts cover the root crate only. The crates under `crates/`, `apps/`, `llvm-backend/` and `benchmarks/` are not part of a Cargo workspace and are not built in CI.
 
 ---
 
@@ -403,9 +403,10 @@ On 2026-11-24, on `main`, `cargo test --features cli,serde,wasm` ran 2,567 tests
 None of the following exists yet:
 
 - v0.9: legacy keywords and type names become errors.
-- `dol-parse` / `dol-check` parsing whole files, and type errors failing validation.
+- Type errors failing validation by default.
+- `Some`/`None`, `Ok`/`Err` and `?` in WASM; sized integers, `as` casts and imports between files (planned for 0.8.5).
+- Fixed arrays, records in every function, and joining strings in WASM.
 - A specification and grammar for the language as implemented.
-- Wider WASM coverage (strings and `u64` in gene layouts, lambdas, collections).
 - A self-hosting compiler.
 - A package registry for Spirits.
 - A language server (an LSP completion library exists in `src/lsp`, but no server).
@@ -414,7 +415,7 @@ None of the following exists yet:
 
 ## Documentation
 
-- [docs/DOL-STATUS-2026-11.md](docs/DOL-STATUS-2026-11.md) — dated status audit (2026-11-20 snapshot, reconciled 2026-11-26; predates 0.8.3 — see CHANGELOG.md for 0.8.3)
+- [docs/DOL-STATUS-2026-11.md](docs/DOL-STATUS-2026-11.md) — dated status audit (2026-11-20 snapshot, reconciled 2026-11-26; older than this release; see CHANGELOG.md)
 - [CHANGELOG.md](CHANGELOG.md) — release history
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — architecture reference (written for v0.8.0)
 - [docs/tutorials/](docs/tutorials/) — tutorials (some examples predate v0.8 syntax)

@@ -22,12 +22,12 @@
 //! use metadol::{Parser, parse_file};
 //!
 //! let input = r#"
-//! gene container.exists {
+//! gen container.exists {
 //!   container has identity
 //!   container has status
 //! }
 //!
-//! exegesis {
+//! docs {
 //!   A container is the fundamental unit of workload isolation.
 //! }
 //! "#;
@@ -38,11 +38,11 @@
 //!
 //! ## Core Concepts
 //!
-//! - **Gene**: Atomic unit declaring fundamental truths
-//! - **Trait**: Composable behaviors built from genes
-//! - **Constraint**: Invariants that must always hold
+//! - **Gen**: Atomic unit declaring fundamental truths
+//! - **Trait**: Composable behaviors built from gens
+//! - **Rule**: Invariants that must always hold
 //! - **System**: Top-level composition of a complete subsystem
-//! - **Evolution**: Lineage record of ontology changes
+//! - **Evo**: Lineage record of ontology changes
 //!
 //! ## Modules
 //!
@@ -62,11 +62,10 @@
 //! - [`message`]: Spirit-to-Spirit message wire format (requires `serde` feature)
 //! - [`mcp`]: Model Context Protocol server (requires `serde` feature)
 //! - [`mlir`]: MLIR code generation backend (requires `mlir` feature)
-//! - [`wasm`]: WebAssembly compilation and runtime (requires `wasm` feature)
+//! - [`wasm`]: WebAssembly compilation and runtime (requires `wasm-compile` or `wasm-runtime`)
 //! - [`network`]: Hyphal-inspired network topology and resource discovery
 //! - [`swarm`]: Agent swarm coordination using hyphal patterns
 
-#![doc(html_root_url = "https://docs.rs/metadol/0.0.1")]
 #![warn(missing_docs)]
 #![warn(rustdoc::missing_crate_level_docs)]
 
