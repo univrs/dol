@@ -173,6 +173,9 @@ pub(crate) enum VTy {
     /// `i32` pointer to a record (`gen` with typed fields); index into
     /// `ModuleCtx::records`
     Record(usize),
+    /// `i32` pointer to a sum-type value (an enum with data); index into
+    /// `ModuleCtx::sums`
+    Sum(usize),
 }
 
 impl VTy {
@@ -180,7 +183,9 @@ impl VTy {
     fn val(self) -> ValType {
         match self {
             VTy::Scalar(ty) => ty.val(),
-            VTy::Str | VTy::Enum | VTy::List(_) | VTy::Tuple(_) | VTy::Record(_) => ValType::I32,
+            VTy::Str | VTy::Enum | VTy::List(_) | VTy::Tuple(_) | VTy::Record(_) | VTy::Sum(_) => {
+                ValType::I32
+            }
             VTy::Closure(_) => ValType::I64,
         }
     }
@@ -356,6 +361,8 @@ pub(crate) struct ModuleCtx {
     tuples: Vec<(Vec<Num>, GeneLayout)>,
     /// Records this emitter supports (`VTy::Record` indexes this)
     records: Vec<Record>,
+    /// Sum types (enums with data; `VTy::Sum` indexes this)
+    sums: Vec<Sum>,
     /// Diagnostics for code that compiles but may not mean what it says
     pub warnings: Vec<String>,
     /// Index of the first closure type in the module's type section
@@ -363,6 +370,14 @@ pub(crate) struct ModuleCtx {
     /// Function index of the bump allocator, if the module has one; list,
     /// tuple and capturing-closure literals are unsupported without it
     alloc: Option<u32>,
+}
+
+/// Arguments of a variant constructor.
+enum VariantArgs<'a> {
+    /// `Circle(r)`, or none for a unit variant
+    Positional(&'a [HirExpr]),
+    /// `Rect { w: .., h: .. }`
+    Named(&'a [(Symbol, HirExpr)]),
 }
 
 /// A record type: its name, its gene layout, and the value type of each
@@ -374,7 +389,118 @@ pub(crate) struct Record {
     fields: Vec<VTy>,
 }
 
+/// A sum type: an enum at least one of whose variants carries data. A value
+/// is an `i32` pointer to a block holding the variant's tag (`i32` at
+/// offset 0) and then that variant's fields. Every block of one sum type
+/// has the size of the largest variant, so reading any variant's field
+/// offsets from any value stays inside the allocation.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Sum {
+    name: String,
+    variants: Vec<Variant>,
+    size: u32,
+    align: u32,
+}
+
+/// One variant of a [`Sum`]; its tag is its index.
+#[derive(Debug, Clone)]
+struct Variant {
+    name: String,
+    /// `Rect { w, h }` rather than `Circle(r)` or a unit variant
+    named: bool,
+    /// Field name (`"0"`, `"1"`, … for tuple-like variants), value type,
+    /// stored type and offset
+    fields: Vec<(String, VTy, WasmFieldType, u32)>,
+}
+
+/// The shape of a declared variant, for [`ModuleCtx::register_sums`].
+pub(crate) struct VariantDecl {
+    pub name: String,
+    pub named: bool,
+    pub fields: Vec<(String, HirType)>,
+}
+
 impl ModuleCtx {
+    /// Register sum types (`gen X { type: enum { ... } }` with at least one
+    /// variant that carries data). Names are registered first, so a field
+    /// may refer to any of them. A sum whose field type is unsupported is
+    /// left out, and functions that use it take the AST path.
+    pub fn register_sums(
+        &mut self,
+        decls: &[(String, Vec<VariantDecl>)],
+        symbols: &SymbolTable,
+        enums: &EnumRegistry,
+    ) {
+        let base = self.sums.len();
+        for (name, _) in decls {
+            self.sums.push(Sum {
+                name: name.clone(),
+                ..Sum::default()
+            });
+        }
+        let mut bad = Vec::new();
+        for (k, (_, variants)) in decls.iter().enumerate() {
+            let (mut size, mut align) = (4u32, 4u32);
+            let mut out = Vec::new();
+            for v in variants {
+                let mut offset = 4u32;
+                let mut fields = Vec::new();
+                for (fname, ty) in &v.fields {
+                    let Ok(Some(vty)) = self.val_type(ty, symbols, enums) else {
+                        bad.push(base + k);
+                        break;
+                    };
+                    let stored = match field_type(vty.val()) {
+                        Ok(stored) => stored,
+                        Err(_) => {
+                            bad.push(base + k);
+                            break;
+                        }
+                    };
+                    offset = align_up(offset, stored.alignment());
+                    fields.push((fname.clone(), vty, stored, offset));
+                    offset += stored.size();
+                    align = align.max(stored.alignment());
+                }
+                size = size.max(offset);
+                out.push(Variant {
+                    name: v.name.clone(),
+                    named: v.named,
+                    fields,
+                });
+            }
+            let sum = &mut self.sums[base + k];
+            sum.variants = out;
+            sum.align = align;
+            sum.size = align_up(size, align);
+        }
+        // An unusable sum keeps its slot (indexes stay valid) but loses its
+        // name, so nothing resolves to it.
+        for k in bad {
+            self.sums[k].name.clear();
+        }
+    }
+
+    fn sum(&self, name: &str) -> Option<usize> {
+        self.sums
+            .iter()
+            .position(|s| !s.name.is_empty() && s.name == name)
+    }
+
+    /// `Shape.Circle` → (sum, tag), when `Shape` is a sum type.
+    fn sum_variant(&self, name: &str) -> Option<Result<(usize, usize), String>> {
+        let (base, variant) = name.rsplit_once('.')?;
+        let id = self.sum(base)?;
+        Some(
+            self.sums[id]
+                .variants
+                .iter()
+                .position(|v| v.name == variant)
+                .map(|tag| (id, tag))
+                .ok_or_else(|| format!("no variant `{}` in `{}`", variant, base)),
+        )
+    }
+
     /// Register the record `name` with `layout`, whose fields have the
     /// declared types `types` (in layout order). Returns why the HIR emitter
     /// cannot represent it (functions that use it then take the AST path):
@@ -489,6 +615,7 @@ impl ModuleCtx {
                     "bool" | "boolean" => Num::Bool,
                     "string" | "str" => return Ok(Some(VTy::Str)),
                     _ if enums.contains(name) => return Ok(Some(VTy::Enum)),
+                    _ if self.sum(name).is_some() => return Ok(self.sum(name).map(VTy::Sum)),
                     _ if self.record(name).is_some() => {
                         return Ok(self.record(name).map(VTy::Record))
                     }
@@ -1000,6 +1127,10 @@ impl<'a> Emitter<'a> {
                 if let Some(op) = FloatIntrinsic::from_name(&name) {
                     return self.emit_float_intrinsic(op, &name, &call.args, code);
                 }
+                if let Some(variant) = self.ctx.sum_variant(&name) {
+                    let (id, tag) = variant.map_err(WasmError::new)?;
+                    return self.emit_variant(id, tag, VariantArgs::Positional(&call.args), code);
+                }
                 let env = self.env;
                 if let Some((index, import)) = env.hosts.get(&name) {
                     return self.emit_host_call(*index, import, &call.args, code);
@@ -1129,6 +1260,10 @@ impl<'a> Emitter<'a> {
         if let Some(discriminant) = enum_variant(&env.enums, &name) {
             code.push(Instruction::I32Const(discriminant));
             return Ok(Ty::Value(VTy::Enum));
+        }
+        if let Some(variant) = self.ctx.sum_variant(&name) {
+            let (id, tag) = variant.map_err(WasmError::new)?;
+            return self.emit_variant(id, tag, VariantArgs::Positional(&[]), code);
         }
         let Some((base, field)) = name.rsplit_once('.') else {
             return unsupported(format!("variable `{}`", name));
@@ -1306,6 +1441,17 @@ impl<'a> Emitter<'a> {
             return Ok(Ty::Never);
         };
         let mut scope = HashMap::new();
+        if let VTy::Sum(id) = ty {
+            if self
+                .sum_pattern(id, value, &arm.pat, &mut scope, code)?
+                .is_some()
+            {
+                self.scopes.push(scope);
+                let result = self.emit_arm(value, ty, false, arm, rest, code);
+                self.scopes.pop();
+                return result;
+            }
+        }
         // Leaves a boolean, or nothing if the pattern always matches.
         let always = match &arm.pat {
             HirPat::Wildcard => true,
@@ -2060,11 +2206,223 @@ impl<'a> Emitter<'a> {
         Ok(Ty::Value(VTy::Tuple(id)))
     }
 
+    /// Construct variant `tag` of sum `id`: allocate the sum's block, store
+    /// the tag, then the fields (positional for `Circle(r)` and unit
+    /// variants, by name for `Rect { w: .., h: .. }`).
+    fn emit_variant(
+        &mut self,
+        id: usize,
+        tag: usize,
+        args: VariantArgs,
+        code: &mut Code,
+    ) -> Result<Ty, WasmError> {
+        let sum = self.ctx.sums[id].clone();
+        let variant = &sum.variants[tag];
+        let full = format!("{}.{}", sum.name, variant.name);
+        let ptr = self.emit_alloc(sum.size, sum.align, code)?;
+        code.extend([
+            Instruction::LocalGet(ptr),
+            Instruction::I32Const(tag as i32),
+            store(WasmFieldType::I32, 0),
+        ]);
+        // (field index, value) in source order
+        let values: Vec<(usize, &HirExpr)> = match args {
+            VariantArgs::Positional(_) if variant.named => {
+                return unsupported(format!(
+                    "variant `{}` is built with `{{ field: value }}`",
+                    full
+                ))
+            }
+            VariantArgs::Positional(items) => {
+                if items.len() != variant.fields.len() {
+                    return unsupported(format!(
+                        "variant `{}` takes {} value(s), got {}",
+                        full,
+                        variant.fields.len(),
+                        items.len()
+                    ));
+                }
+                items.iter().enumerate().collect()
+            }
+            VariantArgs::Named(_) if !variant.named => {
+                return unsupported(format!("variant `{}` is built with `(values)`", full))
+            }
+            VariantArgs::Named(items) => {
+                let mut seen = vec![false; variant.fields.len()];
+                let mut out = Vec::new();
+                for (sym, value) in items {
+                    let fname = self.name(*sym).to_string();
+                    let Some(k) = variant.fields.iter().position(|f| f.0 == fname) else {
+                        return unsupported(format!("no field `{}` in variant `{}`", fname, full));
+                    };
+                    if std::mem::replace(&mut seen[k], true) {
+                        return unsupported(format!("field `{}` given twice", fname));
+                    }
+                    out.push((k, value));
+                }
+                if let Some(k) = seen.iter().position(|s| !s) {
+                    return unsupported(format!(
+                        "missing field `{}` of variant `{}`",
+                        variant.fields[k].0, full
+                    ));
+                }
+                out
+            }
+        };
+        for (k, value) in values {
+            let (fname, want, stored, offset) = variant.fields[k].clone();
+            code.push(Instruction::LocalGet(ptr));
+            match self.emit_value(value, code)? {
+                got if coerce(got, want, code) => {}
+                got => {
+                    return unsupported(format!(
+                        "field `{}` of variant `{}` has type {:?}, the value is {:?}",
+                        fname, full, want, got
+                    ))
+                }
+            }
+            code.push(store(stored, offset));
+        }
+        code.push(Instruction::LocalGet(ptr));
+        Ok(Ty::Value(VTy::Sum(id)))
+    }
+
+    /// The test of a variant pattern on the sum value in local `value`:
+    /// binds its sub-pattern variables in `scope` (loading the fields first,
+    /// which is safe whatever the variant, see [`Sum`]) and leaves the
+    /// boolean on the stack. `None` if `pat` is not a variant pattern (a
+    /// wildcard or a binding of the whole value).
+    fn sum_pattern(
+        &mut self,
+        id: usize,
+        value: u32,
+        pat: &HirPat,
+        scope: &mut HashMap<Symbol, (u32, VTy)>,
+        code: &mut Code,
+    ) -> Result<Option<()>, WasmError> {
+        let sum = self.ctx.sums[id].clone();
+        let (name, subs): (String, &[HirPat]) = match pat {
+            HirPat::Var(sym) => (self.name(*sym).to_string(), &[]),
+            HirPat::Constructor(c) => (self.name(c.name).to_string(), &c.fields),
+            _ => return Ok(None),
+        };
+        let variant_name = match name.rsplit_once('.') {
+            Some((base, v)) if base == sum.name => v.to_string(),
+            Some(_) => {
+                return unsupported(format!(
+                    "pattern `{}` is not a variant of `{}`",
+                    name, sum.name
+                ))
+            }
+            None => name.clone(),
+        };
+        let Some(tag) = sum.variants.iter().position(|v| v.name == variant_name) else {
+            if matches!(pat, HirPat::Var(_)) && !name.contains('.') {
+                return Ok(None); // a binding of the whole value
+            }
+            return unsupported(format!(
+                "pattern `{}` is not a variant of `{}`",
+                name, sum.name
+            ));
+        };
+        let variant = &sum.variants[tag];
+        let full = format!("{}.{}", sum.name, variant.name);
+        // (field index, sub-pattern)
+        let mut fields: Vec<(usize, &HirPat)> = Vec::new();
+        if variant.named {
+            for sub in subs {
+                let (fname, p) = match sub {
+                    HirPat::Var(sym) => (self.name(*sym).to_string(), sub),
+                    HirPat::Constructor(c) if c.fields.len() == 1 => {
+                        (self.name(c.name).to_string(), &c.fields[0])
+                    }
+                    other => {
+                        return unsupported(format!("field pattern {:?} in `{}`", other, full))
+                    }
+                };
+                let Some(k) = variant.fields.iter().position(|f| f.0 == fname) else {
+                    return unsupported(format!("no field `{}` in variant `{}`", fname, full));
+                };
+                fields.push((k, p));
+            }
+        } else {
+            if subs.len() != variant.fields.len()
+                && !(subs.is_empty() && matches!(pat, HirPat::Var(_)))
+            {
+                return unsupported(format!(
+                    "variant `{}` takes {} value(s), the pattern has {}",
+                    full,
+                    variant.fields.len(),
+                    subs.len()
+                ));
+            }
+            if matches!(pat, HirPat::Var(_)) && !variant.fields.is_empty() {
+                return unsupported(format!(
+                    "variant `{}` takes {} value(s), the pattern has 0",
+                    full,
+                    variant.fields.len()
+                ));
+            }
+            fields.extend(subs.iter().enumerate());
+        }
+        let mut tests: Vec<Code> = Vec::new();
+        for (k, p) in fields {
+            let (_, vty, stored, offset) = variant.fields[k].clone();
+            match p {
+                HirPat::Wildcard => {}
+                HirPat::Var(sym) => {
+                    let local = self.temp(vty.val());
+                    code.extend([
+                        Instruction::LocalGet(value),
+                        load(stored, offset),
+                        Instruction::LocalSet(local),
+                    ]);
+                    scope.insert(*sym, (local, vty));
+                }
+                HirPat::Literal(HirLiteral::Int(n)) if matches!(vty, VTy::Scalar(t) if t.is_int()) =>
+                {
+                    tests.push(vec![
+                        Instruction::LocalGet(value),
+                        load(stored, offset),
+                        Instruction::I64Const(*n),
+                        Instruction::I64Eq,
+                    ]);
+                }
+                HirPat::Literal(HirLiteral::Bool(b)) if vty == VTy::Scalar(Num::Bool) => {
+                    tests.push(vec![
+                        Instruction::LocalGet(value),
+                        load(stored, offset),
+                        Instruction::I32Const(i32::from(*b)),
+                        Instruction::I32Eq,
+                    ]);
+                }
+                other => {
+                    return unsupported(format!("pattern {:?} on a field of `{}`", other, full))
+                }
+            }
+        }
+        code.extend([
+            Instruction::LocalGet(value),
+            load(WasmFieldType::I32, 0),
+            Instruction::I32Const(tag as i32),
+            Instruction::I32Eq,
+        ]);
+        for test in tests {
+            code.extend(test);
+            code.push(Instruction::I32And);
+        }
+        Ok(Some(()))
+    }
+
     /// `Name { f: v, ... }`: every field of the record exactly once, in any
     /// order. Values are evaluated in source order and stored into a fresh
     /// allocation.
     fn emit_record(&mut self, record: &HirRecordExpr, code: &mut Code) -> Result<Ty, WasmError> {
         let name = self.name(record.name).to_string();
+        if let Some(variant) = self.ctx.sum_variant(&name) {
+            let (id, tag) = variant.map_err(WasmError::new)?;
+            return self.emit_variant(id, tag, VariantArgs::Named(&record.fields), code);
+        }
         let Some(id) = self.ctx.record(&name) else {
             return unsupported(format!("record `{}`", name));
         };

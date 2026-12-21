@@ -5862,3 +5862,162 @@ fun reading() -> f64 {
         }
     }
 }
+
+/// Roadmap L1: sum types declared as `gen X { type: enum { ... } }`, with
+/// unit, tuple-like and struct-like variants, built with qualified variant
+/// names and taken apart by `match`.
+mod sum_types {
+    use super::*;
+    use wasmtime::{Engine, Instance, Module, Store};
+
+    const SRC: &str = r#"
+gen Color {
+    type: enum {
+        Red,
+        Green,
+        Blue
+    }
+}
+
+docs {
+    A colour: unit variants only.
+}
+
+gen Shape {
+    type: enum {
+        Circle(i64),
+        Rect { w: i64, h: i64 },
+        Scaled(f64, i64),
+        Empty
+    }
+}
+
+docs {
+    A shape: variants with and without data.
+}
+
+fun color_code(c: Color) -> i64 {
+    match c {
+        Color.Red => 1,
+        Color.Green => 2,
+        _ => 3
+    }
+}
+fun colors() -> i64 {
+    return color_code(Color.Red) * 100 + color_code(Color.Green) * 10 + color_code(Color.Blue)
+}
+fun area(s: Shape) -> i64 {
+    match s {
+        Shape.Circle(r) => r * r * 3,
+        Shape.Rect { h, w } => w * 10 + h,
+        Scaled(_, n) => n,
+        Shape.Empty => 0
+    }
+}
+fun shapes() -> i64 {
+    let a = Shape.Circle(2)
+    let b = Shape.Rect { w: 2, h: 5 }
+    let c = Shape.Scaled(1.5, 7)
+    return area(a) * 1000 + area(b) * 10 + area(c) + area(Shape.Empty)
+}
+fun renamed(s: Shape) -> i64 {
+    match s {
+        Shape.Rect { w: width, h: 5 } => width,
+        Shape.Rect { w: _, h: height } => height * 100,
+        _ => -1
+    }
+}
+fun guarded(s: Shape) -> i64 {
+    match s {
+        Shape.Circle(r) if r > 10 => 1,
+        Shape.Circle(r) => 2,
+        _ => 3
+    }
+}
+fun make(big: bool) -> Shape {
+    if big {
+        return Shape.Circle(20)
+    }
+    return Shape.Rect { w: 3, h: 4 }
+}
+fun through_calls() -> i64 {
+    return guarded(make(true)) * 10 + guarded(Shape.Circle(1)) + renamed(make(false)) * 100
+}
+"#;
+
+    fn instance() -> (Store<()>, Instance) {
+        let file = parse_dol_file(SRC).expect("parse");
+        let mut c = WasmCompiler::new();
+        let wasm = c.compile_file(&file).expect("sum types compile");
+        assert!(
+            c.ast_fallbacks().is_empty(),
+            "sum types must go through the HIR emitter: {:?}",
+            c.ast_fallbacks()
+        );
+        let engine = Engine::default();
+        let module = Module::new(&engine, &wasm).expect("valid module");
+        let mut store = Store::new(&engine, ());
+        let inst = Instance::new(&mut store, &module, &[]).unwrap();
+        (store, inst)
+    }
+
+    fn i(s: &mut Store<()>, inst: &Instance, name: &str) -> i64 {
+        inst.get_typed_func::<(), i64>(&mut *s, name)
+            .unwrap()
+            .call(&mut *s, ())
+            .unwrap()
+    }
+
+    #[test]
+    fn unit_only_enums_declared_in_dol_compile() {
+        let (mut s, inst) = instance();
+        assert_eq!(i(&mut s, &inst, "colors"), 123);
+    }
+
+    #[test]
+    fn payload_variants_construct_and_match() {
+        let (mut s, inst) = instance();
+        // Circle(2) = 12, Rect{2,5} = 25 (fields by name, any order),
+        // Scaled(1.5, 7) = 7 (bare variant name, wildcard), Empty = 0.
+        assert_eq!(i(&mut s, &inst, "shapes"), 12 * 1000 + 25 * 10 + 7);
+    }
+
+    #[test]
+    fn field_patterns_guards_and_calls() {
+        let (mut s, inst) = instance();
+        // guarded(Circle(20)) = 1, guarded(Circle(1)) = 2,
+        // renamed(Rect{3,4}) = 400 (h is not 5, so the second arm).
+        assert_eq!(i(&mut s, &inst, "through_calls"), 1 * 10 + 2 + 400 * 100);
+    }
+
+    #[test]
+    fn bad_variant_use_is_rejected_by_the_hir_emitter() {
+        for (body, why) in [
+            ("let s = Shape.Circle(1, 2)\n    return 0", "takes 1"),
+            ("let s = Shape.Rect { w: 1 }\n    return 0", "missing field"),
+            ("let s = Shape.Oval(1)\n    return 0", "no variant"),
+            (
+                "let s = Shape.Circle(1)\n    match s {\n        Shape.Circle(a, b) => a,\n        _ => 0\n    }",
+                "takes 1",
+            ),
+            (
+                "let s = Shape.Circle(1)\n    match s {\n        Color.Red => 1,\n        _ => 0\n    }",
+                "not a variant of `Shape`",
+            ),
+        ] {
+            let src = format!(
+                "gen Shape {{\n    type: enum {{\n        Circle(i64),\n        Rect {{ w: i64, h: i64 }}\n    }}\n}}\n\ndocs {{\n    A shape.\n}}\n\ngen Color {{\n    type: enum {{\n        Red\n    }}\n}}\n\ndocs {{\n    A colour.\n}}\n\nfun f() -> i64 {{\n    {body}\n}}\n"
+            );
+            let file = parse_dol_file(&src).expect("parse");
+            let mut c = WasmCompiler::new();
+            let _ = c.compile_file(&file);
+            let reason = c
+                .ast_fallbacks()
+                .iter()
+                .find(|(f, _)| f == "f")
+                .map(|(_, r)| r.clone())
+                .unwrap_or_default();
+            assert!(reason.contains(why), "{body}: {reason:?}");
+        }
+    }
+}

@@ -1432,6 +1432,18 @@ impl WasmCompiler {
         // Register gene layouts in dependency order (parents before children)
         self.register_gene_layouts_ordered(&declarations)?;
 
+        // Enums declared in DOL (`gen Color { type: enum { Red, Green } }`):
+        // those without data are i32 discriminants for both emitters.
+        for (name, variants) in sum_type_decls(&declarations) {
+            if variants
+                .iter()
+                .all(|v| v.fields.is_empty() && v.tuple_types.is_empty())
+            {
+                let names = variants.iter().map(|v| v.name.clone()).collect();
+                self.enum_registry.register_enum(name, names);
+            }
+        }
+
         // Extract imports (sex fun without body)
         let mut imports = self.extract_imports(&declarations)?;
         self.host_imports = imports
@@ -1553,6 +1565,40 @@ impl WasmCompiler {
                 enums: self.enum_registry.clone(),
                 ..Default::default()
             };
+            // Sum types (enums with data), before records so a record field
+            // may hold one
+            let sums: Vec<_> = sum_type_decls(&declarations)
+                .into_iter()
+                .filter(|(_, variants)| {
+                    variants
+                        .iter()
+                        .any(|v| !v.fields.is_empty() || !v.tuple_types.is_empty())
+                })
+                .map(|(name, variants)| {
+                    let variants = variants
+                        .iter()
+                        .map(|v| crate::wasm::hir_emit::VariantDecl {
+                            name: v.name.clone(),
+                            named: !v.fields.is_empty(),
+                            fields: if v.fields.is_empty() {
+                                v.tuple_types
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(k, t)| (k.to_string(), lowering.lower_type_expr(t)))
+                                    .collect()
+                            } else {
+                                v.fields
+                                    .iter()
+                                    .map(|(n, t)| (n.clone(), lowering.lower_type_expr(t)))
+                                    .collect()
+                            },
+                        })
+                        .collect();
+                    (name.to_string(), variants)
+                })
+                .collect();
+            hir_module.register_sums(&sums, &lowering.symbols, &env.enums);
+
             // Records (`gen` with typed fields) the HIR emitter can represent
             for decl in &declarations {
                 let crate::ast::Declaration::Gene(gene) = decl else {
@@ -5421,4 +5467,33 @@ mod tests {
         assert_eq!(layout.fields[1].name, "y");
         assert_eq!(layout.fields[1].offset, 8);
     }
+}
+
+/// Sum types declared in DOL: a `gen` whose only field has an inline enum
+/// type (`gen Shape { type: enum { Circle(i64), Rect { w: i64, h: i64 } } }`).
+fn sum_type_decls(
+    declarations: &[crate::ast::Declaration],
+) -> Vec<(&str, &[crate::ast::EnumVariant])> {
+    declarations
+        .iter()
+        .filter_map(|decl| {
+            let crate::ast::Declaration::Gene(gene) = decl else {
+                return None;
+            };
+            let mut fields = gene.statements.iter().filter_map(|s| match s {
+                crate::ast::Statement::HasField(f) => Some(f),
+                _ => None,
+            });
+            let field = fields.next()?;
+            if fields.next().is_some() || gene.extends.is_some() {
+                return None;
+            }
+            match &field.type_ {
+                crate::ast::TypeExpr::Enum { variants } => {
+                    Some((gene.name.as_str(), variants.as_slice()))
+                }
+                _ => None,
+            }
+        })
+        .collect()
 }
