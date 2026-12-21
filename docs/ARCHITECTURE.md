@@ -65,10 +65,10 @@ Two points that are easy to get wrong:
 | `src/lsp/` | Completion-provider library (`completion.rs`). This is **not** an LSP server. |
 | `src/mlir/` | MLIR backend. Stubbed, behind the `mlir` feature, needs MLIR headers, not in CI. |
 | `src/manifest.rs`, `src/system.rs` | Spirit / system manifest parsing |
-| `src/network/`, `src/swarm/` | Hyphal-network modelling modules |
 | `src/bin/` | CLIs (see below) |
 | `dol-abi/` | Host ABI crate: `vm_host_functions()` (15) and the deprecated `standard_host_functions()` (22 `vudo_*` names) |
-| `crates/` | `dol-codegen*`, `dol-macro*`, `dol-reflect`, `dol-exegesis`, `dol-test`, and the local-first `vudo-*` crates. **Not built in CI**, because there is no root `[workspace]`. |
+| `crates/` | `dol-codegen*`, `dol-macro*`, `dol-reflect` and `dol-test`, in their own workspace (`crates/Cargo.toml`), tested by the `dol-* crates` CI job. |
+| `archive/` | Code kept for its ideas but not built: the local-first `vudo-*` crates and what used them (`archive/local-first/`), and the hyphal network and swarm simulations (`archive/compiler-sims/`). |
 | `llvm-backend/` | LLVM native backend and `dol-native` CLI. Beta, separate workspace, not in CI. See [native-compilation.md](native-compilation.md). |
 | `dol/` | Self-hosting bootstrap sources (10 `.dol` files). They parse, but the generated crate does not compile. Self-hosting is **not** working. |
 

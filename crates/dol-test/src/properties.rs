@@ -17,14 +17,24 @@
 //!
 //! ```rust
 //! use dol_test::properties::*;
+//! use dol_test::TestResult;
 //!
-//! let mut state_a = CrdtState::new();
-//! let mut state_b = CrdtState::new();
+//! // A grow-only maximum: merge keeps the larger value.
+//! #[derive(Clone, PartialEq, Debug)]
+//! struct MaxCounter(u64);
 //!
-//! // Apply operations...
+//! impl Mergeable for MaxCounter {
+//!     fn merge(&mut self, other: &Self) -> TestResult<()> {
+//!         self.0 = self.0.max(other.0);
+//!         Ok(())
+//!     }
+//!     fn replica_id(&self) -> String {
+//!         "a".into()
+//!     }
+//! }
 //!
 //! // Test commutativity
-//! assert!(verify_commutativity(&state_a, &state_b));
+//! assert!(verify_commutativity(&MaxCounter(3), &MaxCounter(5)));
 //! ```
 
 use crate::TestResult;

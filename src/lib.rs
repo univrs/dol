@@ -63,8 +63,6 @@
 //! - [`mcp`]: Model Context Protocol server (requires `serde` feature)
 //! - [`mlir`]: MLIR code generation backend (requires `mlir` feature)
 //! - [`wasm`]: WebAssembly compilation and runtime (requires `wasm-compile` or `wasm-runtime`)
-//! - [`network`]: Hyphal-inspired network topology and resource discovery
-//! - [`swarm`]: Agent swarm coordination using hyphal patterns
 
 #![warn(missing_docs)]
 #![warn(rustdoc::missing_crate_level_docs)]
@@ -95,10 +93,6 @@ pub mod validator;
 pub mod manifest;
 // System manifest parsing
 pub mod system;
-
-// Hyphal network modules
-pub mod network;
-pub mod swarm;
 
 // Spirit REPL (interactive evaluation)
 pub mod repl;
@@ -178,15 +172,6 @@ pub use sex::{
     file_sex_context, is_sex_file, EffectTracker, FileContext, LintResult, SexContext,
     SexLintError, SexLintWarning, SexLinter,
 };
-
-// Network module re-exports
-pub use network::{
-    Edge, GrowthParams, GrowthSimulator, NodeId, ResourceExplorer, ResourceGradient, ResourceType,
-    Topology, TopologyMetrics,
-};
-
-// Swarm module re-exports
-pub use swarm::{AgentRole, HyphalAgent, HyphalSwarm, SwarmMessage, SwarmMetrics};
 
 // REPL module re-exports
 pub use repl::{
