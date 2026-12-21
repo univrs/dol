@@ -5,7 +5,7 @@
 Version: **0.2.0**. Its state hash is SHA-256, written in DOL with the integer bit built-ins (RFC 0004 D3a). Version 0.1.0 used a placeholder digest.
 
 ```bash
-./build.sh            # hello.dol -> hello.wasm (dol's `vudo compile`)
+./build.sh            # hello.dol -> hello.wasm (`dol compile`)
 ./build.sh --check    # fail if hello.wasm differs from what dol emits now
 ```
 

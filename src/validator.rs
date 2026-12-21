@@ -113,7 +113,8 @@ impl ValidationResult {
 /// Options for validation.
 #[derive(Debug, Clone, Default)]
 pub struct ValidationOptions {
-    /// Enable type checking for DOL 2.0 expressions.
+    /// Type-check the whole declaration, including undefined type names.
+    /// `fun` bodies are checked either way.
     pub typecheck: bool,
 }
 
@@ -149,11 +150,12 @@ pub fn validate_declarations(
     options: &ValidationOptions,
     other_types: &HashSet<String>,
 ) -> Vec<ValidationResult> {
-    let ctx = if options.typecheck {
-        TypeContext::for_file(file, other_types)
-    } else {
-        TypeContext::default()
-    };
+    let mut ctx = TypeContext::for_file(file, other_types);
+    if !options.typecheck {
+        // `fun` bodies are always checked and see the file's signatures;
+        // undefined type names are reported only with `typecheck`.
+        ctx.known_types = None;
+    }
     file.declarations
         .iter()
         .map(|decl| validate_in_context(decl, options, &ctx))
@@ -187,9 +189,12 @@ fn validate_in_context(
         Declaration::Const(_) | Declaration::SexVar(_) => {} // Constants and SexVars are validated by type checking
     }
 
-    // DOL 2.0 Type checking (if enabled)
+    // DOL 2.0 type checking: the whole declaration with `typecheck`,
+    // otherwise only `fun` bodies (Lean plan L0.7).
     if options.typecheck {
         validate_types(decl, ctx, &mut result);
+    } else {
+        validate_function_bodies(decl, ctx, &mut result);
     }
 
     result
@@ -205,8 +210,9 @@ fn validate_in_context(
 ///
 /// A `ValidationResult` containing any errors or warnings.
 ///
-/// Note: This does not include type checking by default.
-/// Use [`validate_with_options`] with `typecheck: true` for DOL 2.0 type validation.
+/// `fun` bodies are always type-checked. Use [`validate_with_options`] with
+/// `typecheck: true` to check the rest of a declaration (field defaults,
+/// rules, undefined type names) as well.
 pub fn validate(decl: &Declaration) -> ValidationResult {
     validate_with_options(decl, &ValidationOptions::default())
 }
@@ -912,6 +918,41 @@ fn validate_types(decl: &Declaration, ctx: &TypeContext, result: &mut Validation
     }
 
     flush_type_errors(&mut checker, result, span);
+}
+
+/// Type-checks the `fun` bodies of a declaration: a top-level function, or the
+/// methods of a gen, trait, rule or system (Lean plan L0.7). Runs without
+/// `ValidationOptions::typecheck`. Unresolved names are `Unknown` in the
+/// gradual checker, so only definite mismatches are reported.
+fn validate_function_bodies(decl: &Declaration, ctx: &TypeContext, result: &mut ValidationResult) {
+    let mut checker = TypeChecker::gradual();
+    for (name, ty) in &ctx.globals {
+        checker.bind(name.clone(), ty.clone());
+    }
+    match decl {
+        Declaration::Function(f) => validate_function_types(f, &mut checker, ctx, result),
+        Declaration::Gene(Gen { statements, .. })
+        | Declaration::Trait(Trait { statements, .. })
+        | Declaration::Constraint(Rule { statements, .. })
+        | Declaration::System(System { statements, .. }) => {
+            // Fields and sibling functions are visible inside method bodies.
+            for stmt in statements {
+                match stmt {
+                    Statement::HasField(field) => {
+                        checker.bind(field.name.clone(), Type::primitive_or_unknown(&field.type_))
+                    }
+                    Statement::Function(f) => checker.bind(f.name.clone(), function_type(f)),
+                    _ => {}
+                }
+            }
+            for stmt in statements {
+                if let Statement::Function(f) = stmt {
+                    validate_function_types(f, &mut checker, ctx, result);
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Moves the checker's accumulated errors into `result`.
