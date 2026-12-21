@@ -17,6 +17,7 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 - `metadol::VERSION`, the crate version, for run records and `vudo version --full`.
 
 ### Changed
+- The `wasm-runtime` feature runs on wasmtime 36.0.25, the same as the VUDO VM (univrs/vudo #43), up from 21. `wasmparser` moves to 0.236 to match. The native reference host in `worlds/host/native` moves from 27 to 36 too, and its cube and orrery hashes are unchanged (roadmap step V1).
 - Generic parameters on `gen` and `trait` declarations are kept, not skipped: the new `Gen::type_params` and `Trait::type_params` fields hold them, and lowering carries them, and those of functions and gen methods, into HIR. Code that builds `Gen` or `Trait` with a struct literal must add `type_params: None`.
 - The compiler's own compile/run/check/repl tool is installed as `dol`, no longer as `vudo` (feature `vudo` unchanged). `vudo` is now only the VUDO CLI from univrs/vudo (roadmap step C1).
 - The validator type-checks every `fun` body by default, so plain `dol-check` rejects `return "hello" + true` from a function that returns `i64` (Lean plan L0.7, roadmap step L2). Only definite mismatches are reported: names the checker cannot resolve, such as imported functions, stay unknown. Field defaults, rules and undefined type names are still checked only with `--typecheck`. No result in `examples/` changes.
@@ -26,6 +27,9 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 ### Removed
 - `metadol::network` and `metadol::swarm` (the hyphal topology, growth and swarm simulations) and their re-exports (`Topology`, `GrowthSimulator`, `HyphalSwarm` and others). Nothing in the compiler used them. They are in `archive/compiler-sims/` (roadmap step L11).
 
+
+### Fixed
+- `tests/dol_cli_smoke.rs` (was `vudo_cli_smoke.rs`) runs the `dol` binary. It still named `vudo`, which #106 renamed, so it no longer compiled with `--features vudo`. No CI job builds tests with that feature.
 
 ## [0.8.5] - 2026-12-20
 
