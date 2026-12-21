@@ -95,6 +95,12 @@ See `docs/roadmap.md` for detailed phase breakdown:
 - **Phase 3**: Documentation (tutorials, examples)
 - **Phase 4**: Community (release, contributing)
 
+## Contracts and proofs
+
+- Write the contract, `law` or `rule` first, then the code or proof that meets it.
+- Never weaken a contract, law or rule to get a proof or a build through. If one is wrong, say so and change it on purpose, in its own commit.
+- Never call something proved or verified unless `docs/TRUSTED_BASE.md` supports the claim. The Lean gate already refuses `sorry` and extra axioms.
+
 ## Agent Coordination
 
 ### Specialist Agents
