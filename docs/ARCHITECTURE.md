@@ -2,6 +2,7 @@
 
 > Describes crate `dol` 0.8.2 (library `metadol`), syntax era v0.8 "Clarity", Rust edition 2021, MSRV 1.84.
 > For verified status, test counts and known gaps, see [DOL-STATUS-2026-11.md](DOL-STATUS-2026-11.md).
+> Build order: [DOL platform maturity roadmap](dol-platform-maturity-roadmap-2026-12-21.md) (2026-12-21), six phases and 44 steps across DOL, DOLOS, the CLI tools and VUDO VM.
 > This document replaces an earlier v0.8.0 architecture reference. That version listed files that do not exist,
 > claimed a `logos`-based lexer, gave stale test counts, and described the WASM path as going through HIR.
 
