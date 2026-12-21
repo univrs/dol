@@ -30,8 +30,8 @@ const HEADER_V1: u32 = 1;
 /// log-record → kernel-input mapping) and its presentation (resources,
 /// camera, packet). Everything else is the [`Runtime`].
 pub trait Content: Sized {
-    /// `VCIL` version this Spirit writes ([`log::VERSION_1`] or
-    /// [`log::VERSION_2`]).
+    /// `VCIL` version this Spirit writes ([`log::VERSION_1`],
+    /// [`log::VERSION_2`] or [`log::VERSION_3`], which can hold events).
     const LOG_VERSION: u16;
 
     /// A fresh world at tick 0. Must be identical in every host and in
@@ -412,6 +412,20 @@ impl<C: Content, H: Imports> Runtime<C, H> {
     /// Records still queued for replay.
     pub fn replay_pending(&self) -> usize {
         self.replay.len() - self.replay_next
+    }
+
+    /// Record a VCIL v3 event at the current committed tick (roadmap V2).
+    /// SUCCESS; INVALID_ARGUMENT for a kind without bit 15, an unknown
+    /// event kind or a field the kind does not allow; RESOURCE_UNAVAILABLE
+    /// when the log is v1/v2 or full (a refused event past the cap is
+    /// counted in `dropped`).
+    pub fn record_event(&mut self, kind: u16, aux: u16, subject: u32, value: [i32; 3]) -> i32 {
+        let rec = LogRecord::event(self.world.tick(), kind, aux, subject, value);
+        match self.log.push_event(&rec) {
+            Ok(()) => SUCCESS,
+            Err(log::EventError::NotAnEvent | log::EventError::Invalid) => INVALID_ARGUMENT,
+            Err(log::EventError::NoEventLog | log::EventError::Full) => RESOURCE_UNAVAILABLE,
+        }
     }
 
     /// The `VCIL` kernel-input log.

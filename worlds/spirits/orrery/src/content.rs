@@ -3,7 +3,7 @@
 
 use spirit_runtime::godcam::{self, GodCamera, MIN_SCALE_PER_METRE};
 use spirit_runtime::input::{hid, kind as ev, Event};
-use spirit_runtime::log::{LogRecord, VERSION_2};
+use spirit_runtime::log::{LogRecord, VERSION_3};
 use spirit_runtime::status::{NOT_FOUND, SUCCESS};
 use spirit_runtime::{mesh, Content, Gpu, Keys};
 use world_kernel::render::{
@@ -89,7 +89,7 @@ impl Orrery {
 }
 
 impl Content for Orrery {
-    const LOG_VERSION: u16 = VERSION_2;
+    const LOG_VERSION: u16 = VERSION_3;
 
     fn new_world() -> World {
         world::new_world()

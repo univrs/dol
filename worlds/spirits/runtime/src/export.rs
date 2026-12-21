@@ -101,6 +101,25 @@ macro_rules! export_spirit {
             pub extern "C" fn input_log_len() -> i32 {
                 with(0, |s| len(s.input_log().len()))
             }
+            /// Optional world.core.v1 export (VCIL v3, roadmap V2): the VM
+            /// records a host-side event (rule result, norm refusal) at
+            /// the current committed tick. A §10.5 status.
+            #[no_mangle]
+            pub extern "C" fn vcil_record_event(
+                kind: i32,
+                aux: i32,
+                subject: i32,
+                v0: i32,
+                v1: i32,
+                v2: i32,
+            ) -> i32 {
+                let (Ok(kind), Ok(aux)) = (u16::try_from(kind), u16::try_from(aux)) else {
+                    return INVALID_ARGUMENT;
+                };
+                with($crate::status::RESOURCE_UNAVAILABLE, |s| {
+                    s.record_event(kind, aux, subject as u32, [v0, v1, v2])
+                })
+            }
             /// Replay the VCIL log in scratch[..len] on the next ticks.
             #[no_mangle]
             pub extern "C" fn set_replay(n: i32) -> i32 {

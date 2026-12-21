@@ -291,6 +291,7 @@ fn c01_imports_and_exports_are_exact() {
             "snapshot_ptr",
             "state_hash_ptr",
             "tick",
+            "vcil_record_event",
             "world_id_ptr",
             "world_tick"
         ]
