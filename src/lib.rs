@@ -69,6 +69,10 @@
 #![warn(missing_docs)]
 #![warn(rustdoc::missing_crate_level_docs)]
 
+/// The version of this crate (`dol` on crates.io), e.g. for run records and
+/// `vudo version --full`.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub mod ast;
 pub mod codegen;
 pub mod error;

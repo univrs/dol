@@ -40,7 +40,7 @@ pub fun ratio(x: u64) -> u64 {
 }
 ```
 
-Two results differ from 0.8.3: `u64` values are unsigned in `/`, `%` and comparisons, and `&&`/`||` evaluate their right side only when needed. `vudo compile --deny-fallback` lists any function that still needs the old code generator. See [CHANGELOG.md](CHANGELOG.md#084---2026-12-20).
+Two results differ from 0.8.3: `u64` values are unsigned in `/`, `%` and comparisons, and `&&`/`||` evaluate their right side only when needed. `dol compile --deny-fallback` lists any function that still needs the old code generator. See [CHANGELOG.md](CHANGELOG.md#084---2026-12-20).
 
 ### The VUDO host ABI
 
@@ -107,7 +107,7 @@ The library is imported as `metadol`, not `dol`.
 | `wasm-runtime` | WASM execution via `wasmtime` (native only) |
 | `wasm` | `wasm-compile` + `wasm-runtime` |
 | `mlir`, `wasm-mlir` | Experimental MLIR backend. Needs MLIR/LLVM development headers; not built in CI |
-| `vudo` | The `vudo` binary. Requires `--features vudo`. |
+| `vudo` | The `dol` binary (`dol compile`, `dol run`, `dol check`, `dol repl`). Up to 0.8.5 it was named `vudo`; the VUDO CLI in univrs/vudo is now the only `vudo`. |
 
 ---
 
@@ -372,7 +372,7 @@ let optimized = pipeline.run_all(decls)?;
 | `dol-build` (Spirit → Rust → WASM) | Experimental | Fails on the example Spirits |
 | LLVM native backend (`llvm-backend/`) | Beta | Separate crate, not published, not in CI; needs a manual LLVM 18 setup |
 | MLIR backend (`mlir` feature) | Experimental | Largely stubs; not in CI |
-| `vudo` binary | Builds | With `--features vudo` |
+| `dol` binary | Builds | With `--features vudo` |
 | Automerge codegen (`crates/dol-codegen-rust`) | Experimental | Separate unpublished crate, not wired into any CLI |
 | Self-hosting (`dol/*.dol`) | Not working | The sources parse, but the generated Rust crate does not compile |
 

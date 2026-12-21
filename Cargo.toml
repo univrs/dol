@@ -73,9 +73,11 @@ name = "wasm-stress-test"
 path = "src/bin/wasm-stress-test.rs"
 required-features = ["cli", "wasm"]
 
+# The compiler's own compile/run/check/repl tool. Not named `vudo`: that is
+# the VUDO CLI in univrs/vudo.
 [[bin]]
-name = "vudo"
-path = "src/bin/vudo.rs"
+name = "dol"
+path = "src/bin/dol.rs"
 required-features = ["vudo"]
 
 [features]

@@ -2,7 +2,7 @@
 // Version 0.2.0: SHA-256 state hash written in DOL (RFC 0004 D3a).
 //
 // Compiled directly to WASM by `dol` (Track B), with no Rust:
-//   vudo compile hello.dol -o hello.wasm      (or ./build.sh)
+//   dol compile hello.dol -o hello.wasm       (or ./build.sh)
 //
 // Guest contract (worlds/abi/vudo-world-v1.toml, world.core.v1):
 //   init() -> i32            once after instantiation; 0 = SUCCESS

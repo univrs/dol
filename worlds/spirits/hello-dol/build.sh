@@ -11,7 +11,7 @@ root=$(cd "$here/../../.." && pwd)
 out=$(mktemp)
 trap 'rm -f "$out"' EXIT
 
-cargo run --quiet --manifest-path "$root/Cargo.toml" --features vudo --bin vudo -- \
+cargo run --quiet --manifest-path "$root/Cargo.toml" --features vudo --bin dol -- \
   --quiet compile "$here/hello.dol" -o "$out"
 
 if [ "${1:-}" = "--check" ]; then
