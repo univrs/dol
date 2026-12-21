@@ -499,6 +499,30 @@ jobs:
 
 
 
+  # Roadmap L11: the dol-* crates beside the compiler, in their own
+  # workspace (crates/Cargo.toml). tests/crates_workspace.rs fails if a
+  # crate under crates/ is not a member or this job stops testing them.
+  crates:
+    name: dol-* crates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            crates/target
+          key: ${{ runner.os }}-crates-cargo-${{ hashFiles('crates/**/Cargo.toml', 'Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-crates-cargo-
+      - name: Build and test the dol-* workspace
+        working-directory: crates
+        run: cargo test --workspace
+
   coverage:
 
     name: Code Coverage
