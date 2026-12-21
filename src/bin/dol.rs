@@ -1,4 +1,8 @@
-//! vudo - VUDO Spirit runtime and toolchain
+//! dol - compile, run and check DOL Spirits
+//!
+//! Installed as `dol` with `--features vudo`. The VUDO CLI (`vudo build`,
+//! `vudo run`, `vudo publish`, ...) lives in univrs/vudo; this tool is the
+//! compiler's own (roadmap step C1: one `vudo` command).
 //!
 //! A unified CLI for compiling, running, and checking DOL spirits.
 //!
@@ -6,14 +10,14 @@
 //!
 //! ```bash
 //! # Run a WASM spirit
-//! vudo run counter.wasm
-//! vudo run counter.wasm -f add_numbers -a '[3, 4]'
+//! dol run counter.wasm
+//! dol run counter.wasm -f add_numbers -a '[3, 4]'
 //!
 //! # Compile DOL to WASM
-//! vudo compile counter.dol -o counter.wasm
+//! dol compile counter.dol -o counter.wasm
 //!
 //! # Type-check DOL files
-//! vudo check counter.dol
+//! dol check counter.dol
 //! ```
 
 use clap::{Parser, Subcommand};
@@ -22,10 +26,10 @@ use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-/// VUDO Spirit runtime and toolchain
+/// Compile, run and check DOL Spirits
 #[derive(Parser, Debug)]
-#[command(name = "vudo")]
-#[command(author, version, about = "VUDO Spirit runtime and toolchain")]
+#[command(name = "dol")]
+#[command(author, version, about = "Compile, run and check DOL Spirits")]
 #[command(propagate_version = true)]
 struct Cli {
     #[command(subcommand)]

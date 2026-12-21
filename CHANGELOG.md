@@ -11,6 +11,12 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 
 ## [Unreleased]
 
+### Changed
+- The compiler's own compile/run/check/repl tool is installed as `dol`, no longer as `vudo` (feature `vudo` unchanged). `vudo` is now only the VUDO CLI from univrs/vudo (roadmap step C1).
+
+### Added
+- `metadol::VERSION`, the crate version, for run records and `vudo version --full`.
+
 ## [0.8.5] - 2026-12-20
 
 ### Fixed

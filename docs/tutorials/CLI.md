@@ -29,22 +29,21 @@ Known limitations in 0.8.2:
   `dol-check --typecheck` passes ill-typed functions.
 - `dol-build` fails on all 9 example Spirits in `examples/spirits/`.
 
-## The `vudo` binary (feature `vudo`)
+## The `dol` binary (feature `vudo`)
 
-> **Status: does not compile in 0.8.2.** `cargo build --features vudo --bin vudo` fails with a
-> non-exhaustive `match` at `src/bin/vudo.rs:553` (`EvalResult::SpiritLoaded` is not covered).
-> The working VUDO VM and `vudo` CLI that run DOL-compiled Spirits live in the separate
-> [univrs/vudo](https://github.com/univrs/vudo) repository, which depends on `dol = "0.8.2"`.
+Named `vudo` up to dol 0.8.5. The VUDO CLI in univrs/vudo is now the only `vudo`.
 
-For reference, `src/bin/vudo.rs` defines this interface. None of it can be run until the build error
-is fixed:
+> The VUDO VM and the `vudo` CLI that build, run, test and publish Spirits live in
+> [univrs/vudo](https://github.com/univrs/vudo). This `dol` tool is the compiler's own.
+
+`src/bin/dol.rs` defines this interface:
 
 | Command | Arguments and flags |
 |---|---|
-| `vudo run <file.wasm>` | `-f/--function <name>`, `-a/--args <json array>`, `--memory <pages>` (default 16), `--trace` |
-| `vudo compile <file.dol>` | `-o/--output <file>`, `--optimize`, `--debug` |
-| `vudo check <paths...>` | `-r/--recursive`, `--strict`, `--json` |
-| `vudo repl` | `-l/--load <file>`, `--tree-shake`, `--optimize`, `--session <name>` |
+| `dol run <file.wasm>` | `-f/--function <name>`, `-a/--args <json array>`, `--memory <pages>` (default 16), `--trace` |
+| `dol compile <file.dol>` | `-o/--output <file>`, `--optimize`, `--debug` |
+| `dol check <paths...>` | `-r/--recursive`, `--strict`, `--json` |
+| `dol repl` | `-l/--load <file>`, `--tree-shake`, `--optimize`, `--session <name>` |
 | global | `-v/--verbose`, `-q/--quiet`, `-h/--help`, `-V/--version` |
 
-`vudo check` runs parsing and validation only. Like `dol-check`, it does not enforce types.
+`dol check` runs parsing and validation only. Like `dol-check`, it does not enforce types.
