@@ -478,19 +478,46 @@ impl<'a> Parser<'a> {
             }
         }
 
-        // Skip visibility modifier
+        // Visibility modifier, kept on the declaration (roadmap L1). Any
+        // other `pub(...)` scope (crate, super) is accepted as `pub`.
+        let mut visibility = Visibility::Private;
         if self.current.kind == TokenKind::Pub {
             self.advance();
-            // Skip optional (spirit) or (parent)
+            visibility = Visibility::Public;
             if self.current.kind == TokenKind::LeftParen {
                 self.advance(); // (
-                self.advance(); // spirit/parent
+                match self.current.lexeme.as_str() {
+                    "spirit" => visibility = Visibility::PubSpirit,
+                    "parent" => visibility = Visibility::PubParent,
+                    _ => {}
+                }
+                self.advance(); // spirit/parent/...
                 if self.current.kind == TokenKind::RightParen {
                     self.advance(); // )
                 }
             }
         }
 
+        let mut decl = self.parse_declaration_body(collected_attributes)?;
+        if visibility != Visibility::Private {
+            match &mut decl {
+                Declaration::Gene(d) => d.visibility = visibility,
+                Declaration::Trait(d) => d.visibility = visibility,
+                Declaration::Constraint(d) => d.visibility = visibility,
+                Declaration::System(d) => d.visibility = visibility,
+                Declaration::Function(d) => d.visibility = visibility,
+                Declaration::Const(d) => d.visibility = visibility,
+                Declaration::Evolution(_) | Declaration::SexVar(_) => {}
+            }
+        }
+        Ok(decl)
+    }
+
+    /// The declaration after any attributes and visibility modifier.
+    fn parse_declaration_body(
+        &mut self,
+        collected_attributes: Vec<String>,
+    ) -> Result<Declaration, ParseError> {
         match self.current.kind {
             TokenKind::Gene | TokenKind::Gen => self.parse_gene(),
             // type is an alias for gene (v0.3.0)

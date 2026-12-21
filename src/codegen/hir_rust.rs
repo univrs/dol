@@ -378,6 +378,13 @@ impl HirRustCodegen {
                 let op_str = self.gen_unop(un.op);
                 format!("({}{})", op_str, o)
             }
+            HirExpr::Cast(cast) => {
+                format!(
+                    "({} as {})",
+                    self.gen_expr(&cast.expr),
+                    self.gen_type(&cast.ty)
+                )
+            }
             HirExpr::Call(call) => {
                 let f = self.gen_expr(&call.func);
                 let args_str: Vec<_> = call.args.iter().map(|a| self.gen_expr(a)).collect();

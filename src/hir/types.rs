@@ -239,6 +239,8 @@ pub enum HirExpr {
     Binary(Box<HirBinaryExpr>),
     /// Unary operation
     Unary(Box<HirUnaryExpr>),
+    /// Type cast (`expr as ty`)
+    Cast(Box<HirCastExpr>),
     /// Function call
     Call(Box<HirCallExpr>),
     /// Method call
@@ -322,6 +324,15 @@ pub enum HirBinaryOp {
     And,
     /// Logical or
     Or,
+}
+
+/// Type cast: `expr as ty` (roadmap L1).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HirCastExpr {
+    /// The value being converted
+    pub expr: HirExpr,
+    /// The target type
+    pub ty: HirType,
 }
 
 /// Unary expression.

@@ -570,6 +570,9 @@ impl<'a, 'b> HirVisitor for DeclarationValidator<'a, 'b> {
             HirExpr::Unary(un) => {
                 self.visit_expr(&un.operand);
             }
+            HirExpr::Cast(cast) => {
+                self.visit_expr(&cast.expr);
+            }
             HirExpr::Call(call) => {
                 self.visit_expr(&call.func);
                 for arg in &call.args {
