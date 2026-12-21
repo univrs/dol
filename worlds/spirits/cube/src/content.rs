@@ -222,6 +222,16 @@ mod tests {
 
     type Spirit = Runtime<Cube, FakeHost>;
 
+    /// The cube writes VCIL v1, which cannot hold events (roadmap V2).
+    #[test]
+    fn a_v1_log_refuses_events() {
+        let mut s = Spirit::init(FakeHost::default()).unwrap();
+        let before = s.input_log().to_vec();
+        let status = s.record_event(spirit_runtime::log::EVENT_RULE_VIOLATION, 0, 0, [0; 3]);
+        assert_eq!(status, spirit_runtime::status::RESOURCE_UNAVAILABLE);
+        assert_eq!(s.input_log(), before);
+    }
+
     #[test]
     fn accumulator_clamps_and_limits_catch_up() {
         let mut s = Spirit::init(FakeHost::default()).unwrap();

@@ -420,6 +420,7 @@ fn o01_imports_and_exports_are_exact() {
             "snapshot_ptr",
             "state_hash_ptr",
             "tick",
+            "vcil_record_event",
             "world_id_ptr",
             "world_tick"
         ]
@@ -488,13 +489,63 @@ fn o03_render_denied_or_unavailable_gives_same_hash() {
     }
 }
 
+/// Roadmap V2: the VM records a host-side event through the optional
+/// `vcil_record_event` export; it lands at the committed tick, replay
+/// (headless and in-guest) skips it, and a bad kind changes nothing.
+#[test]
+fn o04b_vcil_record_event_from_the_host() {
+    use spirit_runtime::log::{self, EVENT_RULE_FAILURE, EVENT_RULE_VIOLATION, KIND_SPAWN};
+    let (mut o, _) = run(CapabilityPolicy::grant_all(), &[], 0);
+    let rec = |o: &mut Orrery, kind: u16, aux: i32, subject: i32| {
+        let f = o
+            .instance
+            .get_typed_func::<(i32, i32, i32, i32, i32, i32), i32>(
+                &mut o.store,
+                "vcil_record_event",
+            )
+            .unwrap();
+        f.call(&mut o.store, (i32::from(kind), aux, subject, 0, 0, 0))
+            .unwrap()
+    };
+    assert_eq!(rec(&mut o, EVENT_RULE_VIOLATION, 0, 2), 0);
+    assert_eq!(rec(&mut o, EVENT_RULE_FAILURE, 1, 0), 0);
+    let log_before = o.input_log();
+    assert_eq!(rec(&mut o, KIND_SPAWN, 0, 0), -2, "INVALID_ARGUMENT");
+    assert_eq!(rec(&mut o, EVENT_RULE_VIOLATION, 70000, 0), -2);
+    assert_eq!(o.input_log(), log_before, "refused events change nothing");
+
+    let d = log::decode(&log_before).expect("v3 log");
+    let got: Vec<_> = d
+        .events
+        .iter()
+        .map(|e| (e.tick, e.kind, e.aux, e.subject()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (FINAL_TICK, EVENT_RULE_VIOLATION, 0, 2),
+            (FINAL_TICK, EVENT_RULE_FAILURE, 1, 0)
+        ]
+    );
+    let world = orrery_spirit::replay(&log_before).expect("replay skips events");
+    assert_eq!(world.state_hash().0, o.hash());
+    let mut r = Orrery::boot(CapabilityPolicy::grant_all(), &[]);
+    r.put_scratch(&log_before);
+    assert_eq!(r.call1("set_replay", log_before.len() as i32), 0);
+    while r.world_tick() < FINAL_TICK {
+        assert_eq!(r.call("tick"), 0);
+    }
+    assert_eq!(r.hash(), o.hash());
+}
+
 #[test]
 fn o04_headless_and_in_guest_replay_of_the_log() {
     let (mut o, _) = run(CapabilityPolicy::grant_all(), &[], 0);
     let log = o.input_log();
-    // VCIL v2: 48-byte header + one 32-byte record per committed tick.
+    // VCIL v3: 48-byte header + one 32-byte record per committed tick
+    // (no events were recorded in this run).
     assert_eq!(&log[0..4], b"VCIL");
-    assert_eq!(u16::from_le_bytes([log[4], log[5]]), 2);
+    assert_eq!(u16::from_le_bytes([log[4], log[5]]), 3);
     assert_eq!(log.len(), 48 + 32 * FINAL_TICK as usize);
     // Headless native replay (x86-64 vs wasm32, bit for bit).
     let world = orrery_spirit::replay(&log).expect("log replays");

@@ -48,7 +48,8 @@ gen cube.manifest {
     "init", "tick", "frame", "state_hash_ptr", "world_tick",
     "snapshot", "snapshot_ptr", "scratch_ptr", "restore",
     "input_log_ptr", "input_log_len", "set_replay",
-    "set_focus", "inspect", "inspect_ptr", "render_status", "world_id_ptr"
+    "set_focus", "inspect", "inspect_ptr", "render_status", "world_id_ptr",
+    "vcil_record_event"
   ]
   has capabilities: Vec<string> = ["world_time", "world_input", "world_render"]
 }

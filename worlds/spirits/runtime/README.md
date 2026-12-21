@@ -5,11 +5,11 @@ Shared runtime for world Spirits (RFC 0003 P5). A world Spirit is a `vudo_world_
 | Module | Provides |
 |---|---|
 | `spirit` | `Content` trait; `Runtime<C, H>`: the guest-owned §3.5 fixed-step loop in `frame()`, input polling, VCIL logging, snapshot / restore / in-guest replay, packet submission, capability-failure behaviour |
-| `export` | `export_spirit!(Type)`: the 18 `world.core.v1` exports, including the optional `world_id_ptr` (wasm32 only) |
+| `export` | `export_spirit!(Type)`: the 19 `world.core.v1` exports, including the optional `world_id_ptr` and `vcil_record_event` (wasm32 only) |
 | `wasm` | the six `vudo_world_v1` imports (wasm32 only) |
 | `host` | `Imports` (the host calls) and `Gpu` (mesh/material creation), so `Runtime` also runs natively against `fake::FakeHost` |
 | `input` | `host_input_poll` decoding, `InputEvent` kinds, HID usage IDs, held `Keys` |
-| `log` | `VCIL` kernel-input log, v1 and v2 |
+| `log` | `VCIL` kernel-input log, v1, v2 and v3 (event records) |
 | `replay` | headless replay (`replay`, `replay_from(snapshot, log)`) for native hosts and tests |
 | `inspect` | InspectorFrame v1 encoder |
 | `mesh` | MeshDesc/MaterialDesc builders: cube, ground quad, icosphere, `rgba8` |
@@ -77,6 +77,7 @@ Every pointer stays valid until the next call into the guest. Exports must not b
 | `restore` | `(len: i32) -> i32` | Restores the snapshot in `scratch[..len]`, all-or-nothing. −2 if malformed, foreign or the hash mismatches; −5 for an unsupported version. On success the log restarts at the restored tick + 1, any replay is cancelled, and the content drops stale references. |
 | `input_log_ptr`, `input_log_len` | `() -> i32` | the VCIL log since `init` (or since the last `restore`) |
 | `set_replay` | `(len: i32) -> i32` | Decodes the VCIL log in `scratch[..len]`. The following ticks consume its records instead of live input until it runs out. Records at or before the committed tick are skipped, and the next one must be for the next tick. −2 for a malformed or foreign log, a gap, or a newer version. |
+| `vcil_record_event` | `(kind, aux, subject, v0, v1, v2: i32) -> i32` | optional (roadmap V2): appends a v3 event record at the committed tick, for the VM's rule results and norm refusals. 0; −2 for a kind without bit 15, an unknown event kind or a field the kind does not allow; −3 when the log is v1/v2 or full (a refused event past the cap counts in `dropped`). Never changes the hash. |
 | `set_focus` | `(index: i32, generation: i32) -> i32` | Presentation: the camera follows the entity. `(0xFFFFFFFF, 0)` clears it. −10 for a dead entity. Never changes the hash. |
 | `inspect` | `() -> i32` | builds the InspectorFrame and returns its length; never changes the hash |
 | `inspect_ptr` | `() -> i32` | bytes of the last InspectorFrame |
@@ -89,7 +90,7 @@ Imports, all `vudo_world_v1`: `host_time_monotonic_us`, `host_input_poll`, `host
 ```text
 Header (48 bytes)
   0  [u8;4]  magic "VCIL"
-  4  u16     version        1 or 2
+  4  u16     version        1, 2 or 3
   6  u16     record_size = 32
   8  u32     record_count
  12  u32     dropped        records not stored after 2^20; replay requires 0
@@ -103,6 +104,24 @@ Record (32 bytes at 48 + 32·i)
  20  i32[3]  vector         spawn: position; set_velocity: velocity (Q16.16);
                             move: [intent bits, speed Q16.16, 0]; none: 0
 ```
+
+**v3 event records** (roadmap V2). A record whose `kind` has bit 15 set is an event, never kernel input: replay skips it, and it does not count toward consecutive ticks. Events follow the input record of the tick they belong to, any number per tick, in the order recorded; an event before the first input record has tick 0. They count toward the cap and `dropped` like other records.
+
+```text
+  0  u64     tick           the committed tick it belongs to
+  8  u16     kind           0x8001 rule_violation, 0x8002 rule_failure,
+                            0x8003 norm_refusal, 0x8004 obligation_missed,
+                            0x8005 observable
+ 10  u16     aux            rule_failure: 1 trap, 2 out of fuel, 3 bad return
+                            value; norm_refusal: status code; else 0
+ 12  u32     subject        rule_*: index among the module's `dol_rule.`
+                            exports in byte order; norm_*: world ABI function
+                            index; observable: an id the Spirit chooses
+ 16  u32     reserved = 0
+ 20  i32[3]  value          observable payload; else 0
+```
+
+Spirits record their own observables with `Runtime::record_event`; the VM records rule results and refusals through `vcil_record_event`. The orrery writes v3; the cube stays on v1, so it refuses events (−3). A replay driver compares the events of the original and regenerated logs, in order, and fails on the first difference.
 
 Records map to `InputRecord { tick, player: [0xC0; 32], sequence: 0, command }` through the Spirit's `inputs`. A log from `init` starts at tick 1. A log after `restore` to tick N starts at N + 1 and replays with `replay_from(Some(snapshot), log)`. Decoding rejects wrong magic, version or size, a wrong length, `dropped ≠ 0`, unknown kinds, kinds beyond the version, and nonzero reserved fields. Replay also rejects a foreign `world_id`, tick gaps, and ticks the kernel rejects.
 

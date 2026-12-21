@@ -27,7 +27,7 @@ pub mod world_dol {
 
 pub use spirit_runtime::status;
 
-/// Headless replay of a `VCIL` v2 orrery log.
+/// Headless replay of a `VCIL` orrery log (v2, or v3 with event records).
 pub fn replay(log: &[u8]) -> Result<world_kernel::World, spirit_runtime::replay::ReplayError> {
     spirit_runtime::replay::replay::<content::Orrery>(log)
 }
