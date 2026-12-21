@@ -12,6 +12,7 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 ## [Unreleased]
 
 ### Added
+- A `prop` type, kept apart from `bool` (Lean plan L0.6, roadmap step L2). `forall`, `exists` and `implies` are props, and `&&`, `||` and `!` give a prop when an operand is one. A `bool` may be used where a `prop` is expected; a `prop` becomes a `bool` only through `decide(...)`, and the error says so. Rust, TypeScript and JSON Schema output treat a `prop` as a boolean.
 - `metadol::VERSION`, the crate version, for run records and `vudo version --full`.
 
 ### Changed
@@ -22,6 +23,7 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 
 ### Removed
 - `metadol::network` and `metadol::swarm` (the hyphal topology, growth and swarm simulations) and their re-exports (`Topology`, `GrowthSimulator`, `HyphalSwarm` and others). Nothing in the compiler used them. They are in `archive/compiler-sims/` (roadmap step L11).
+
 
 ## [0.8.5] - 2026-12-20
 

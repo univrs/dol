@@ -38,6 +38,10 @@ pub enum Type {
 
     /// Boolean type
     Bool,
+    /// Proposition (Lean plan L0.6): what `forall`, `exists`, `implies` and
+    /// laws state. A `Bool` is accepted where a `Prop` is expected; a `Prop`
+    /// becomes a `Bool` only through `decide(...)`.
+    Prop,
 
     /// 8-bit signed integer
     Int8,
@@ -163,6 +167,7 @@ impl Type {
             TypeExpr::Named(name) => match name.as_str() {
                 "Void" => Type::Void,
                 "Bool" => Type::Bool,
+                "Prop" | "prop" => Type::Prop,
                 "Int8" => Type::Int8,
                 "Int16" => Type::Int16,
                 "Int32" => Type::Int32,
@@ -237,7 +242,7 @@ impl Type {
     pub fn primitive_or_unknown(expr: &TypeExpr) -> Type {
         match Type::from_type_expr(expr) {
             t if t.is_numeric() => t,
-            t @ (Type::Bool | Type::String | Type::Void) => t,
+            t @ (Type::Bool | Type::Prop | Type::String | Type::Void) => t,
             _ => Type::Unknown,
         }
     }
@@ -249,11 +254,35 @@ impl Type {
     }
 }
 
+/// Explains a `Prop` found where a `Bool` is needed (Lean plan L0.6).
+fn prop_hint(expected: &Type, actual: &Type) -> &'static str {
+    if *expected == Type::Bool && *actual == Type::Prop {
+        "; a prop becomes a bool only through decide(...)"
+    } else {
+        ""
+    }
+}
+
+/// Whether a logical operand is a truth value: `Bool`, `Prop`, or not yet known.
+fn is_truth(ty: &Type) -> bool {
+    matches!(ty, Type::Bool | Type::Prop) || ty.is_indeterminate()
+}
+
+/// The result of a logical operator: `Prop` if any operand is one.
+fn truth_join(types: &[&Type]) -> Type {
+    if types.iter().any(|t| **t == Type::Prop) {
+        Type::Prop
+    } else {
+        Type::Bool
+    }
+}
+
 impl std::fmt::Display for Type {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Type::Void => write!(f, "Void"),
             Type::Bool => write!(f, "Bool"),
+            Type::Prop => write!(f, "Prop"),
             Type::Int8 => write!(f, "Int8"),
             Type::Int16 => write!(f, "Int16"),
             Type::Int32 => write!(f, "Int32"),
@@ -345,7 +374,12 @@ impl TypeError {
     /// Creates a type mismatch error.
     pub fn mismatch(expected: Type, actual: Type) -> Self {
         Self {
-            message: format!("type mismatch: expected {}, found {}", expected, actual),
+            message: format!(
+                "type mismatch: expected {}, found {}{}",
+                expected,
+                actual,
+                prop_hint(&expected, &actual)
+            ),
             expected: Some(expected),
             actual: Some(actual),
         }
@@ -689,26 +723,35 @@ impl TypeChecker {
             }
             // Logic expressions
             Expr::Forall(forall_expr) => {
-                // Forall expressions have type Bool (they are propositions)
-                self.infer(&forall_expr.body)?;
-                Ok(Type::Bool)
+                let body = self.infer(&forall_expr.body)?;
+                if !is_truth(&body) {
+                    self.error(TypeError::new(format!(
+                        "forall body must be Bool or Prop, found {}",
+                        body
+                    )));
+                }
+                Ok(Type::Prop)
             }
             Expr::Exists(exists_expr) => {
-                // Exists expressions have type Bool (they are propositions)
-                self.infer(&exists_expr.body)?;
-                Ok(Type::Bool)
+                let body = self.infer(&exists_expr.body)?;
+                if !is_truth(&body) {
+                    self.error(TypeError::new(format!(
+                        "exists body must be Bool or Prop, found {}",
+                        body
+                    )));
+                }
+                Ok(Type::Prop)
             }
             Expr::Implies { left, right, .. } => {
-                // Implication requires both sides to be Bool
                 let left_type = self.infer(left)?;
                 let right_type = self.infer(right)?;
-                if left_type != Type::Bool || right_type != Type::Bool {
+                if !is_truth(&left_type) || !is_truth(&right_type) {
                     self.error(TypeError::new(format!(
-                        "implication requires Bool, found {} and {}",
+                        "implication requires Bool or Prop, found {} and {}",
                         left_type, right_type
                     )));
                 }
-                Ok(Type::Bool)
+                Ok(Type::Prop)
             }
             // Sex block - enter sex context, infer type, exit context
             Expr::SexBlock(Block {
@@ -816,7 +859,9 @@ impl TypeChecker {
                 }
             }
             UnaryOp::Not => {
-                if operand_type != Type::Bool {
+                if operand_type == Type::Prop {
+                    Ok(Type::Prop)
+                } else if operand_type != Type::Bool {
                     let err = TypeError::new(format!(
                         "logical not requires Bool, found {}",
                         operand_type
@@ -912,15 +957,15 @@ impl TypeChecker {
                         "logical operators require Bool, found {} and {}",
                         left_type, right_type
                     ));
-                    // Only report the operand that is known not to be Bool.
-                    let bad = [&left_type, &right_type]
-                        .into_iter()
-                        .any(|t| *t != Type::Bool && !t.is_indeterminate());
-                    if !self.gradual || bad {
+                    // Only report an operand that is known not to be a truth
+                    // value; a Prop operand makes the result a Prop.
+                    let bad = [&left_type, &right_type].into_iter().any(|t| !is_truth(t));
+                    let prop = left_type == Type::Prop || right_type == Type::Prop;
+                    if bad || (!self.gradual && !prop) {
                         self.error(err);
                     }
                 }
-                Ok(Type::Bool)
+                Ok(truth_join(&[&left_type, &right_type]))
             }
 
             // Pipe operator: a |> f means f(a)
@@ -1054,13 +1099,13 @@ impl TypeChecker {
 
             // Logical implication
             BinaryOp::Implies => {
-                if left_type != Type::Bool || right_type != Type::Bool {
+                if !is_truth(&left_type) || !is_truth(&right_type) {
                     self.error(TypeError::new(format!(
-                        "implication requires Bool, found {} and {}",
+                        "implication requires Bool or Prop, found {} and {}",
                         left_type, right_type
                     )));
                 }
-                Ok(Type::Bool)
+                Ok(Type::Prop)
             }
 
             // Range operator
@@ -1080,6 +1125,28 @@ impl TypeChecker {
 
     /// Infers type for function calls.
     fn infer_call(&mut self, function: &Expr, args: &[Expr]) -> Result<Type, TypeError> {
+        // `decide(p)`: the one way from a Prop to a Bool (Lean plan L0.6),
+        // unless a user binding shadows the name.
+        if let Expr::Identifier(name) = function {
+            if name == "decide" && self.env.lookup(name).is_none() {
+                if args.len() != 1 {
+                    self.error(TypeError::new(format!(
+                        "decide takes 1 argument, found {}",
+                        args.len()
+                    )));
+                }
+                for arg in args {
+                    let ty = self.infer(arg)?;
+                    if !is_truth(&ty) {
+                        self.error(TypeError::new(format!(
+                            "decide requires Bool or Prop, found {}",
+                            ty
+                        )));
+                    }
+                }
+                return Ok(Type::Bool);
+            }
+        }
         let func_type = self.infer(function)?;
 
         match func_type {
@@ -1102,8 +1169,11 @@ impl TypeChecker {
                     let arg_type = self.infer(arg)?;
                     if !self.types_compatible(&arg_type, param) {
                         self.error(TypeError::new(format!(
-                            "argument {} has type {}, expected {}",
-                            i, arg_type, param
+                            "argument {} has type {}, expected {}{}",
+                            i,
+                            arg_type,
+                            param,
+                            prop_hint(param, &arg_type)
                         )));
                     }
                 }
@@ -1408,8 +1478,10 @@ impl TypeChecker {
                 if let Some(expected) = self.return_type.clone() {
                     if !self.types_compatible(&actual, &expected) {
                         self.error(TypeError::new(format!(
-                            "return type mismatch: expected {}, found {}",
-                            expected, actual
+                            "return type mismatch: expected {}, found {}{}",
+                            expected,
+                            actual,
+                            prop_hint(&expected, &actual)
                         )));
                     }
                 }
@@ -1456,6 +1528,9 @@ impl TypeChecker {
             (Type::Error, _) | (_, Type::Error) => true,
             (Type::Var(a), Type::Var(b)) => a == b,
             (a, b) if a == b => true,
+            // Lean plan L0.6: a Bool may stand where a Prop is expected
+            // (the first type is the actual one), never the reverse.
+            (Type::Bool, Type::Prop) => true,
             // Numeric coercion
             (a, b) if a.is_numeric() && b.is_numeric() => true,
             // Generic types
