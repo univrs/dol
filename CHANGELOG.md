@@ -13,15 +13,17 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 
 ### Added
 - A `prop` type, kept apart from `bool` (Lean plan L0.6, roadmap step L2). `forall`, `exists` and `implies` are props, and `&&`, `||` and `!` give a prop when an operand is one. A `bool` may be used where a `prop` is expected; a `prop` becomes a `bool` only through `decide(...)`, and the error says so. Rust, TypeScript and JSON Schema output treat a `prop` as a boolean.
-
-### Changed
-- The validator type-checks every `fun` body by default, so plain `dol-check` rejects `return "hello" + true` from a function that returns `i64` (Lean plan L0.7, roadmap step L2). Only definite mismatches are reported: names the checker cannot resolve, such as imported functions, stay unknown. Field defaults, rules and undefined type names are still checked only with `--typecheck`. No result in `examples/` changes.
+- `metadol::VERSION`, the crate version, for run records and `vudo version --full`.
 
 ### Changed
 - The compiler's own compile/run/check/repl tool is installed as `dol`, no longer as `vudo` (feature `vudo` unchanged). `vudo` is now only the VUDO CLI from univrs/vudo (roadmap step C1).
+- The validator type-checks every `fun` body by default, so plain `dol-check` rejects `return "hello" + true` from a function that returns `i64` (Lean plan L0.7, roadmap step L2). Only definite mismatches are reported: names the checker cannot resolve, such as imported functions, stay unknown. Field defaults, rules and undefined type names are still checked only with `--typecheck`. No result in `examples/` changes.
+- The ten local-first `vudo-*` crates, `dol-exegesis` (built on `vudo-state`) and the directories that only used them (`apps/gen-registry`, `benchmarks`, `examples/vudo-storage`, `prototypes/eg-walker-dol`, `tests/integration`) moved to `archive/local-first/`. No CI job built them.
+- The other eight `dol-*` crates form a workspace in `crates/`, tested by a new CI job. Three of their tests that had broken without anyone noticing are fixed: two used DOL syntax the parser no longer accepts, and a doctest named a type that does not exist.
 
-### Added
-- `metadol::VERSION`, the crate version, for run records and `vudo version --full`.
+### Removed
+- `metadol::network` and `metadol::swarm` (the hyphal topology, growth and swarm simulations) and their re-exports (`Topology`, `GrowthSimulator`, `HyphalSwarm` and others). Nothing in the compiler used them. They are in `archive/compiler-sims/` (roadmap step L11).
+
 
 ## [0.8.5] - 2026-12-20
 

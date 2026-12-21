@@ -500,7 +500,8 @@ impl ExegesisReference {
     ///
     /// For inline exegesis, returns the string directly.
     /// For CRDT-backed exegesis, this returns a placeholder message.
-    /// Use the dol-exegesis crate to retrieve the actual content.
+    /// The CRDT store that held the content (`dol-exegesis`) is archived in
+    /// `archive/local-first/crates/dol-exegesis`.
     pub fn text(&self) -> &str {
         match self {
             ExegesisReference::Inline(text) => text,
