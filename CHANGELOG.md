@@ -15,6 +15,7 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 - Generic functions parse: `fun id<T>(x: T) -> T`, with bounds (`K: Hash + Eq`) and defaults (Lean plan L0.8, roadmap step L2). `examples/spirits/chemistry/lib.dol` and `physics/lib.dol` parse for the first time.
 - A `prop` type, kept apart from `bool` (Lean plan L0.6, roadmap step L2). `forall`, `exists` and `implies` are props, and `&&`, `||` and `!` give a prop when an operand is one. A `bool` may be used where a `prop` is expected; a `prop` becomes a `bool` only through `decide(...)`, and the error says so. Rust, TypeScript and JSON Schema output treat a `prop` as a boolean.
 - `metadol::VERSION`, the crate version, for run records and `vudo version --full`.
+- Records in free functions compile through the HIR emitter (roadmap step L1): `Point { y: 2, x: 1 }` (fields by name, in any order, each exactly once), `p.x`, `p.x = 7`, and records as parameters and results. Records are references: a copy of `p` sees writes through `p`. Fields may be `i64`, `u64`, `f64`, `bool`, `string` or an enum; a record with an `i32`/`f32` field, a nested record or `extends` still takes the old path. HIR has a new `HirExpr::Record`, in place of a call to the type with the field values in source order (which lost the names).
 - VCIL v3 event records (roadmap V2): a log record whose `kind` has bit 15 set is an event (rule violation, rule failure, norm refusal, missed obligation, observable) at a committed tick, never kernel input; replay skips it. Spirits record their own with `Runtime::record_event`, and the VM records rule results and refusals through the new optional `vcil_record_event` export (world.core.v1, additive). The orrery writes v3 logs; the cube stays on v1 and refuses events. `cube.wasm` and `orrery.wasm` are rebuilt with the new export; their state hashes are unchanged.
 - `as` casts compile to WASM between `i64`, `u64`, `f64` and `bool`, with Rust's `as` meaning: integer casts keep the bits, float to integer truncates toward zero and saturates (NaN is 0), `bool` is 0 or 1 (roadmap step L1). Casting to `bool` or from a string is an error. Casts to `i8`..`u32` and `f32` are errors until sized integers wrap at their width. HIR has a new `HirExpr::Cast`, in place of a call to a function named `cast`.
 
@@ -26,15 +27,13 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 - The ten local-first `vudo-*` crates, `dol-exegesis` (built on `vudo-state`) and the directories that only used them (`apps/gen-registry`, `benchmarks`, `examples/vudo-storage`, `prototypes/eg-walker-dol`, `tests/integration`) moved to `archive/local-first/`. No CI job built them.
 - The other eight `dol-*` crates form a workspace in `crates/`, tested by a new CI job. Three of their tests that had broken without anyone noticing are fixed: two used DOL syntax the parser no longer accepts, and a doctest named a type that does not exist.
 
-### Fixed
-- `pub` before a top-level `fun`, `gen`, `trait`, `rule`, `system` or `const` was parsed and then dropped, so every declaration was private in the AST and HIR. It is now kept, including `pub(spirit)` and `pub(parent)` (roadmap step L1). Rust output now writes `pub` where the source does.
-
 ### Removed
 - `metadol::network` and `metadol::swarm` (the hyphal topology, growth and swarm simulations) and their re-exports (`Topology`, `GrowthSimulator`, `HyphalSwarm` and others). Nothing in the compiler used them. They are in `archive/compiler-sims/` (roadmap step L11).
 
-
 ### Fixed
+- `pub` before a top-level `fun`, `gen`, `trait`, `rule`, `system` or `const` was parsed and then dropped, so every declaration was private in the AST and HIR. It is now kept, including `pub(spirit)` and `pub(parent)` (roadmap step L1). Rust output now writes `pub` where the source does.
 - `tests/dol_cli_smoke.rs` (was `vudo_cli_smoke.rs`) runs the `dol` binary. It still named `vudo`, which #106 renamed, so it no longer compiled with `--features vudo`. No CI job builds tests with that feature.
+- A function with a record parameter (`fun f(p: Point)`) no longer fails the whole module with "Unsupported type for WASM compilation".
 
 ## [0.8.5] - 2026-12-20
 
