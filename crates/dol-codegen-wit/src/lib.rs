@@ -19,6 +19,7 @@
 //!
 //! // Create a Gen with CRDT annotations
 //! let gen = Gen {
+//!     type_params: None,
 //!     visibility: Visibility::Public,
 //!     name: "ChatMessage".to_string(),
 //!     extends: None,
