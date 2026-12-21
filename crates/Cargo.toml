@@ -1,0 +1,17 @@
+# The dol-* crates beside the compiler (roadmap L11). Its own workspace, so
+# the published `dol` package at the repo root, its lock file and its CI are
+# unchanged. CI: the "dol-* crates" job in .github/workflows/ci.yml.
+# tests/crates_workspace.rs (repo root) fails if a directory here is not a
+# member.
+[workspace]
+resolver = "2"
+members = [
+    "dol-codegen",
+    "dol-codegen-rust",
+    "dol-codegen-wasm",
+    "dol-codegen-wit",
+    "dol-macro",
+    "dol-macro-proc",
+    "dol-reflect",
+    "dol-test",
+]

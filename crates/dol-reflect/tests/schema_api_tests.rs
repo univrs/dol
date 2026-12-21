@@ -163,8 +163,8 @@ system univrs.orchestrator @ 1.0.0 {
   requires node.discovery >= 0.0.1
   requires identity.cryptographic >= 0.1.0
 
-  nodes discover peers via gossip
-  all operations are authenticated
+  node has discovery.gossip
+  operation has authentication
 }
 
 exegesis {
@@ -197,7 +197,7 @@ evo container.lifecycle @ 0.0.2 > 0.0.1 {
 
   deprecates container is hibernated
 
-  removes "container is frozen"
+  removes container.frozen
 
   because "workload migration requires state preservation"
 }

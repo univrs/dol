@@ -11,6 +11,13 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 
 ## [Unreleased]
 
+### Removed
+- `metadol::network` and `metadol::swarm` (the hyphal topology, growth and swarm simulations) and their re-exports (`Topology`, `GrowthSimulator`, `HyphalSwarm` and others). Nothing in the compiler used them. They are in `archive/compiler-sims/` (roadmap step L11).
+
+### Changed
+- The ten local-first `vudo-*` crates, `dol-exegesis` (built on `vudo-state`) and the directories that only used them (`apps/gen-registry`, `benchmarks`, `examples/vudo-storage`, `prototypes/eg-walker-dol`, `tests/integration`) moved to `archive/local-first/`. No CI job built them.
+- The other eight `dol-*` crates form a workspace in `crates/`, tested by a new CI job. Three of their tests that had broken without anyone noticing are fixed: two used DOL syntax the parser no longer accepts, and a doctest named a type that does not exist.
+
 ## [0.8.5] - 2026-12-20
 
 ### Fixed
