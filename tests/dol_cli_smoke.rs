@@ -1,4 +1,5 @@
-//! Smoke tests for the `vudo` binary (requires the `vudo` feature).
+//! Smoke tests for the `dol` binary (requires the `vudo` feature; named
+//! `vudo` up to dol 0.8.5).
 //!
 //! Guards against the binary silently failing to compile (e.g. a new
 //! `EvalResult` variant not handled in the REPL loop).
@@ -6,13 +7,13 @@
 
 use std::process::{Command, Stdio};
 
-fn vudo() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_vudo"))
+fn dol() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_dol"))
 }
 
 #[test]
-fn vudo_help_lists_subcommands() {
-    let out = vudo().arg("--help").output().expect("run vudo --help");
+fn dol_help_lists_subcommands() {
+    let out = dol().arg("--help").output().expect("run dol --help");
     assert!(out.status.success());
     let stdout = String::from_utf8_lossy(&out.stdout);
     for sub in ["run", "compile", "check", "repl"] {
@@ -21,12 +22,12 @@ fn vudo_help_lists_subcommands() {
 }
 
 #[test]
-fn vudo_repl_exits_cleanly_on_eof() {
-    let out = vudo()
+fn dol_repl_exits_cleanly_on_eof() {
+    let out = dol()
         .arg("repl")
         .stdin(Stdio::null())
         .output()
-        .expect("run vudo repl");
+        .expect("run dol repl");
     assert!(
         out.status.success(),
         "stderr: {}",
