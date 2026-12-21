@@ -231,6 +231,7 @@ mod tests {
     #[test]
     fn test_has_personal_fields() {
         let gen = Gen {
+            type_params: None,
             visibility: Visibility::default(),
             name: "UserProfile".to_string(),
             extends: None,
@@ -281,6 +282,7 @@ mod tests {
     #[test]
     fn test_generate_gdpr_delete_method() {
         let gen = Gen {
+            type_params: None,
             visibility: Visibility::default(),
             name: "UserProfile".to_string(),
             extends: None,

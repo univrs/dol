@@ -9,6 +9,7 @@ use dol_codegen::{generate, CodegenContext, Target};
 #[test]
 fn test_end_to_end_rust_generation() {
     let gen = Gen {
+        type_params: None,
         visibility: Visibility::Public,
         name: "user.profile".to_string(),
         extends: None,
@@ -77,6 +78,7 @@ fn test_end_to_end_rust_generation() {
 #[test]
 fn test_end_to_end_typescript_generation() {
     let gen = Gen {
+        type_params: None,
         visibility: Visibility::Public,
         name: "todo.item".to_string(),
         extends: None,
@@ -136,6 +138,7 @@ fn test_end_to_end_typescript_generation() {
 #[test]
 fn test_end_to_end_all_targets() {
     let gen = Gen {
+        type_params: None,
         visibility: Visibility::Public,
         name: "Message".to_string(),
         extends: None,
@@ -177,6 +180,7 @@ fn test_end_to_end_all_targets() {
 #[test]
 fn test_multiple_declarations() {
     let gen1 = Gen {
+        type_params: None,
         visibility: Visibility::Public,
         name: "Point".to_string(),
         extends: None,
@@ -205,6 +209,7 @@ fn test_multiple_declarations() {
     };
 
     let gen2 = Gen {
+        type_params: None,
         visibility: Visibility::Public,
         name: "Line".to_string(),
         extends: None,
@@ -250,6 +255,7 @@ fn test_multiple_declarations() {
 #[test]
 fn test_context_configuration() {
     let gen = Gen {
+        type_params: None,
         visibility: Visibility::Public,
         name: "Test".to_string(),
         extends: None,

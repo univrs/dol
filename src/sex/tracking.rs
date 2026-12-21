@@ -115,6 +115,7 @@ impl Effect {
 /// let mut tracker = EffectTracker::new();
 ///
 /// let gene = Gen {
+///     type_params: None,
 ///     name: "test.gene".to_string(),
 ///     extends: None,
 ///     statements: vec![],
@@ -434,6 +435,7 @@ mod tests {
         let mut tracker = EffectTracker::new();
 
         let gene = Gen {
+            type_params: None,
             visibility: Visibility::default(),
             name: "io.gene".to_string(),
             extends: None,

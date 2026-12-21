@@ -221,6 +221,7 @@ mod tests {
 
     fn create_test_gen() -> Gen {
         Gen {
+            type_params: None,
             visibility: Visibility::default(),
             name: "test.gene".to_string(),
             extends: None,

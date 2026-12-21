@@ -65,6 +65,7 @@ fn test_large_ast_handling() {
     }
 
     let gene = Gen {
+        type_params: None,
         visibility: Visibility::default(),
         extends: None,
         name: "LargeGene".to_string(),
@@ -263,6 +264,7 @@ exegesis {
 #[test]
 fn test_no_statements() {
     let gene = Gen {
+        type_params: None,
         visibility: Visibility::default(),
         extends: None,
         name: "Empty".to_string(),
@@ -312,6 +314,7 @@ fn test_invalid_syntax_doesnt_panic() {
 fn test_malformed_type_expr() {
     // Test that malformed type expressions don't cause issues
     let gene = Gen {
+        type_params: None,
         visibility: Visibility::default(),
         extends: None,
         name: "Test".to_string(),
@@ -449,6 +452,7 @@ fn test_registry_size_limits() {
 #[test]
 fn test_visibility_preserved() {
     let gene = Gen {
+        type_params: None,
         visibility: Visibility::Public,
         extends: None,
         name: "Test".to_string(),
@@ -498,6 +502,7 @@ exegesis {
 fn test_codegen_with_missing_types() {
     // Test code generation with unknown types
     let gene = Gen {
+        type_params: None,
         visibility: Visibility::default(),
         extends: None,
         name: "Test".to_string(),

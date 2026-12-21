@@ -11,6 +11,7 @@ use dol_codegen::{
 
 fn create_test_gen_with_crdt() -> Gen {
     Gen {
+        type_params: None,
         visibility: Visibility::Public,
         name: "chat.message".to_string(),
         extends: None,

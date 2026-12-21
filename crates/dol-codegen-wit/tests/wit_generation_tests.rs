@@ -36,6 +36,7 @@ fn create_gen_with_crdt(
         .collect();
 
     Gen {
+        type_params: None,
         visibility: Visibility::Public,
         name: name.to_string(),
         extends: None,
@@ -236,6 +237,7 @@ fn test_mv_register_strategy() {
 #[test]
 fn test_complex_nested_types() {
     let gen = Gen {
+        type_params: None,
         visibility: Visibility::Public,
         name: "ComplexType".to_string(),
         extends: None,
@@ -289,6 +291,7 @@ fn test_complex_nested_types() {
 #[test]
 fn test_all_integer_types() {
     let gen = Gen {
+        type_params: None,
         visibility: Visibility::Public,
         name: "IntegerTypes".to_string(),
         extends: None,
@@ -502,6 +505,7 @@ fn test_no_serialization_functions() {
 #[test]
 fn test_option_type() {
     let gen = Gen {
+        type_params: None,
         visibility: Visibility::Public,
         name: "WithOption".to_string(),
         extends: None,

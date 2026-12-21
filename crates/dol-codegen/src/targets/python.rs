@@ -207,6 +207,7 @@ mod tests {
     #[test]
     fn test_generate_simple_gen() {
         let gen = Gen {
+            type_params: None,
             visibility: Visibility::Public,
             name: "Point".to_string(),
             extends: None,

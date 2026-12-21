@@ -112,6 +112,7 @@ fn gen_strategy() -> impl Strategy<Value = Gen> {
         prop::string::string_regex("[a-zA-Z0-9 .!?,]{10,200}").unwrap(),
     )
         .prop_map(|(name, statements, exegesis)| Gen {
+            type_params: None,
             visibility: Visibility::default(),
             extends: None,
             name,
@@ -220,6 +221,7 @@ proptest! {
         exegesis in prop::string::string_regex("[a-zA-Z0-9 .!?,]{50,500}").unwrap()
     ) {
         let gene = Gen {
+            type_params: None,
             visibility: Visibility::default(),
             extends: None,
             name,
@@ -513,6 +515,7 @@ fn stress_test_large_schemas() {
         exegesis in prop::string::string_regex("[a-zA-Z0-9 .]{100,1000}").unwrap()
     )| {
         let gene = Gen {
+            type_params: None,
             visibility: Visibility::default(),
             extends: None,
             name,

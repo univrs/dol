@@ -3861,6 +3861,7 @@ mod tests {
     #[test]
     fn test_generate_gene_struct() {
         let gene = Gen {
+            type_params: None,
             visibility: crate::ast::Visibility::default(),
             name: "container.exists".to_string(),
             extends: None,
@@ -3891,6 +3892,7 @@ mod tests {
     #[test]
     fn test_generate_trait() {
         let trait_decl = Trait {
+            type_params: None,
             visibility: crate::ast::Visibility::default(),
             name: "container.lifecycle".to_string(),
             statements: vec![
@@ -4974,6 +4976,7 @@ mod tests {
     fn test_gen_file() {
         let gen = RustCodegen::new();
         let gene = Gen {
+            type_params: None,
             visibility: crate::ast::Visibility::default(),
             name: "TestStruct".to_string(),
             extends: None,
@@ -4990,6 +4993,7 @@ mod tests {
     fn test_gen_file_with_hashmap() {
         let gen = RustCodegen::new();
         let gene = Gen {
+            type_params: None,
             visibility: crate::ast::Visibility::default(),
             name: "TestStruct".to_string(),
             extends: None,
@@ -5021,6 +5025,7 @@ mod tests {
     fn test_gen_imports() {
         let gen = RustCodegen::new();
         let gene = Gen {
+            type_params: None,
             visibility: crate::ast::Visibility::default(),
             name: "TestStruct".to_string(),
             extends: None,

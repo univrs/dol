@@ -19,6 +19,7 @@
 //!
 //! // Create a Gen with CRDT annotations
 //! let gen = Gen {
+//!     type_params: None,
 //!     visibility: Visibility::Public,
 //!     name: "ChatMessage".to_string(),
 //!     extends: None,
@@ -324,6 +325,7 @@ mod tests {
 
     fn create_simple_gen(name: &str, field_name: &str, field_type: &str) -> Gen {
         Gen {
+            type_params: None,
             visibility: Visibility::Public,
             name: name.to_string(),
             extends: None,
@@ -343,6 +345,7 @@ mod tests {
 
     fn create_crdt_gen() -> Gen {
         Gen {
+            type_params: None,
             visibility: Visibility::Public,
             name: "ChatMessage".to_string(),
             extends: None,

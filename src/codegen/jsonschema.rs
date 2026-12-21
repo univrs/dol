@@ -652,6 +652,7 @@ mod tests {
     #[test]
     fn test_generate_gene_schema() {
         let gene = Gen {
+            type_params: None,
             visibility: Visibility::default(),
             name: "container.exists".to_string(),
             extends: None,
@@ -684,6 +685,7 @@ mod tests {
     #[test]
     fn test_generate_trait_with_refs() {
         let trait_decl = Trait {
+            type_params: None,
             visibility: Visibility::default(),
             name: "container.lifecycle".to_string(),
             statements: vec![Statement::Uses {

@@ -33,6 +33,21 @@ impl LoweringContext {
         })
     }
 
+    /// Lowers generic parameters, keeping every name and bound (Lean plan L0.8).
+    fn lower_type_params(&mut self, params: Option<&ast::TypeParams>) -> Vec<HirTypeParam> {
+        params
+            .map(|tp| {
+                tp.params
+                    .iter()
+                    .map(|p| HirTypeParam {
+                        name: self.intern(&p.name),
+                        bounds: p.bounds.iter().map(|b| self.lower_type_expr(b)).collect(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// Lower a gene declaration to HIR
     pub fn lower_gene(&mut self, gene: &ast::Gen) -> HirDecl {
         let name = self.intern(&gene.name);
@@ -46,7 +61,7 @@ impl LoweringContext {
             id: self.fresh_id(),
             name,
             visibility: gene.visibility,
-            type_params: vec![],
+            type_params: self.lower_type_params(gene.type_params.as_ref()),
             body: HirTypeDef::Gene(statements),
         })
     }
@@ -72,7 +87,7 @@ impl LoweringContext {
             id: self.fresh_id(),
             name,
             visibility: trait_decl.visibility,
-            type_params: vec![],
+            type_params: self.lower_type_params(trait_decl.type_params.as_ref()),
             bounds: vec![],
             items,
         })
@@ -82,20 +97,7 @@ impl LoweringContext {
     pub fn lower_function_decl(&mut self, func: &ast::FunctionDecl) -> HirFunctionDecl {
         let name = self.intern(&func.name);
 
-        // Lower type parameters
-        let type_params: Vec<HirTypeParam> = func
-            .type_params
-            .as_ref()
-            .map(|tp| {
-                tp.params
-                    .iter()
-                    .map(|p| HirTypeParam {
-                        name: self.intern(&p.name),
-                        bounds: p.bounds.iter().map(|b| self.lower_type_expr(b)).collect(),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let type_params = self.lower_type_params(func.type_params.as_ref());
 
         // Lower parameters
         let params: Vec<HirParam> = func
@@ -233,6 +235,7 @@ mod tests {
     fn test_lower_gene() {
         let mut ctx = LoweringContext::new();
         let gene = ast::Gen {
+            type_params: None,
             visibility: ast::Visibility::default(),
             name: "container.exists".to_string(),
             extends: None,

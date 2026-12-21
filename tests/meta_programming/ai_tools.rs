@@ -429,6 +429,7 @@ exegesis {
 #[test]
 fn test_typescript_idioms() {
     let gene = Gen {
+        type_params: None,
         visibility: Visibility::default(),
         extends: None,
         name: "Test".to_string(),
