@@ -5535,3 +5535,176 @@ mod one_emitter {
         check(&[(source, vec![i(2)], "1"), (source, vec![i(3)], "0")]);
     }
 }
+
+/// Roadmap L1: `as` casts between `i64`, `u64`, `f64` and `bool`, emitted by
+/// the HIR emitter with Rust's `as` semantics (expected values are computed
+/// with Rust's `as`). Sized integers come with L1b.
+mod casts {
+    use super::*;
+    use wasmtime::{Engine, Instance, Module, Store};
+
+    const SRC: &str = r#"
+fun f_to_i() -> i64 {
+    let x: f64 = 3.7
+    return x as i64
+}
+fun neg_f_to_i() -> i64 {
+    let x: f64 = -3.7
+    return x as i64
+}
+fun nan_to_i() -> i64 {
+    let z: f64 = 0.0
+    let x: f64 = z / z
+    return x as i64
+}
+fun huge_to_i() -> i64 {
+    let x: f64 = 1000000000000000000000000000000.0
+    return x as i64
+}
+fun neg_huge_to_i() -> i64 {
+    let x: f64 = -1000000000000000000000000000000.0
+    return x as i64
+}
+fun neg_f_to_u() -> u64 {
+    let x: f64 = -1.0
+    return x as u64
+}
+fun huge_to_u() -> u64 {
+    let x: f64 = 1000000000000000000000000000000.0
+    return x as u64
+}
+fun i_to_f() -> f64 {
+    let n: i64 = -7
+    return n as f64
+}
+fun u_to_f() -> f64 {
+    let n: i64 = -1
+    let u: u64 = n as u64
+    return u as f64
+}
+fun i_to_u_bits() -> u64 {
+    let n: i64 = -1
+    return n as u64
+}
+fun u_compares_unsigned() -> bool {
+    let n: i64 = -1
+    let u: u64 = n as u64
+    return u > 5
+}
+fun b_to_i() -> i64 {
+    let b: bool = true
+    return b as i64
+}
+fun b_to_f() -> f64 {
+    let b: bool = false
+    return b as f64
+}
+fun same_type() -> i64 {
+    let n: i64 = 42
+    return n as i64
+}
+"#;
+
+    fn compile(src: &str) -> Result<WasmCompiler, String> {
+        let file = parse_dol_file(src).expect("parse");
+        let mut c = WasmCompiler::new();
+        c.compile_file(&file).map_err(|e| e.message)?;
+        Ok(c)
+    }
+
+    fn instance() -> (Store<()>, Instance) {
+        let file = parse_dol_file(SRC).expect("parse");
+        let mut c = WasmCompiler::new();
+        let wasm = c.compile_file(&file).expect("casts compile");
+        assert!(
+            c.ast_fallbacks().is_empty(),
+            "casts must go through the HIR emitter: {:?}",
+            c.ast_fallbacks()
+        );
+        let engine = Engine::default();
+        let module = Module::new(&engine, &wasm).expect("valid module");
+        let mut store = Store::new(&engine, ());
+        let inst = Instance::new(&mut store, &module, &[]).unwrap();
+        (store, inst)
+    }
+
+    fn i(s: &mut Store<()>, inst: &Instance, name: &str) -> i64 {
+        inst.get_typed_func::<(), i64>(&mut *s, name)
+            .unwrap()
+            .call(&mut *s, ())
+            .unwrap()
+    }
+
+    fn f(s: &mut Store<()>, inst: &Instance, name: &str) -> f64 {
+        inst.get_typed_func::<(), f64>(&mut *s, name)
+            .unwrap()
+            .call(&mut *s, ())
+            .unwrap()
+    }
+
+    #[test]
+    fn float_to_integer_truncates_and_saturates_like_rust() {
+        let (mut s, inst) = instance();
+        let huge = 1e30_f64;
+        assert_eq!(i(&mut s, &inst, "f_to_i"), 3.7_f64 as i64);
+        assert_eq!(i(&mut s, &inst, "neg_f_to_i"), -3.7_f64 as i64);
+        assert_eq!(i(&mut s, &inst, "nan_to_i"), f64::NAN as i64);
+        assert_eq!(i(&mut s, &inst, "huge_to_i"), huge as i64);
+        assert_eq!(i(&mut s, &inst, "neg_huge_to_i"), -huge as i64);
+        assert_eq!(i(&mut s, &inst, "neg_f_to_u") as u64, -1.0_f64 as u64);
+        assert_eq!(i(&mut s, &inst, "huge_to_u") as u64, huge as u64);
+    }
+
+    #[test]
+    fn integer_and_bool_to_float_like_rust() {
+        let (mut s, inst) = instance();
+        assert_eq!(f(&mut s, &inst, "i_to_f"), -7_i64 as f64);
+        assert_eq!(f(&mut s, &inst, "u_to_f"), u64::MAX as f64);
+        assert_eq!(f(&mut s, &inst, "b_to_f"), false as u8 as f64);
+    }
+
+    #[test]
+    fn integer_casts_keep_the_bits_and_change_the_signedness() {
+        let (mut s, inst) = instance();
+        assert_eq!(i(&mut s, &inst, "i_to_u_bits") as u64, -1_i64 as u64);
+        let unsigned = inst
+            .get_typed_func::<(), i32>(&mut s, "u_compares_unsigned")
+            .unwrap()
+            .call(&mut s, ())
+            .unwrap();
+        assert_eq!(unsigned, 1, "u64::MAX > 5 once the value is a u64");
+        assert_eq!(i(&mut s, &inst, "b_to_i"), true as i64);
+        assert_eq!(i(&mut s, &inst, "same_type"), 42);
+    }
+
+    #[test]
+    fn casts_rust_forbids_are_compile_errors() {
+        for (src, what) in [
+            (
+                "fun f() -> bool {\n    let n: i64 = 1\n    return n as bool\n}\n",
+                "bool",
+            ),
+            ("fun f() -> i64 {\n    return \"s\" as i64\n}\n", "string"),
+        ] {
+            let err = compile(src)
+                .err()
+                .unwrap_or_else(|| panic!("{what} cast compiled"));
+            assert!(err.contains("cast"), "{what}: {err}");
+        }
+    }
+
+    /// Until sized integers wrap at their width (L1b), a cast to one would
+    /// be a silent no-op, so it is an error rather than a meaning that
+    /// changes later.
+    #[test]
+    fn casts_to_sized_types_wait_for_sized_integers() {
+        for ty in ["i8", "i16", "i32", "u8", "u16", "u32", "f32"] {
+            let src =
+                format!("fun f(a: i64) -> i64 {{\n    let b: i64 = a as {ty}\n    return b\n}}\n");
+            let err = compile(&src)
+                .err()
+                .unwrap_or_else(|| panic!("cast to {ty} compiled"));
+            assert!(err.contains("sized"), "{ty}: {err}");
+        }
+    }
+}

@@ -169,6 +169,9 @@ pub fn walk_expr<V: HirVisitor>(visitor: &mut V, expr: &HirExpr) {
         HirExpr::Unary(un) => {
             visitor.visit_expr(&un.operand);
         }
+        HirExpr::Cast(cast) => {
+            visitor.visit_expr(&cast.expr);
+        }
         HirExpr::Call(call) => {
             visitor.visit_expr(&call.func);
             for arg in &call.args {
@@ -425,6 +428,9 @@ pub fn walk_expr_mut<V: HirMutVisitor>(visitor: &mut V, expr: &mut HirExpr) {
         }
         HirExpr::Unary(un) => {
             visitor.visit_expr_mut(&mut un.operand);
+        }
+        HirExpr::Cast(cast) => {
+            visitor.visit_expr_mut(&mut cast.expr);
         }
         HirExpr::Call(call) => {
             visitor.visit_expr_mut(&mut call.func);

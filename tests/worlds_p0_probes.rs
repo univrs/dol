@@ -243,20 +243,37 @@ fn p0_03_f32_gene_field_read_emits_invalid_module_bug() {
     }
 }
 
-/// `as` casts are rejected by both emitters (the HIR lowers a cast to a call
-/// of `cast` with a string argument, which falls back to the AST).
+/// `as` casts between `i64`, `u64`, `f64` and `bool` run on the HIR emitter
+/// (roadmap L1); the AST emitter still rejects every cast. Casts to sized
+/// types wait for sized integers, so they are errors on both paths.
 #[test]
-fn p0_03_as_casts_are_unsupported_on_both_paths() {
-    for src in [
-        "fun f(a: i64) -> f64 { return a as f64 }",
-        "fun f(a: f64) -> i64 { return a as i64 }",
-        "fun f(a: i64) -> i32 { return a as i32 }",
-    ] {
-        for path in [Path::Hir, Path::Ast] {
-            let err = compile_err(src, path);
-            assert!(err.contains("Type casts not yet supported"), "{err}");
-        }
+fn p0_03_as_casts_run_on_hir_only() {
+    let to_f = "fun f(a: i64) -> f64 { return a as f64 }";
+    let c = build(to_f, Path::Hir);
+    assert_eq!(c.hir_routed, ["f"]);
+    let (mut s, i) = instantiate(&c.wasm);
+    let args = [Val::I64(-3)];
+    assert_eq!(call(&mut s, &i, "f", &args).unwrap().unwrap_f64(), -3.0);
+
+    let to_i = "fun f(a: f64) -> i64 { return a as i64 }";
+    let c = build(to_i, Path::Hir);
+    let (mut s, i) = instantiate(&c.wasm);
+    assert_eq!(call_i64_from_f64(&mut s, &i, -2.9), -2);
+
+    for src in [to_f, to_i] {
+        let err = compile_err(src, Path::Ast);
+        assert!(err.contains("Type casts not yet supported"), "{err}");
     }
+    let to_i32 = "fun f(a: i64) -> i32 { return a as i32 }";
+    for path in [Path::Hir, Path::Ast] {
+        let err = compile_err(to_i32, path);
+        assert!(err.contains("Type casts not yet supported"), "{err}");
+    }
+}
+
+fn call_i64_from_f64(store: &mut Store<()>, inst: &Instance, a: f64) -> i64 {
+    let args = [Val::F64(a.to_bits())];
+    call(store, inst, "f", &args).unwrap().unwrap_i64()
 }
 
 /// Float negation and untyped float locals: HIR is fine, the AST emitter

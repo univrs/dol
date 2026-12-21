@@ -233,18 +233,10 @@ impl LoweringContext {
                 HirExpr::Block(Box::new(HirBlockExpr { stmts, expr }))
             }
 
-            ast::Expr::Cast { expr, target_type } => {
-                // Lower cast as a call to 'cast' with type info
-                let inner = self.lower_ast_expr(expr);
-                let type_name = match target_type {
-                    ast::TypeExpr::Named(name) => name.clone(),
-                    _ => format!("{:?}", target_type),
-                };
-                HirExpr::Call(Box::new(HirCallExpr {
-                    func: HirExpr::Var(self.intern("cast")),
-                    args: vec![inner, HirExpr::Literal(HirLiteral::String(type_name))],
-                }))
-            }
+            ast::Expr::Cast { expr, target_type } => HirExpr::Cast(Box::new(HirCastExpr {
+                expr: self.lower_ast_expr(expr),
+                ty: self.lower_type_expr(target_type),
+            })),
 
             ast::Expr::StructLiteral { type_name, fields } => {
                 // Lower struct literal as a call to the type constructor with field arguments

@@ -909,6 +909,7 @@ impl<'a> Emitter<'a> {
             HirExpr::Binary(binary) => {
                 self.emit_binary(&binary.left, binary.op, &binary.right, code)
             }
+            HirExpr::Cast(cast) => self.emit_cast(&cast.expr, &cast.ty, code),
             HirExpr::Call(call) => {
                 let HirExpr::Var(sym) = call.func else {
                     return self.emit_indirect_call(&call.func, &call.args, code);
@@ -1079,6 +1080,7 @@ impl<'a> Emitter<'a> {
                 HirExpr::Literal(lit) => *lit != HirLiteral::Unit,
                 HirExpr::Var(_) => true,
                 HirExpr::Unary(u) => is_constant(&u.operand),
+                HirExpr::Cast(c) => is_constant(&c.expr),
                 HirExpr::Binary(b) => is_constant(&b.left) && is_constant(&b.right),
                 _ => false,
             }
@@ -1568,6 +1570,57 @@ impl<'a> Emitter<'a> {
     }
 
     /// Emit an expression that must leave one scalar (non-collection) value.
+    /// `expr as target` (roadmap L1), with Rust's `as` semantics: integer
+    /// casts keep the bits, float to integer truncates toward zero and
+    /// saturates (NaN is 0), `bool` is 0 or 1. Casting to `bool` or from a
+    /// non-scalar is an error, as in Rust.
+    fn emit_cast(
+        &mut self,
+        expr: &HirExpr,
+        target: &HirType,
+        code: &mut Code,
+    ) -> Result<Ty, WasmError> {
+        use Instruction as I;
+        let from = match self.emit_value(expr, code)? {
+            VTy::Scalar(num) => num.settled(),
+            other => return unsupported(format!("cast of a non-scalar value ({:?})", other)),
+        };
+        if let HirType::Named(named) = target {
+            let name = self.symbols.resolve(named.name).unwrap_or_default();
+            if matches!(name, "i8" | "i16" | "i32" | "u8" | "u16" | "u32" | "f32") {
+                // These still live in a 64-bit slot without wrapping, so the
+                // cast would be a silent no-op until they are real types.
+                return unsupported(format!(
+                    "cast to `{}`: casts to sized types come with sized integers",
+                    name
+                ));
+            }
+        }
+        let to = match self.ctx.val_type(target, self.symbols, &self.env.enums)? {
+            Some(VTy::Scalar(num)) => num,
+            _ => return unsupported(format!("cast to {:?}", target)),
+        };
+        let instruction = match (from, to) {
+            (a, b) if a == b => None,
+            (Num::I64 | Num::U64, Num::I64 | Num::U64) => None,
+            (Num::I64, Num::F64) => Some(I::F64ConvertI64S),
+            (Num::U64, Num::F64) => Some(I::F64ConvertI64U),
+            (Num::F64, Num::I64) => Some(I::I64TruncSatF64S),
+            (Num::F64, Num::U64) => Some(I::I64TruncSatF64U),
+            (Num::Bool, Num::I64 | Num::U64) => Some(I::I64ExtendI32U),
+            (Num::Bool, Num::F64) => Some(I::F64ConvertI32U),
+            (_, Num::Bool) => {
+                return unsupported(format!(
+                    "cast from {:?} to bool: `as` cannot make a bool; compare instead (`x != 0`)",
+                    from
+                ))
+            }
+            (from, to) => return unsupported(format!("cast from {:?} to {:?}", from, to)),
+        };
+        code.extend(instruction);
+        Ok(Ty::Value(VTy::Scalar(to)))
+    }
+
     fn emit_scalar(&mut self, expr: &HirExpr, code: &mut Code) -> Result<Num, WasmError> {
         match self.emit_value(expr, code)? {
             VTy::Scalar(ty) => Ok(ty),
@@ -2029,6 +2082,7 @@ fn free_vars(expr: &HirExpr, bound: &mut Vec<Symbol>, out: &mut Vec<Symbol>) {
             walk(&b.right, bound);
         }
         HirExpr::Unary(u) => walk(&u.operand, bound),
+        HirExpr::Cast(c) => walk(&c.expr, bound),
         HirExpr::Call(c) => {
             walk(&c.func, bound);
             c.args.iter().for_each(|a| walk(a, bound));
