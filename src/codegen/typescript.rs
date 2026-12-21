@@ -406,7 +406,8 @@ impl TypeMapper for TypeScriptCodegen {
     fn map_type(ty: &Type) -> String {
         match ty {
             Type::Void => "void".to_string(),
-            Type::Bool => "boolean".to_string(),
+            // No target has propositions: a Prop is emitted as its decision.
+            Type::Bool | Type::Prop => "boolean".to_string(),
             Type::Int8 | Type::Int16 | Type::Int32 | Type::Int64 => "number".to_string(),
             Type::UInt8 | Type::UInt16 | Type::UInt32 | Type::UInt64 => "number".to_string(),
             Type::Float32 | Type::Float64 => "number".to_string(),

@@ -475,7 +475,8 @@ impl TypeMapper for JsonSchemaCodegen {
     fn map_type(ty: &Type) -> String {
         match ty {
             Type::Void => r#"{ "type": "null" }"#.to_string(),
-            Type::Bool => r#"{ "type": "boolean" }"#.to_string(),
+            // No target has propositions: a Prop is emitted as its decision.
+            Type::Bool | Type::Prop => r#"{ "type": "boolean" }"#.to_string(),
             Type::Int8 | Type::Int16 | Type::Int32 | Type::Int64 => {
                 r#"{ "type": "integer" }"#.to_string()
             }

@@ -13,6 +13,7 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 
 ### Added
 - Generic functions parse: `fun id<T>(x: T) -> T`, with bounds (`K: Hash + Eq`) and defaults (Lean plan L0.8, roadmap step L2). `examples/spirits/chemistry/lib.dol` and `physics/lib.dol` parse for the first time.
+- A `prop` type, kept apart from `bool` (Lean plan L0.6, roadmap step L2). `forall`, `exists` and `implies` are props, and `&&`, `||` and `!` give a prop when an operand is one. A `bool` may be used where a `prop` is expected; a `prop` becomes a `bool` only through `decide(...)`, and the error says so. Rust, TypeScript and JSON Schema output treat a `prop` as a boolean.
 - `metadol::VERSION`, the crate version, for run records and `vudo version --full`.
 
 ### Changed
