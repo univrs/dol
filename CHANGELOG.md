@@ -12,6 +12,9 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 ## [Unreleased]
 
 ### Changed
+- The validator type-checks every `fun` body by default, so plain `dol-check` rejects `return "hello" + true` from a function that returns `i64` (Lean plan L0.7, roadmap step L2). Only definite mismatches are reported: names the checker cannot resolve, such as imported functions, stay unknown. Field defaults, rules and undefined type names are still checked only with `--typecheck`. No result in `examples/` changes.
+
+### Changed
 - The compiler's own compile/run/check/repl tool is installed as `dol`, no longer as `vudo` (feature `vudo` unchanged). `vudo` is now only the VUDO CLI from univrs/vudo (roadmap step C1).
 
 ### Added
