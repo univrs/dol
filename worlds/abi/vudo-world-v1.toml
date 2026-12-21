@@ -11,8 +11,8 @@
 #               lifecycle. status = "proposed": implemented by the native
 #               reference host worlds/host/native (P3a), which checks its
 #               linker registrations against this file, and accepted by the
-#               DOL compiler on main since RFC 0004 D2 (commit 83fe1dd; the
-#               released 0.8.3 crate predates D2 and still rejects them).
+#               DOL compiler since RFC 0004 D2 (commit 83fe1dd), first
+#               released in dol 0.8.4.
 #               tests/worlds_abi_source.rs checks this table against
 #               `metadol::wasm::host_abi::WORLD_V1_FUNCTIONS` entry for entry.
 #
