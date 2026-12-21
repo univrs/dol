@@ -6021,3 +6021,265 @@ fun through_calls() -> i64 {
         }
     }
 }
+
+/// Roadmap L1: `Map<K, V>` with integer keys. Maps change in place and
+/// iterate in ascending key order (decided 2026-12-21), so a map's state
+/// depends only on its contents.
+mod maps {
+    use super::*;
+    use wasmtime::{Engine, Instance, Module, Store};
+
+    const SRC: &str = r#"
+gen Pt {
+    has x: i64
+    has y: i64
+}
+
+docs {
+    A point.
+}
+
+fun basics() -> i64 {
+    let m: Map<i64, i64> = Map.new()
+    m.insert(5, 50)
+    m.insert(1, 10)
+    m.insert(3, 30)
+    m.insert(3, 33)
+    let a = m.len() * 1000
+    let b = m[3] + m.get_or(9, 7)
+    let c = if m.contains_key(1) { 100 } else { 0 }
+    let d = if m.contains_key(2) { 1 } else { 0 }
+    return a + b + c + d
+}
+fun sorted_keys() -> i64 {
+    let m: Map<i64, bool> = Map.new()
+    let i = 0
+    while i < 20 {
+        m.insert((i * 7) % 20 - 10, true)
+        i = i + 1
+    }
+    let acc = 0
+    let prev = -100
+    let ordered = true
+    for k in m.keys() {
+        if k <= prev {
+            ordered = false
+        }
+        prev = k
+        acc = acc + 1
+    }
+    if ordered {
+        return acc
+    }
+    return -1
+}
+fun remove_and_values() -> i64 {
+    let m: Map<i64, i64> = Map.new()
+    m.insert(2, 20)
+    m.insert(1, 10)
+    m.insert(3, 30)
+    let gone = m.remove(2)
+    let missing = m.remove(9)
+    let total = 0
+    for v in m.values() {
+        total = total * 100 + v
+    }
+    let g = if gone { 1 } else { 0 }
+    let x = if missing { 1 } else { 0 }
+    return total * 100 + g * 10 + x
+}
+fun unsigned_keys() -> i64 {
+    let m: Map<u64, i64> = Map.new()
+    let big: u64 = 9223372036854775807
+    m.insert(big + 1, 2)
+    m.insert(1, 1)
+    let first = 0
+    let seen = 0
+    for k in m.keys() {
+        if seen == 0 {
+            first = m[k]
+        }
+        seen = seen + 1
+    }
+    return first
+}
+fun fill(m: Map<i64, Pt>, n: i64) {
+    let i = 0
+    while i < n {
+        m.insert(i, Pt { x: i, y: i * i })
+        i = i + 1
+    }
+}
+fun shared() -> i64 {
+    let m: Map<i64, Pt> = Map.new()
+    fill(m, 40)
+    let p = m[6]
+    return m.len() * 1000 + p.y
+}
+fun churn(seed: i64, steps: i64) -> i64 {
+    let m: Map<i64, i64> = Map.new()
+    let x = seed
+    let i = 0
+    while i < steps {
+        x = (x * 1103515245 + 12345) % 2147483648
+        let k = x % 64 - 32
+        if x % 3 == 0 {
+            m.remove(k)
+        } else {
+            m.insert(k, i)
+        }
+        i = i + 1
+    }
+    let h = m.len()
+    for k in m.keys() {
+        h = (h * 31 + k + m[k] * 7) % 1000000007
+    }
+    return h
+}
+gen Bag {
+    has items: Map<i64, i64>
+    has n: i64
+}
+
+docs {
+    A record holding a map.
+}
+
+fun in_a_record() -> i64 {
+    let b = Bag { items: Map.new(), n: 0 }
+    b.items.insert(2, 5)
+    b.items.insert(1, 4)
+    let t = 0
+    for v in b.items.values() {
+        t = t * 10 + v
+    }
+    return t * 10 + b.items.len()
+}
+fun missing_key() -> i64 {
+    let m: Map<i64, i64> = Map.new()
+    m.insert(1, 1)
+    return m[2]
+}
+"#;
+
+    fn instance() -> (Store<()>, Instance) {
+        let file = parse_dol_file(SRC).expect("parse");
+        let mut c = WasmCompiler::new();
+        let wasm = c.compile_file(&file).expect("maps compile");
+        assert!(
+            c.ast_fallbacks().is_empty(),
+            "maps must go through the HIR emitter: {:?}",
+            c.ast_fallbacks()
+        );
+        let engine = Engine::default();
+        let module = Module::new(&engine, &wasm).expect("valid module");
+        let mut store = Store::new(&engine, ());
+        let inst = Instance::new(&mut store, &module, &[]).unwrap();
+        (store, inst)
+    }
+
+    fn i(s: &mut Store<()>, inst: &Instance, name: &str) -> i64 {
+        inst.get_typed_func::<(), i64>(&mut *s, name)
+            .unwrap()
+            .call(&mut *s, ())
+            .unwrap()
+    }
+
+    #[test]
+    fn insert_overwrite_lookup_and_len() {
+        let (mut s, inst) = instance();
+        // 3 keys; m[3] = 33 (overwritten), get_or(9, 7) = 7, has 1, not 2
+        assert_eq!(i(&mut s, &inst, "basics"), 3000 + 40 + 100);
+    }
+
+    #[test]
+    fn keys_iterate_in_ascending_order() {
+        let (mut s, inst) = instance();
+        assert_eq!(i(&mut s, &inst, "sorted_keys"), 20);
+    }
+
+    #[test]
+    fn remove_reports_presence_and_values_follow_key_order() {
+        let (mut s, inst) = instance();
+        // values 10, 30 in key order; removed 2 (true), not 9 (false)
+        assert_eq!(i(&mut s, &inst, "remove_and_values"), 1030 * 100 + 10);
+    }
+
+    #[test]
+    fn u64_keys_compare_unsigned() {
+        let (mut s, inst) = instance();
+        assert_eq!(i(&mut s, &inst, "unsigned_keys"), 1);
+    }
+
+    #[test]
+    fn maps_are_shared_when_passed_and_grow() {
+        let (mut s, inst) = instance();
+        assert_eq!(i(&mut s, &inst, "shared"), 40 * 1000 + 36);
+    }
+
+    /// The same pseudo-random inserts and removes, replayed on a
+    /// `BTreeMap`, give the same contents in the same order.
+    #[test]
+    fn churn_matches_a_btreemap() {
+        fn model(seed: i64, steps: i64) -> i64 {
+            let mut m = std::collections::BTreeMap::new();
+            let mut x = seed;
+            for i in 0..steps {
+                x = (x * 1103515245 + 12345) % 2147483648;
+                let k = x % 64 - 32;
+                if x % 3 == 0 {
+                    m.remove(&k);
+                } else {
+                    m.insert(k, i);
+                }
+            }
+            let mut h = m.len() as i64;
+            for (k, v) in &m {
+                h = (h * 31 + k + v * 7) % 1000000007;
+            }
+            h
+        }
+        let (mut s, inst) = instance();
+        let f = inst
+            .get_typed_func::<(i64, i64), i64>(&mut s, "churn")
+            .unwrap();
+        for (seed, steps) in [(1, 0), (1, 1), (7, 10), (42, 200), (99, 1000), (5, 3000)] {
+            assert_eq!(
+                f.call(&mut s, (seed, steps)).unwrap(),
+                model(seed, steps),
+                "seed {seed} steps {steps}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_map_can_live_in_a_record_field() {
+        let (mut s, inst) = instance();
+        // values in key order: 4, 5; then len 2
+        assert_eq!(i(&mut s, &inst, "in_a_record"), 452);
+    }
+
+    #[test]
+    fn indexing_a_missing_key_traps() {
+        let (mut s, inst) = instance();
+        let f = inst
+            .get_typed_func::<(), i64>(&mut s, "missing_key")
+            .unwrap();
+        assert!(f.call(&mut s, ()).is_err());
+    }
+
+    #[test]
+    fn untyped_map_new_is_rejected() {
+        let src = "fun f() -> i64 {\n    let m = Map.new()\n    return 0\n}\n";
+        let file = parse_dol_file(src).expect("parse");
+        let mut c = WasmCompiler::new();
+        let _ = c.compile_file(&file);
+        let reason = c
+            .ast_fallbacks()
+            .iter()
+            .find(|(f, _)| f == "f")
+            .map(|(_, r)| r.clone())
+            .unwrap_or_default();
+        assert!(reason.contains("Map.new()"), "{reason:?}");
+    }
+}

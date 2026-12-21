@@ -731,7 +731,7 @@ fn type_to_wasm_info(
                     is_reference: true,
                     nested_layout: None,
                 })
-            } else if name == "List" || name == "Vec" || name == "Option" {
+            } else if name == "List" || name == "Vec" || name == "Option" || name == "Map" {
                 // Collection types are pointers
                 Ok(TypeInfo {
                     wasm_type: WasmFieldType::Ptr,

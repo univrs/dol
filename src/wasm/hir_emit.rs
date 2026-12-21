@@ -46,6 +46,21 @@
 //!   at an offset aligned to its size, with the total size padded to the
 //!   largest alignment. `t.0` reads a field (the lexer produces the single
 //!   qualified name `t.0`).
+//! * **Map** `Map<K, V>` — pointer to a 12-byte header
+//!   `{ ptr: i32 @0, len: i32 @4, cap: i32 @8 }`. `ptr` points to `cap`
+//!   16-byte entries `{ key: i64 @0, value @8 }`, the first `len` in use and
+//!   kept in ascending key order (signed for `i64` keys, unsigned for
+//!   `u64`), so a map's bytes and its iteration order depend only on its
+//!   contents. Keys are integers; a value is anything a record field can
+//!   hold. Maps change in place: `m.insert(k, v)`, `m.remove(k)` (returns
+//!   whether the key was there) change the map every copy of the pointer
+//!   sees. Reads: `m[k]` (traps if `k` is missing), `m.get_or(k, d)`,
+//!   `m.contains_key(k)`, `m.len()`. `for k in m.keys()` and
+//!   `for v in m.values()` go in key order; changing a map inside a loop
+//!   over it gives a deterministic but unspecified result. `Map.new()` has
+//!   no types of its own and takes them from where it goes (a declared
+//!   `let`, a parameter, a result or a record field). Lookup is a linear
+//!   scan; a full entry array is copied to one twice its size.
 //! * **`for x in xs`** — evaluates `xs` once, then loops over its header by
 //!   index. Each iteration starts with `x = ptr[i]; i += 1`, so `continue`
 //!   moves on to the next element.
@@ -95,6 +110,20 @@ const LIST_HEADER_SIZE: u32 = 8;
 const LIST_PTR_OFFSET: u32 = 0;
 /// Offset of the length in a list header.
 const LIST_LEN_OFFSET: u32 = 4;
+/// Size of a map header: `{ ptr: i32, len: i32, cap: i32 }`.
+const MAP_HEADER_SIZE: u32 = 12;
+/// Offset of the entry pointer in a map header.
+const MAP_PTR_OFFSET: u32 = 0;
+/// Offset of the length in a map header.
+const MAP_LEN_OFFSET: u32 = 4;
+/// Offset of the capacity in a map header.
+const MAP_CAP_OFFSET: u32 = 8;
+/// Size of a map entry: `{ key: i64, value: 8 bytes }`.
+const MAP_ENTRY_SIZE: u32 = 16;
+/// Offset of the value in a map entry.
+const MAP_VALUE_OFFSET: u32 = 8;
+/// Entries allocated for a map's first insert.
+const MAP_FIRST_CAP: i32 = 4;
 
 /// Signature of a callable local function.
 #[derive(Debug, Clone)]
@@ -176,6 +205,11 @@ pub(crate) enum VTy {
     /// `i32` pointer to a sum-type value (an enum with data); index into
     /// `ModuleCtx::sums`
     Sum(usize),
+    /// `i32` pointer to a map header; index into `ModuleCtx::maps`
+    Map(usize),
+    /// `i32` pointer to the empty map `Map.new()` makes, whose key and
+    /// value types come from where it goes
+    NewMap,
 }
 
 impl VTy {
@@ -183,9 +217,14 @@ impl VTy {
     fn val(self) -> ValType {
         match self {
             VTy::Scalar(ty) => ty.val(),
-            VTy::Str | VTy::Enum | VTy::List(_) | VTy::Tuple(_) | VTy::Record(_) | VTy::Sum(_) => {
-                ValType::I32
-            }
+            VTy::Str
+            | VTy::Enum
+            | VTy::List(_)
+            | VTy::Tuple(_)
+            | VTy::Record(_)
+            | VTy::Sum(_)
+            | VTy::Map(_)
+            | VTy::NewMap => ValType::I32,
             VTy::Closure(_) => ValType::I64,
         }
     }
@@ -216,6 +255,7 @@ fn coerce(got: VTy, want: VTy, code: &mut Code) -> bool {
             code.push(Instruction::I64ExtendI32S);
             true
         }
+        (VTy::NewMap, VTy::Map(_)) => true,
         _ => false,
     }
 }
@@ -363,6 +403,8 @@ pub(crate) struct ModuleCtx {
     records: Vec<Record>,
     /// Sum types (enums with data; `VTy::Sum` indexes this)
     sums: Vec<Sum>,
+    /// Map types as (key, value) (`VTy::Map` indexes this)
+    maps: Vec<(Num, VTy)>,
     /// Diagnostics for code that compiles but may not mean what it says
     pub warnings: Vec<String>,
     /// Index of the first closure type in the module's type section
@@ -528,7 +570,7 @@ impl ModuleCtx {
                 VTy::Scalar(Num::I64 | Num::U64) => WasmFieldType::I64,
                 VTy::Scalar(Num::F64) => WasmFieldType::F64,
                 VTy::Scalar(Num::Bool) | VTy::Enum => WasmFieldType::I32,
-                VTy::Str => WasmFieldType::Ptr,
+                VTy::Str | VTy::Map(_) => WasmFieldType::Ptr,
                 _ => return Err(format!("field `{}` has an unsupported type", field.name)),
             };
             if field.wasm_type != stored || field.nested_layout.is_some() {
@@ -606,6 +648,27 @@ impl ModuleCtx {
     ) -> Result<Option<VTy>, WasmError> {
         match ty {
             HirType::Tuple(items) if items.is_empty() => Ok(None),
+            HirType::Named(named)
+                if named.args.len() == 2 && symbols.resolve(named.name) == Some("Map") =>
+            {
+                let key = match self.val_type(&named.args[0], symbols, enums)? {
+                    Some(VTy::Scalar(k)) if k.is_int() => k,
+                    _ => return unsupported("map key type other than an integer"),
+                };
+                let Some(value) = self.val_type(&named.args[1], symbols, enums)? else {
+                    return unsupported("unit map value type");
+                };
+                field_type(value.val())?;
+                let entry = (key, value);
+                let id = match self.maps.iter().position(|m| *m == entry) {
+                    Some(id) => id,
+                    None => {
+                        self.maps.push(entry);
+                        self.maps.len() - 1
+                    }
+                };
+                Ok(Some(VTy::Map(id)))
+            }
             HirType::Named(named) if named.args.is_empty() => {
                 let name = symbols.resolve(named.name).unwrap_or_default();
                 let ty = match name.to_lowercase().as_str() {
@@ -755,6 +818,9 @@ enum LoopHead<'h> {
     Each {
         var: u32,
         elem: WasmFieldType,
+        /// bytes from one element to the next, and to the element in it
+        stride: u32,
+        offset: u32,
         data: u32,
         len: u32,
         idx: u32,
@@ -1043,6 +1109,11 @@ impl<'a> Emitter<'a> {
         let ty = match declared {
             Some(want) if coerce(ty, want, code) => want,
             Some(_) => return unsupported("binding whose value does not have its declared type"),
+            None if ty == VTy::NewMap => {
+                return unsupported(
+                    "`Map.new()` without a type: write `let m: Map<K, V> = Map.new()`",
+                )
+            }
             None => ty,
         };
         // Declare after the initializer so it sees any shadowed binding.
@@ -1115,6 +1186,9 @@ impl<'a> Emitter<'a> {
                 if let Some(ty) = self.emit_list_call(sym, &name, &call.args, code)? {
                     return Ok(ty);
                 }
+                if let Some(ty) = self.emit_map_call(sym, &name, &call.args, code)? {
+                    return Ok(ty);
+                }
                 if self.find_local(sym).is_some() {
                     return self.emit_indirect_call(&call.func, &call.args, code);
                 }
@@ -1185,6 +1259,9 @@ impl<'a> Emitter<'a> {
                 if let Some((start, end)) = self.as_range(&for_expr.iter) {
                     return self.emit_range_loop(sym, start, end, &for_expr.body, code);
                 }
+                if let Some(result) = self.emit_map_loop(sym, for_expr, code)? {
+                    return Ok(result);
+                }
                 let VTy::List(elem_ty) = self.emit_value(&for_expr.iter, code)? else {
                     return unsupported("`for` over something other than a list or a range");
                 };
@@ -1209,6 +1286,8 @@ impl<'a> Emitter<'a> {
                 let head = LoopHead::Each {
                     var: self.declare(sym, VTy::Scalar(elem_ty)),
                     elem,
+                    stride: elem.size(),
+                    offset: 0,
                     data,
                     len,
                     idx,
@@ -2070,6 +2149,8 @@ impl<'a> Emitter<'a> {
             LoopHead::Each {
                 var,
                 elem,
+                stride,
+                offset,
                 data,
                 len,
                 idx,
@@ -2082,10 +2163,10 @@ impl<'a> Emitter<'a> {
                 // var = data[idx]
                 Instruction::LocalGet(data),
                 Instruction::LocalGet(idx),
-                Instruction::I32Const(elem.size() as i32),
+                Instruction::I32Const(stride as i32),
                 Instruction::I32Mul,
                 Instruction::I32Add,
-                load(elem, 0),
+                load(elem, offset),
                 Instruction::LocalSet(var),
                 // idx += 1 before the body, so `continue` advances
                 Instruction::LocalGet(idx),
@@ -2549,6 +2630,471 @@ impl<'a> Emitter<'a> {
 
     /// `xs[i]` and `xs.len()` on a local list, which the parser produces as
     /// calls. Returns `None` if `func` is not one of those.
+    /// The map named `base` (a local, a global, or a field of a local
+    /// record), pushed on the stack.
+    fn emit_map_base(&mut self, base: &str, code: &mut Code) -> Result<Option<usize>, WasmError> {
+        if let Ok((local, ty)) = self.lookup_name(base) {
+            let VTy::Map(id) = ty else { return Ok(None) };
+            code.push(Instruction::LocalGet(local));
+            return Ok(Some(id));
+        }
+        if let Some(&(index, VTy::Map(id))) = self.env.globals.get(base) {
+            code.push(Instruction::GlobalGet(index));
+            return Ok(Some(id));
+        }
+        let Some((record, field)) = base.rsplit_once('.') else {
+            return Ok(None);
+        };
+        let Ok((local, ty @ VTy::Record(_))) = self.lookup_name(record) else {
+            return Ok(None);
+        };
+        let mut base_code = vec![Instruction::LocalGet(local)];
+        match self.emit_tuple_field(ty, field, &mut base_code)? {
+            Ty::Value(VTy::Map(id)) => {
+                code.extend(base_code);
+                Ok(Some(id))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Address of entry `idx` of the map in local `map`.
+    fn map_entry(map: u32, idx: u32) -> [Instruction<'static>; 6] {
+        [
+            Instruction::LocalGet(map),
+            load(WasmFieldType::I32, MAP_PTR_OFFSET),
+            Instruction::LocalGet(idx),
+            Instruction::I32Const(4), // log2(MAP_ENTRY_SIZE)
+            Instruction::I32Shl,
+            Instruction::I32Add,
+        ]
+    }
+
+    /// Set `idx` to the first entry of the map in `map` whose key is not
+    /// below the key in `key`; leave whether that entry has the key.
+    fn emit_map_seek(&mut self, map: u32, key: u32, key_ty: Num, code: &mut Code) -> u32 {
+        let idx = self.temp(ValType::I32);
+        let below = if key_ty == Num::U64 {
+            Instruction::I64GeU
+        } else {
+            Instruction::I64GeS
+        };
+        code.extend([
+            Instruction::I32Const(0),
+            Instruction::LocalSet(idx),
+            Instruction::Block(BlockType::Empty),
+            Instruction::Loop(BlockType::Empty),
+            Instruction::LocalGet(idx),
+            Instruction::LocalGet(map),
+            load(WasmFieldType::I32, MAP_LEN_OFFSET),
+            Instruction::I32GeU,
+            Instruction::BrIf(1),
+        ]);
+        code.extend(Self::map_entry(map, idx));
+        code.extend([
+            load(WasmFieldType::I64, 0),
+            Instruction::LocalGet(key),
+            below,
+            Instruction::BrIf(1),
+            Instruction::LocalGet(idx),
+            Instruction::I32Const(1),
+            Instruction::I32Add,
+            Instruction::LocalSet(idx),
+            Instruction::Br(0),
+            Instruction::End,
+            Instruction::End,
+            // found = idx < len && entry[idx].key == key
+            Instruction::LocalGet(idx),
+            Instruction::LocalGet(map),
+            load(WasmFieldType::I32, MAP_LEN_OFFSET),
+            Instruction::I32LtU,
+            Instruction::If(BlockType::Result(ValType::I32)),
+        ]);
+        code.extend(Self::map_entry(map, idx));
+        code.extend([
+            load(WasmFieldType::I64, 0),
+            Instruction::LocalGet(key),
+            Instruction::I64Eq,
+            Instruction::Else,
+            Instruction::I32Const(0),
+            Instruction::End,
+        ]);
+        idx
+    }
+
+    /// Copy entry `from` to entry `to` of the map in `map`.
+    fn map_move(map: u32, from: u32, to: u32, code: &mut Code) {
+        for word in [0, 8] {
+            code.extend(Self::map_entry(map, to));
+            code.extend(Self::map_entry(map, from));
+            code.extend([
+                load(WasmFieldType::I64, word),
+                store(WasmFieldType::I64, word),
+            ]);
+        }
+    }
+
+    /// Emit an integer key of type `key_ty` into a fresh `i64` local.
+    fn emit_map_key(
+        &mut self,
+        key: &HirExpr,
+        key_ty: Num,
+        code: &mut Code,
+    ) -> Result<u32, WasmError> {
+        match self.emit_value(key, code)? {
+            got if coerce(got, VTy::Scalar(key_ty), code) => {}
+            got => {
+                return unsupported(format!(
+                    "map key {:?} where the key type is {:?}",
+                    got, key_ty
+                ))
+            }
+        }
+        let local = self.temp(ValType::I64);
+        code.push(Instruction::LocalSet(local));
+        Ok(local)
+    }
+
+    /// Emit a value of map value type `want` into a fresh local.
+    fn emit_map_value(
+        &mut self,
+        value: &HirExpr,
+        want: VTy,
+        code: &mut Code,
+    ) -> Result<u32, WasmError> {
+        match self.emit_value(value, code)? {
+            got if coerce(got, want, code) => {}
+            got => {
+                return unsupported(format!(
+                    "map value {:?} where the value type is {:?}",
+                    got, want
+                ))
+            }
+        }
+        let local = self.temp(want.val());
+        code.push(Instruction::LocalSet(local));
+        Ok(local)
+    }
+
+    /// `Map.new()`, `m[k]` and the map methods.
+    fn emit_map_call(
+        &mut self,
+        func: Symbol,
+        name: &str,
+        args: &[HirExpr],
+        code: &mut Code,
+    ) -> Result<Option<Ty>, WasmError> {
+        if name == "Map.new" {
+            if !args.is_empty() {
+                return unsupported("`Map.new()` takes no arguments");
+            }
+            let ptr = self.emit_alloc(MAP_HEADER_SIZE, 4, code)?;
+            for offset in [MAP_PTR_OFFSET, MAP_LEN_OFFSET, MAP_CAP_OFFSET] {
+                code.extend([
+                    Instruction::LocalGet(ptr),
+                    Instruction::I32Const(0),
+                    store(WasmFieldType::I32, offset),
+                ]);
+            }
+            code.push(Instruction::LocalGet(ptr));
+            return Ok(Some(Ty::Value(VTy::NewMap)));
+        }
+        // m[k]
+        if let (Ok((local, VTy::Map(id))), [key]) = (self.lookup(func), args) {
+            let (key_ty, value_ty) = self.ctx.maps[id];
+            let map = self.temp(ValType::I32);
+            code.push(Instruction::LocalGet(local));
+            code.push(Instruction::LocalSet(map));
+            let key = self.emit_map_key(key, key_ty, code)?;
+            let idx = self.emit_map_seek(map, key, key_ty, code);
+            code.extend([
+                Instruction::I32Eqz,
+                Instruction::If(BlockType::Empty),
+                Instruction::Unreachable,
+                Instruction::End,
+            ]);
+            code.extend(Self::map_entry(map, idx));
+            code.push(load(field_type(value_ty.val())?, MAP_VALUE_OFFSET));
+            return Ok(Some(Ty::Value(value_ty)));
+        }
+        let Some((base, method)) = name.rsplit_once('.') else {
+            return Ok(None);
+        };
+        if !matches!(
+            method,
+            "insert" | "remove" | "get_or" | "contains_key" | "len"
+        ) {
+            return Ok(None);
+        }
+        let mut base_code = Code::new();
+        let Some(id) = self.emit_map_base(base, &mut base_code)? else {
+            return Ok(None);
+        };
+        let (key_ty, value_ty) = self.ctx.maps[id];
+        let stored = field_type(value_ty.val())?;
+        let map = self.temp(ValType::I32);
+        code.extend(base_code);
+        code.push(Instruction::LocalSet(map));
+        let arity = match method {
+            "insert" | "get_or" => 2,
+            "len" => 0,
+            _ => 1,
+        };
+        if args.len() != arity {
+            return unsupported(format!("`{}` takes {} argument(s)", method, arity));
+        }
+        if method == "len" {
+            code.extend([
+                Instruction::LocalGet(map),
+                load(WasmFieldType::I32, MAP_LEN_OFFSET),
+                Instruction::I64ExtendI32U,
+            ]);
+            return Ok(Some(Ty::Value(VTy::Scalar(Num::I64))));
+        }
+        let key = self.emit_map_key(&args[0], key_ty, code)?;
+        match method {
+            "contains_key" => {
+                self.emit_map_seek(map, key, key_ty, code);
+                Ok(Some(Ty::Value(VTy::Scalar(Num::Bool))))
+            }
+            "get_or" => {
+                let default = self.emit_map_value(&args[1], value_ty, code)?;
+                let idx = self.emit_map_seek(map, key, key_ty, code);
+                code.push(Instruction::If(BlockType::Result(value_ty.val())));
+                code.extend(Self::map_entry(map, idx));
+                code.extend([
+                    load(stored, MAP_VALUE_OFFSET),
+                    Instruction::Else,
+                    Instruction::LocalGet(default),
+                    Instruction::End,
+                ]);
+                Ok(Some(Ty::Value(value_ty)))
+            }
+            "remove" => {
+                let found = self.temp(ValType::I32);
+                let idx = self.emit_map_seek(map, key, key_ty, code);
+                let next = self.temp(ValType::I32);
+                code.extend([
+                    Instruction::LocalTee(found),
+                    Instruction::If(BlockType::Empty),
+                    // shift entries idx+1.. down by one
+                    Instruction::Block(BlockType::Empty),
+                    Instruction::Loop(BlockType::Empty),
+                    Instruction::LocalGet(idx),
+                    Instruction::I32Const(1),
+                    Instruction::I32Add,
+                    Instruction::LocalTee(next),
+                    Instruction::LocalGet(map),
+                    load(WasmFieldType::I32, MAP_LEN_OFFSET),
+                    Instruction::I32GeU,
+                    Instruction::BrIf(1),
+                ]);
+                Self::map_move(map, next, idx, code);
+                code.extend([
+                    Instruction::LocalGet(next),
+                    Instruction::LocalSet(idx),
+                    Instruction::Br(0),
+                    Instruction::End,
+                    Instruction::End,
+                    Instruction::LocalGet(map),
+                    Instruction::LocalGet(map),
+                    load(WasmFieldType::I32, MAP_LEN_OFFSET),
+                    Instruction::I32Const(1),
+                    Instruction::I32Sub,
+                    store(WasmFieldType::I32, MAP_LEN_OFFSET),
+                    Instruction::End,
+                    Instruction::LocalGet(found),
+                ]);
+                Ok(Some(Ty::Value(VTy::Scalar(Num::Bool))))
+            }
+            _ => {
+                // insert
+                let value = self.emit_map_value(&args[1], value_ty, code)?;
+                let idx = self.emit_map_seek(map, key, key_ty, code);
+                let Some(alloc) = self.ctx.alloc else {
+                    return unsupported("allocation in a module without an allocator");
+                };
+                let cap = self.temp(ValType::I32);
+                let fresh = self.temp(ValType::I32);
+                let j = self.temp(ValType::I32);
+                let prev = self.temp(ValType::I32);
+                code.push(Instruction::If(BlockType::Empty));
+                code.extend(Self::map_entry(map, idx));
+                code.extend([
+                    Instruction::LocalGet(value),
+                    store(stored, MAP_VALUE_OFFSET),
+                    Instruction::Else,
+                    // full: copy the entries to an array twice the size
+                    Instruction::LocalGet(map),
+                    load(WasmFieldType::I32, MAP_LEN_OFFSET),
+                    Instruction::LocalGet(map),
+                    load(WasmFieldType::I32, MAP_CAP_OFFSET),
+                    Instruction::I32Eq,
+                    Instruction::If(BlockType::Empty),
+                    // cap == 0 ? MAP_FIRST_CAP : cap * 2
+                    Instruction::I32Const(MAP_FIRST_CAP),
+                    Instruction::LocalGet(map),
+                    load(WasmFieldType::I32, MAP_CAP_OFFSET),
+                    Instruction::I32Const(1),
+                    Instruction::I32Shl,
+                    Instruction::LocalGet(map),
+                    load(WasmFieldType::I32, MAP_CAP_OFFSET),
+                    Instruction::I32Eqz,
+                    Instruction::Select,
+                    Instruction::LocalTee(cap),
+                    Instruction::I32Const(MAP_ENTRY_SIZE as i32),
+                    Instruction::I32Mul,
+                    Instruction::I32Const(8),
+                    Instruction::Call(alloc),
+                    Instruction::LocalTee(fresh),
+                    Instruction::I32Eqz,
+                    Instruction::If(BlockType::Empty),
+                    Instruction::Unreachable,
+                    Instruction::End,
+                    Instruction::I32Const(0),
+                    Instruction::LocalSet(j),
+                    Instruction::Block(BlockType::Empty),
+                    Instruction::Loop(BlockType::Empty),
+                    Instruction::LocalGet(j),
+                    Instruction::LocalGet(map),
+                    load(WasmFieldType::I32, MAP_LEN_OFFSET),
+                    Instruction::I32GeU,
+                    Instruction::BrIf(1),
+                ]);
+                for word in [0, 8] {
+                    code.extend([
+                        Instruction::LocalGet(fresh),
+                        Instruction::LocalGet(j),
+                        Instruction::I32Const(4),
+                        Instruction::I32Shl,
+                        Instruction::I32Add,
+                    ]);
+                    code.extend(Self::map_entry(map, j));
+                    code.extend([
+                        load(WasmFieldType::I64, word),
+                        store(WasmFieldType::I64, word),
+                    ]);
+                }
+                code.extend([
+                    Instruction::LocalGet(j),
+                    Instruction::I32Const(1),
+                    Instruction::I32Add,
+                    Instruction::LocalSet(j),
+                    Instruction::Br(0),
+                    Instruction::End,
+                    Instruction::End,
+                    Instruction::LocalGet(map),
+                    Instruction::LocalGet(fresh),
+                    store(WasmFieldType::I32, MAP_PTR_OFFSET),
+                    Instruction::LocalGet(map),
+                    Instruction::LocalGet(cap),
+                    store(WasmFieldType::I32, MAP_CAP_OFFSET),
+                    Instruction::End,
+                    // shift entries idx.. up by one, from the end
+                    Instruction::LocalGet(map),
+                    load(WasmFieldType::I32, MAP_LEN_OFFSET),
+                    Instruction::LocalSet(j),
+                    Instruction::Block(BlockType::Empty),
+                    Instruction::Loop(BlockType::Empty),
+                    Instruction::LocalGet(j),
+                    Instruction::LocalGet(idx),
+                    Instruction::I32LeU,
+                    Instruction::BrIf(1),
+                    Instruction::LocalGet(j),
+                    Instruction::I32Const(1),
+                    Instruction::I32Sub,
+                    Instruction::LocalSet(prev),
+                ]);
+                Self::map_move(map, prev, j, code);
+                code.extend([
+                    Instruction::LocalGet(prev),
+                    Instruction::LocalSet(j),
+                    Instruction::Br(0),
+                    Instruction::End,
+                    Instruction::End,
+                ]);
+                code.extend(Self::map_entry(map, idx));
+                code.extend([Instruction::LocalGet(key), store(WasmFieldType::I64, 0)]);
+                code.extend(Self::map_entry(map, idx));
+                code.extend([
+                    Instruction::LocalGet(value),
+                    store(stored, MAP_VALUE_OFFSET),
+                    Instruction::LocalGet(map),
+                    Instruction::LocalGet(map),
+                    load(WasmFieldType::I32, MAP_LEN_OFFSET),
+                    Instruction::I32Const(1),
+                    Instruction::I32Add,
+                    store(WasmFieldType::I32, MAP_LEN_OFFSET),
+                    Instruction::End,
+                ]);
+                Ok(Some(Ty::Unit))
+            }
+        }
+    }
+
+    /// `for k in m.keys()` and `for v in m.values()`, in key order; `None`
+    /// if the loop is over something else.
+    fn emit_map_loop(
+        &mut self,
+        sym: Symbol,
+        for_expr: &crate::hir::HirForExpr,
+        code: &mut Code,
+    ) -> Result<Option<Ty>, WasmError> {
+        let HirExpr::Call(call) = &for_expr.iter else {
+            return Ok(None);
+        };
+        let HirExpr::Var(func) = call.func else {
+            return Ok(None);
+        };
+        let name = self.name(func).to_string();
+        let Some((base, method @ ("keys" | "values"))) = name.rsplit_once('.') else {
+            return Ok(None);
+        };
+        let mut base_code = Code::new();
+        let Some(id) = self.emit_map_base(base, &mut base_code)? else {
+            return Ok(None);
+        };
+        if !call.args.is_empty() {
+            return unsupported(format!("`{}` takes no arguments", method));
+        }
+        let (key_ty, value_ty) = self.ctx.maps[id];
+        let (var_ty, offset) = if method == "keys" {
+            (VTy::Scalar(key_ty), 0)
+        } else {
+            (value_ty, MAP_VALUE_OFFSET)
+        };
+        let elem = field_type(var_ty.val())?;
+        let map = self.temp(ValType::I32);
+        let data = self.temp(ValType::I32);
+        let len = self.temp(ValType::I32);
+        let idx = self.temp(ValType::I32);
+        code.extend(base_code);
+        code.extend([
+            Instruction::LocalTee(map),
+            load(WasmFieldType::I32, MAP_PTR_OFFSET),
+            Instruction::LocalSet(data),
+            Instruction::LocalGet(map),
+            load(WasmFieldType::I32, MAP_LEN_OFFSET),
+            Instruction::LocalSet(len),
+            Instruction::I32Const(0),
+            Instruction::LocalSet(idx),
+        ]);
+        self.scopes.push(HashMap::new());
+        let head = LoopHead::Each {
+            var: self.declare(sym, var_ty),
+            elem,
+            stride: MAP_ENTRY_SIZE,
+            offset,
+            data,
+            len,
+            idx,
+        };
+        let result = self.emit_loop(head, &for_expr.body, code);
+        self.scopes.pop();
+        result?;
+        Ok(Some(Ty::Unit))
+    }
+
     fn emit_list_call(
         &mut self,
         func: Symbol,

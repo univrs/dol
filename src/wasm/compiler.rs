@@ -1528,7 +1528,11 @@ impl WasmCompiler {
             || !string_pool.is_empty()
             || imports.iter().any(|i| i.takes_pointer)
             || hir_allocates
-            || uses_mem_intrinsics;
+            || uses_mem_intrinsics
+            || Self::any_expr(&declarations, &|e| {
+                matches!(e, crate::ast::Expr::Call { callee, .. }
+                    if matches!(callee.as_ref(), crate::ast::Expr::Identifier(n) if n == "Map.new"))
+            });
 
         // Static buffer addresses are constants in function bodies.
         let static_end =
