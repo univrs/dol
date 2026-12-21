@@ -29,7 +29,7 @@ Rules that run come first; every later phase builds on them.
 flowchart TD
   P0["Phase 0 · Align the pipeline<br/>L1, L2, L11 · V1 · D1, D2 · C1<br/>Gate: DOLOS and vudo run the same compiler, VM commit and ABI file"]
   P1["Phase 1 · Rules that run<br/>L3, L4, L13 · V2, V3 · D3 · C2, C3, C4<br/>Gate: a broken rule is a recorded event, and one law is proved in Lean"]
-  P2["Phase 2 · Norms<br/>L5 · V4 · C4 refusals (D6 waits for RFC 0005 phase 3)<br/>Gate: every permission traces to a capability check and a recorded event"]
+  P2["Phase 2 · Norms and contracts<br/>L5, L14 · V4 · C4 refusals (D6 waits for RFC 0005 phase 3)<br/>Gate: every permission traces to a capability check and a recorded event"]
   P3["Phase 3 · Experiments and run records<br/>L6, L7 · V5 · D4, D5 · C5, C6<br/>Gate: one run record replays to identical hashes on two nexus nodes"]
   P4["Phase 4 · Possible worlds<br/>L8 · V6 · D11 · C7, C10<br/>Gate: two branches of one run show where and how they diverge"]
   P5["Phase 5 · Many agents<br/>L9 · V7, V8 · D7, D8, D9, D10<br/>Gate: many agents across nodes replay to the same hashes"]
@@ -64,7 +64,7 @@ DOL needs thirteen additions, and the first three are about making what it alrea
 4. **L4 Lean codegen and proof gate (Lean plan L1 and L2).** Add `src/codegen/lean.rs`: `gen` to `structure`, `law` and decidable `rule` to propositions, then `dol-check --verify`.
    - Serves: rules, hub.
    - Needs: L2.
-   - Done when: one real DOL trait is fully proved with no `sorry`, and the gate fails on an added `sorry` or axiom.
+   - Done when: one real DOL trait is fully proved with no `sorry`, and the gate fails on an added `sorry` or axiom. Before anything is called proved, `docs/TRUSTED_BASE.md` lists what each claim rests on (#116): what is proved, what is trusted (the DOL front end, the Lean codegen, the Lean kernel and its pinned toolchain; for runtime claims the WASM emitter, wasmtime and the VUDO host functions), what is only tested, and the known holes. DOL's agent instructions gain one rule: write the contract or law first, and never weaken one to get a proof or a build through.
    - Already there: `lean/` with hand-written proofs (LWW merge, credit conservation) and a CI gate with fixtures in `lean/GateFixtures`.
 5. **L5 Deontic layer.** An RFC, then syntax for obligation, permission and prohibition over roles and actions, with deadlines, precedence between conflicting norms, and violation and sanction records. Permissions lower to a capability manifest and RFC 0005 delegations.
    - Serves: norms.
@@ -115,6 +115,12 @@ DOL needs thirteen additions, and the first three are about making what it alrea
       - JSON: JSON Schema for types, with rules kept as `x-dol-constraint` metadata (`jsonschema.rs`, about 800 lines). Step: port to HIR, express rules as schema keywords where JSON Schema can, and add plain JSON for experiment settings and run records.
       - Mojo: none yet. Step: a new HIR emitter for types, functions and rule checks first; GPU kernels follow in L12.
     - Where Mojo sits: Mojo source is emitted straight from HIR, like Rust and TypeScript, so it does not wait for MLIR to be finished. The MLIR path (L12) is the second route to the same GPUs, and where DOL itself analyses kernels for deterministic mode.
+14. **L14 Contracts on `fun` (#116).** `requires { … }` and `ensures { … }` on a function, with `prop` bodies, so #110's one-way `bool` to `prop` rule applies. Each lowers to a Lean theorem (`∀ …, pre → post`) that the L4 gate checks. WASM gets no runtime check, except a decidable contract the author asks for with `decide`, which compiles like an L3 rule check and records a violation event.
+    - Serves: rules, hub.
+    - Needs: L2 (`prop`), L4 (Lean codegen and gate); L3 for the optional runtime check.
+    - Done when: one function with a contract that names its result and the state before the call is proved in Lean with no `sorry`; the same function with a wrong `ensures` fails the gate; and a `decide`d contract that breaks at run time is a recorded event.
+    - Open design point, settled in an RFC before code: how a postcondition names the result and the state before the call (Rattle uses `result` and `.now`).
+    - Not a goal: Rattle or AnTT as a backend. Rattle targets x86-64 Linux only and is an unaudited research preview; Lean stays the verification backend. AnTT may later check the generated Lean a second time, and would then appear in the run record's `checked_by`.
 
 ## DOLOS: Spirit hosting on the mesh
 
