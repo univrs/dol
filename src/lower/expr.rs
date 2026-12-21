@@ -239,14 +239,13 @@ impl LoweringContext {
             })),
 
             ast::Expr::StructLiteral { type_name, fields } => {
-                // Lower struct literal as a call to the type constructor with field arguments
-                let field_exprs: Vec<HirExpr> = fields
+                let fields = fields
                     .iter()
-                    .map(|(_, expr)| self.lower_ast_expr(expr))
+                    .map(|(name, expr)| (self.intern(name), self.lower_ast_expr(expr)))
                     .collect();
-                HirExpr::Call(Box::new(HirCallExpr {
-                    func: HirExpr::Var(self.intern(type_name)),
-                    args: field_exprs,
+                HirExpr::Record(Box::new(HirRecordExpr {
+                    name: self.intern(type_name),
+                    fields,
                 }))
             }
 

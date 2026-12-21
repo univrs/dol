@@ -378,6 +378,14 @@ impl HirRustCodegen {
                 let op_str = self.gen_unop(un.op);
                 format!("({}{})", op_str, o)
             }
+            HirExpr::Record(record) => {
+                let fields: Vec<_> = record
+                    .fields
+                    .iter()
+                    .map(|(name, value)| format!("{}: {}", self.sym(*name), self.gen_expr(value)))
+                    .collect();
+                format!("{} {{ {} }}", self.sym(record.name), fields.join(", "))
+            }
             HirExpr::Cast(cast) => {
                 format!(
                     "({} as {})",

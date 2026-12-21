@@ -172,6 +172,11 @@ pub fn walk_expr<V: HirVisitor>(visitor: &mut V, expr: &HirExpr) {
         HirExpr::Cast(cast) => {
             visitor.visit_expr(&cast.expr);
         }
+        HirExpr::Record(record) => {
+            for (_, value) in &record.fields {
+                visitor.visit_expr(value);
+            }
+        }
         HirExpr::Call(call) => {
             visitor.visit_expr(&call.func);
             for arg in &call.args {
@@ -431,6 +436,11 @@ pub fn walk_expr_mut<V: HirMutVisitor>(visitor: &mut V, expr: &mut HirExpr) {
         }
         HirExpr::Cast(cast) => {
             visitor.visit_expr_mut(&mut cast.expr);
+        }
+        HirExpr::Record(record) => {
+            for (_, value) in &mut record.fields {
+                visitor.visit_expr_mut(value);
+            }
         }
         HirExpr::Call(call) => {
             visitor.visit_expr_mut(&mut call.func);

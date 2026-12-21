@@ -5450,9 +5450,10 @@ mod one_emitter {
             .unwrap();
         let fallbacks = compiler.ast_fallbacks();
         let names: Vec<&str> = fallbacks.iter().map(|(name, _)| name.as_str()).collect();
-        assert_eq!(names, ["A.get", "f"]);
+        // `f` builds a record and reads a field, which the HIR emitter
+        // handles since roadmap L1; gene methods still take the AST path.
+        assert_eq!(names, ["A.get"]);
         assert!(fallbacks[0].1.contains("gene method"), "{fallbacks:?}");
-        assert!(fallbacks[1].1.contains("call to `A`"), "{fallbacks:?}");
     }
 
     /// If neither emitter can compile a function, the error gives both
@@ -5705,6 +5706,159 @@ fun same_type() -> i64 {
                 .err()
                 .unwrap_or_else(|| panic!("cast to {ty} compiled"));
             assert!(err.contains("sized"), "{ty}: {err}");
+        }
+    }
+}
+
+/// Roadmap L1: records (`gen` with typed fields) in free functions, emitted
+/// by the HIR emitter: construct (fields in any order), read and write
+/// fields, pass and return by reference.
+mod records {
+    use super::*;
+    use wasmtime::{Engine, Instance, Module, Store};
+
+    const SRC: &str = r#"
+gen Point {
+    has x: i64
+    has y: i64
+}
+
+docs {
+    A point.
+}
+
+gen Reading {
+    has count: u64
+    has level: f64
+    has ok: bool
+}
+
+docs {
+    A sensor reading.
+}
+
+fun out_of_order() -> i64 {
+    let p = Point { y: 2, x: 1 }
+    return p.x * 10 + p.y
+}
+fun write_field() -> i64 {
+    let p = Point { x: 1, y: 2 }
+    p.x = 7
+    return p.x * 10 + p.y
+}
+fun aliasing() -> i64 {
+    let p = Point { x: 1, y: 2 }
+    let q = p
+    q.x = 9
+    return p.x
+}
+fun make(a: i64, b: i64) -> Point {
+    return Point { x: a, y: b }
+}
+fun sum(p: Point) -> i64 {
+    return p.x + p.y
+}
+fun shift(p: Point, d: i64) {
+    p.x = p.x + d
+}
+fun through_calls() -> i64 {
+    let p = make(3, 4)
+    shift(p, 10)
+    return sum(p)
+}
+fun reading() -> f64 {
+    let n: i64 = -1
+    let r = Reading { count: n as u64, level: 2.5, ok: true }
+    if r.ok && r.count > 5 {
+        return r.level
+    }
+    return 0.0
+}
+"#;
+
+    fn compile(src: &str) -> (Vec<u8>, Vec<(String, String)>) {
+        let file = parse_dol_file(src).expect("parse");
+        let mut c = WasmCompiler::new();
+        let wasm = c.compile_file(&file).expect("records compile");
+        (wasm, c.ast_fallbacks().to_vec())
+    }
+
+    fn instance() -> (Store<()>, Instance) {
+        let (wasm, fallbacks) = compile(SRC);
+        assert!(
+            fallbacks.is_empty(),
+            "records must go through the HIR emitter: {fallbacks:?}"
+        );
+        let engine = Engine::default();
+        let module = Module::new(&engine, &wasm).expect("valid module");
+        let mut store = Store::new(&engine, ());
+        let inst = Instance::new(&mut store, &module, &[]).unwrap();
+        (store, inst)
+    }
+
+    fn i(s: &mut Store<()>, inst: &Instance, name: &str) -> i64 {
+        inst.get_typed_func::<(), i64>(&mut *s, name)
+            .unwrap()
+            .call(&mut *s, ())
+            .unwrap()
+    }
+
+    #[test]
+    fn construct_read_and_write_fields() {
+        let (mut s, inst) = instance();
+        assert_eq!(i(&mut s, &inst, "out_of_order"), 12, "fields by name");
+        assert_eq!(i(&mut s, &inst, "write_field"), 72);
+        assert_eq!(i(&mut s, &inst, "aliasing"), 9, "records are references");
+    }
+
+    #[test]
+    fn records_pass_and_return_by_reference() {
+        let (mut s, inst) = instance();
+        assert_eq!(i(&mut s, &inst, "through_calls"), 17);
+    }
+
+    #[test]
+    fn field_types_keep_their_meaning() {
+        let (mut s, inst) = instance();
+        let f = inst
+            .get_typed_func::<(), f64>(&mut s, "reading")
+            .unwrap()
+            .call(&mut s, ())
+            .unwrap();
+        assert_eq!(
+            f, 2.5,
+            "u64 field compares unsigned, bool and f64 read back"
+        );
+    }
+
+    #[test]
+    fn bad_record_literals_are_rejected_by_the_hir_emitter() {
+        for (body, why) in [
+            ("let p = Point { x: 1 }\n    return p.x", "missing"),
+            (
+                "let p = Point { x: 1, y: 2, z: 3 }\n    return p.x",
+                "no field",
+            ),
+            (
+                "let p = Point { x: 1, x: 2, y: 3 }\n    return p.x",
+                "twice",
+            ),
+            ("let p = Point { x: 1.5, y: 2 }\n    return p.x", "type"),
+            ("let p = Point { x: 1, y: 2 }\n    return p.z", "no field"),
+        ] {
+            let src = format!(
+                "gen Point {{\n    has x: i64\n    has y: i64\n}}\n\ndocs {{\n    A point.\n}}\n\nfun f() -> i64 {{\n    {body}\n}}\n"
+            );
+            let file = parse_dol_file(&src).expect("parse");
+            let mut c = WasmCompiler::new();
+            let _ = c.compile_file(&file);
+            let reason = c
+                .ast_fallbacks()
+                .iter()
+                .find(|(f, _)| f == "f")
+                .map(|(_, r)| r.clone())
+                .unwrap_or_default();
+            assert!(reason.contains(why), "{body}: {reason:?}");
         }
     }
 }

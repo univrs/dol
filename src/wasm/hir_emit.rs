@@ -84,7 +84,7 @@ use crate::bitops::BitIntrinsic;
 use crate::hir::visit::{walk_expr, HirVisitor};
 use crate::hir::{
     HirBinaryOp, HirBlockExpr, HirExpr, HirFunctionDecl, HirLambdaExpr, HirLiteral, HirMatchArm,
-    HirPat, HirStmt, HirType, HirUnaryOp, Symbol, SymbolTable,
+    HirPat, HirRecordExpr, HirStmt, HirType, HirUnaryOp, Symbol, SymbolTable,
 };
 use std::collections::{HashMap, HashSet};
 use wasm_encoder::{BlockType, Function, Instruction, MemArg, ValType};
@@ -170,6 +170,9 @@ pub(crate) enum VTy {
     Tuple(usize),
     /// Packed `i64` closure; index into `ModuleCtx::sigs`
     Closure(u32),
+    /// `i32` pointer to a record (`gen` with typed fields); index into
+    /// `ModuleCtx::records`
+    Record(usize),
 }
 
 impl VTy {
@@ -177,7 +180,7 @@ impl VTy {
     fn val(self) -> ValType {
         match self {
             VTy::Scalar(ty) => ty.val(),
-            VTy::Str | VTy::Enum | VTy::List(_) | VTy::Tuple(_) => ValType::I32,
+            VTy::Str | VTy::Enum | VTy::List(_) | VTy::Tuple(_) | VTy::Record(_) => ValType::I32,
             VTy::Closure(_) => ValType::I64,
         }
     }
@@ -316,7 +319,7 @@ pub(crate) fn allocates(func: &HirFunctionDecl) -> bool {
     impl HirVisitor for Finder {
         fn visit_expr(&mut self, expr: &HirExpr) {
             match expr {
-                HirExpr::List(_) | HirExpr::Tuple(_) => self.0 = true,
+                HirExpr::List(_) | HirExpr::Tuple(_) | HirExpr::Record(_) => self.0 = true,
                 HirExpr::Lambda(lambda) => {
                     let mut bound = Vec::new();
                     lambda
@@ -351,6 +354,8 @@ pub(crate) struct ModuleCtx {
     lifted: Vec<Option<(u32, Function)>>,
     /// Tuple types in use with their layouts (`VTy::Tuple` indexes this)
     tuples: Vec<(Vec<Num>, GeneLayout)>,
+    /// Records this emitter supports (`VTy::Record` indexes this)
+    records: Vec<Record>,
     /// Diagnostics for code that compiles but may not mean what it says
     pub warnings: Vec<String>,
     /// Index of the first closure type in the module's type section
@@ -360,7 +365,66 @@ pub(crate) struct ModuleCtx {
     alloc: Option<u32>,
 }
 
+/// A record type: its name, its gene layout, and the value type of each
+/// field in layout order.
+#[derive(Debug, Clone)]
+pub(crate) struct Record {
+    name: String,
+    layout: GeneLayout,
+    fields: Vec<VTy>,
+}
+
 impl ModuleCtx {
+    /// Register the record `name` with `layout`, whose fields have the
+    /// declared types `types` (in layout order). Returns why the HIR emitter
+    /// cannot represent it (functions that use it then take the AST path):
+    /// a field of a type other than `i64`, `u64`, `f64`, `bool`, `string` or
+    /// an enum, a nested record, or a field whose stored width differs from
+    /// its value type (`i32` and `f32` wait for sized numbers).
+    pub fn register_record(
+        &mut self,
+        name: &str,
+        layout: GeneLayout,
+        types: &[HirType],
+        symbols: &SymbolTable,
+        enums: &EnumRegistry,
+    ) -> Result<(), String> {
+        if types.len() != layout.fields.len() {
+            return Err("fields inherited with `extends`".into());
+        }
+        let mut fields = Vec::new();
+        for (field, ty) in layout.fields.iter().zip(types) {
+            let vty = match self.val_type(ty, symbols, enums) {
+                Ok(Some(vty)) => vty,
+                _ => return Err(format!("field `{}` has an unsupported type", field.name)),
+            };
+            let stored = match vty {
+                VTy::Scalar(Num::I64 | Num::U64) => WasmFieldType::I64,
+                VTy::Scalar(Num::F64) => WasmFieldType::F64,
+                VTy::Scalar(Num::Bool) | VTy::Enum => WasmFieldType::I32,
+                VTy::Str => WasmFieldType::Ptr,
+                _ => return Err(format!("field `{}` has an unsupported type", field.name)),
+            };
+            if field.wasm_type != stored || field.nested_layout.is_some() {
+                return Err(format!(
+                    "field `{}` is stored as {:?}; sized fields come with sized numbers",
+                    field.name, field.wasm_type
+                ));
+            }
+            fields.push(vty);
+        }
+        self.records.push(Record {
+            name: name.to_string(),
+            layout,
+            fields,
+        });
+        Ok(())
+    }
+
+    fn record(&self, name: &str) -> Option<usize> {
+        self.records.iter().position(|r| r.name == name)
+    }
+
     /// Create a context whose closure types start at type index `type_base`
     /// and whose allocator (if any) is function `alloc`.
     pub fn new(type_base: u32, alloc: Option<u32>) -> Self {
@@ -425,6 +489,9 @@ impl ModuleCtx {
                     "bool" | "boolean" => Num::Bool,
                     "string" | "str" => return Ok(Some(VTy::Str)),
                     _ if enums.contains(name) => return Ok(Some(VTy::Enum)),
+                    _ if self.record(name).is_some() => {
+                        return Ok(self.record(name).map(VTy::Record))
+                    }
                     other => return unsupported(format!("type `{}`", other)),
                 };
                 Ok(Some(VTy::Scalar(ty)))
@@ -754,6 +821,9 @@ impl<'a> Emitter<'a> {
             HirStmt::Val(val) => self.emit_binding(&val.pat, val.ty.as_ref(), &val.init, code),
             HirStmt::Var(var) => self.emit_binding(&var.pat, var.ty.as_ref(), &var.init, code),
             HirStmt::Assign(assign) => {
+                if let Some((base, field)) = self.field_place(&assign.lhs) {
+                    return self.emit_field_store(&base, &field, &assign.rhs, code);
+                }
                 let HirExpr::Var(sym) = assign.lhs else {
                     return unsupported("assignment to a non-variable place");
                 };
@@ -1024,6 +1094,7 @@ impl<'a> Emitter<'a> {
                 let name = self.name(field.field).to_string();
                 self.emit_tuple_field(base, &name, code)
             }
+            HirExpr::Record(record) => self.emit_record(record, code),
             HirExpr::MethodCall(_) => unsupported("method call"),
             HirExpr::Index(_) => unsupported("index expression"),
             HirExpr::Match(m) => self.emit_match(&m.scrutinee, &m.arms, code),
@@ -1989,8 +2060,120 @@ impl<'a> Emitter<'a> {
         Ok(Ty::Value(VTy::Tuple(id)))
     }
 
-    /// Read field `field` of the tuple pointer on the stack (of type `base`).
+    /// `Name { f: v, ... }`: every field of the record exactly once, in any
+    /// order. Values are evaluated in source order and stored into a fresh
+    /// allocation.
+    fn emit_record(&mut self, record: &HirRecordExpr, code: &mut Code) -> Result<Ty, WasmError> {
+        let name = self.name(record.name).to_string();
+        let Some(id) = self.ctx.record(&name) else {
+            return unsupported(format!("record `{}`", name));
+        };
+        let layout = self.ctx.records[id].layout.clone();
+        let types = self.ctx.records[id].fields.clone();
+        let mut seen = vec![false; types.len()];
+        let ptr = self.emit_alloc(layout.total_size, layout.alignment, code)?;
+        for (field_sym, value) in &record.fields {
+            let field = self.name(*field_sym).to_string();
+            let Some(k) = layout.fields.iter().position(|f| f.name == field) else {
+                return unsupported(format!(
+                    "record literal: no field `{}` in `{}`",
+                    field, name
+                ));
+            };
+            if std::mem::replace(&mut seen[k], true) {
+                return unsupported(format!("record literal: field `{}` given twice", field));
+            }
+            code.push(Instruction::LocalGet(ptr));
+            match self.emit_value(value, code)? {
+                got if coerce(got, types[k], code) => {}
+                got => {
+                    return unsupported(format!(
+                        "record literal: field `{}` of `{}` has type {:?}, the value is {:?}",
+                        field, name, types[k], got
+                    ))
+                }
+            }
+            code.push(store(layout.fields[k].wasm_type, layout.fields[k].offset));
+        }
+        if let Some(k) = seen.iter().position(|s| !s) {
+            return unsupported(format!(
+                "record literal: missing field `{}` of `{}`",
+                layout.fields[k].name, name
+            ));
+        }
+        code.push(Instruction::LocalGet(ptr));
+        Ok(Ty::Value(VTy::Record(id)))
+    }
+
+    /// `base.field` as an assignment target: the fused name `p.x` or a
+    /// `Field` expression whose base is a plain name.
+    fn field_place(&self, lhs: &HirExpr) -> Option<(String, String)> {
+        let (base, field) = match lhs {
+            HirExpr::Var(sym) => {
+                let name = self.name(*sym);
+                if self.find_local(*sym).is_some() || self.env.globals.contains_key(name) {
+                    return None;
+                }
+                let (base, field) = name.rsplit_once('.')?;
+                (base.to_string(), field.to_string())
+            }
+            HirExpr::Field(f) => match &f.base {
+                HirExpr::Var(b) => (self.name(*b).to_string(), self.name(f.field).to_string()),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        Some((base, field))
+    }
+
+    /// `base.field = value` on a record (records are references: every copy
+    /// of the pointer sees the write).
+    fn emit_field_store(
+        &mut self,
+        base: &str,
+        field: &str,
+        value: &HirExpr,
+        code: &mut Code,
+    ) -> Result<Ty, WasmError> {
+        let (index, ty) = self.lookup_name(base)?;
+        let VTy::Record(id) = ty else {
+            return unsupported(format!(
+                "assignment to `{}.{}`: only record fields can be assigned",
+                base, field
+            ));
+        };
+        let record = &self.ctx.records[id];
+        let Some(k) = record.layout.fields.iter().position(|f| f.name == field) else {
+            return unsupported(format!("no field `{}` in `{}`", field, record.name));
+        };
+        let (want, slot) = (record.fields[k], record.layout.fields[k].clone());
+        code.push(Instruction::LocalGet(index));
+        match self.emit_expr(value, code)? {
+            Ty::Value(got) if coerce(got, want, code) => {}
+            Ty::Never => return Ok(Ty::Never),
+            got => {
+                return unsupported(format!(
+                    "assignment to `{}.{}`: field type {:?}, value {:?}",
+                    base, field, want, got
+                ))
+            }
+        }
+        code.push(store(slot.wasm_type, slot.offset));
+        Ok(Ty::Unit)
+    }
+
+    /// Read field `field` of the tuple or record pointer on the stack (of
+    /// type `base`).
     fn emit_tuple_field(&self, base: VTy, field: &str, code: &mut Code) -> Result<Ty, WasmError> {
+        if let VTy::Record(id) = base {
+            let record = &self.ctx.records[id];
+            let Some(k) = record.layout.fields.iter().position(|f| f.name == field) else {
+                return unsupported(format!("no field `{}` in `{}`", field, record.name));
+            };
+            let slot = &record.layout.fields[k];
+            code.push(load(slot.wasm_type, slot.offset));
+            return Ok(Ty::Value(record.fields[k]));
+        }
         let VTy::Tuple(id) = base else {
             return unsupported(format!("field access `.{}`", field));
         };
@@ -2083,6 +2266,7 @@ fn free_vars(expr: &HirExpr, bound: &mut Vec<Symbol>, out: &mut Vec<Symbol>) {
         }
         HirExpr::Unary(u) => walk(&u.operand, bound),
         HirExpr::Cast(c) => walk(&c.expr, bound),
+        HirExpr::Record(r) => r.fields.iter().for_each(|(_, v)| walk(v, bound)),
         HirExpr::Call(c) => {
             walk(&c.func, bound);
             c.args.iter().for_each(|a| walk(a, bound));

@@ -574,6 +574,9 @@ impl<'a, 'ctx> HirLowering<'a, 'ctx> {
             HirExpr::Cast(_) => Err(CodegenError::LlvmError(
                 "cast is not supported in native codegen yet".into(),
             )),
+            HirExpr::Record(_) => Err(CodegenError::LlvmError(
+                "record construction is not supported in native codegen yet".into(),
+            )),
             HirExpr::Index(_) => {
                 // Index access not yet supported in native codegen
                 Ok(Some(self.context.i64_type().const_int(0, false).into()))

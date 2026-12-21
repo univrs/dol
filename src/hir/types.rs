@@ -241,6 +241,8 @@ pub enum HirExpr {
     Unary(Box<HirUnaryExpr>),
     /// Type cast (`expr as ty`)
     Cast(Box<HirCastExpr>),
+    /// Record construction (`Point { x: 1, y: 2 }`)
+    Record(Box<HirRecordExpr>),
     /// Function call
     Call(Box<HirCallExpr>),
     /// Method call
@@ -324,6 +326,16 @@ pub enum HirBinaryOp {
     And,
     /// Logical or
     Or,
+}
+
+/// Record construction: `Point { x: 1, y: 2 }` (roadmap L1). Fields keep
+/// their names and source order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HirRecordExpr {
+    /// The record type's name
+    pub name: Symbol,
+    /// Field names and values, in source order
+    pub fields: Vec<(Symbol, HirExpr)>,
 }
 
 /// Type cast: `expr as ty` (roadmap L1).
