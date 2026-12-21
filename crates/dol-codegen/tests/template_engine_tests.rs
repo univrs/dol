@@ -5,6 +5,7 @@ use dol_codegen::{template_engine, CodegenContext, Target};
 
 fn create_test_gen() -> Gen {
     Gen {
+        type_params: None,
         visibility: Visibility::Public,
         name: "test.point".to_string(),
         extends: None,

@@ -959,6 +959,7 @@ mod tests {
 
     fn make_gene(name: &str, statements: Vec<Statement>) -> Gen {
         Gen {
+            type_params: None,
             name: name.to_string(),
             visibility: Visibility::Private,
             extends: None,
@@ -1129,6 +1130,7 @@ mod tests {
         //   has next: &Node  (reference)
         // }
         let gene = Gen {
+            type_params: None,
             name: "Node".to_string(),
             visibility: Visibility::Private,
             extends: None,
@@ -1272,6 +1274,7 @@ mod tests {
 
         // gene Dog extends Animal { has breed_id: Int64 }
         let dog_gene = Gen {
+            type_params: None,
             name: "Dog".to_string(),
             visibility: Visibility::Private,
             extends: Some("Animal".to_string()),
@@ -1301,6 +1304,7 @@ mod tests {
         // gene Dog extends Animal { has breed_id: Int64 }
         // But Animal is not in the registry
         let dog_gene = Gen {
+            type_params: None,
             name: "Dog".to_string(),
             visibility: Visibility::Private,
             extends: Some("Animal".to_string()),

@@ -189,6 +189,7 @@ mod tests {
         use crate::ast::{Gen, Span, Visibility};
 
         let gene = Gen {
+            type_params: None,
             visibility: Visibility::default(),
             name: "test".to_string(),
             extends: None,

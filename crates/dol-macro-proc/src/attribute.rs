@@ -226,6 +226,7 @@ mod tests {
 
     fn create_test_decl() -> Declaration {
         Declaration::Gene(Gen {
+            type_params: None,
             visibility: Visibility::default(),
             name: "test.gene".to_string(),
             extends: None,

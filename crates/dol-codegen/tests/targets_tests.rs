@@ -5,6 +5,7 @@ use dol_codegen::{targets, CodegenContext, Target};
 
 fn create_simple_gen() -> Gen {
     Gen {
+        type_params: None,
         visibility: Visibility::Public,
         name: "Point".to_string(),
         extends: None,
@@ -155,6 +156,7 @@ fn test_all_targets_generate() {
 #[test]
 fn test_complex_type_generation() {
     let gen = Gen {
+        type_params: None,
         visibility: Visibility::Public,
         name: "ComplexType".to_string(),
         extends: None,

@@ -280,6 +280,54 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
+    /// Parses generic type parameters, if present: `<T, U: Bound + Other, V = Default>`.
+    fn parse_type_params(&mut self) -> Result<Option<TypeParams>, ParseError> {
+        if self.current.kind != TokenKind::Lt {
+            return Ok(None);
+        }
+        let start = self.current.span;
+        self.advance(); // consume <
+        let mut params = Vec::new();
+        while self.current.kind != TokenKind::Greater
+            && self.current.kind != TokenKind::Compose
+            && self.current.kind != TokenKind::Eof
+        {
+            let span = self.current.span;
+            let name = self.expect_identifier()?;
+            let mut bounds = Vec::new();
+            if self.current.kind == TokenKind::Colon {
+                self.advance();
+                bounds.push(self.parse_type()?);
+                while self.current.kind == TokenKind::Plus {
+                    self.advance();
+                    bounds.push(self.parse_type()?);
+                }
+            }
+            let default = if self.current.kind == TokenKind::Equal {
+                self.advance();
+                Some(self.parse_type()?)
+            } else {
+                None
+            };
+            params.push(TypeParam {
+                name,
+                bounds,
+                default,
+                span,
+            });
+            if self.current.kind == TokenKind::Comma {
+                self.advance();
+            } else {
+                break;
+            }
+        }
+        self.expect_greater_in_type()?;
+        Ok(Some(TypeParams {
+            params,
+            span: start.merge(&self.previous.span),
+        }))
+    }
+
     /// Skips generic type parameters: <T, U: Bound, V = Default>
     fn skip_type_params(&mut self) -> Result<(), ParseError> {
         if self.current.kind != TokenKind::Lt {
@@ -412,6 +460,7 @@ impl<'a> Parser<'a> {
                     // Check if we've reached end of file after skipping tests
                     if self.current.kind == TokenKind::Eof {
                         return Ok(Declaration::Gene(Gen {
+                            type_params: None,
                             visibility: Visibility::default(),
                             name: "_test_skipped".to_string(),
                             extends: None,
@@ -469,6 +518,7 @@ impl<'a> Parser<'a> {
                 // Try to parse next declaration, or return placeholder if EOF
                 if self.current.kind == TokenKind::Eof {
                     Ok(Declaration::Gene(Gen {
+                        type_params: None,
                         visibility: Visibility::default(),
                         name: "_module_doc".to_string(),
                         extends: None,
@@ -486,6 +536,7 @@ impl<'a> Parser<'a> {
                 // Parse next declaration
                 if self.current.kind == TokenKind::Eof {
                     Ok(Declaration::Gene(Gen {
+                        type_params: None,
                         visibility: Visibility::default(),
                         name: "_use_only".to_string(),
                         extends: None,
@@ -521,6 +572,7 @@ impl<'a> Parser<'a> {
                 // Parse next declaration
                 if self.current.kind == TokenKind::Eof {
                     Ok(Declaration::Gene(Gen {
+                        type_params: None,
                         visibility: Visibility::default(),
                         name: "_module_decl".to_string(),
                         extends: None,
@@ -844,8 +896,7 @@ impl<'a> Parser<'a> {
         }
 
         let name = self.expect_identifier()?;
-        // Skip generic type parameters if present: <T, U: Bound>
-        self.skip_type_params()?;
+        let type_params = self.parse_type_params()?;
 
         // Parse optional extends clause (v0.3.0): gene Foo extends Bar { ... }
         let extends = if self.current.kind == TokenKind::Extends {
@@ -877,6 +928,7 @@ impl<'a> Parser<'a> {
         Ok(Declaration::Gene(Gen {
             visibility: Visibility::default(),
             name,
+            type_params,
             extends,
             statements,
             exegesis,
@@ -894,8 +946,7 @@ impl<'a> Parser<'a> {
         self.expect(TokenKind::Type)?;
 
         let name = self.expect_identifier()?;
-        // Skip generic type parameters if present: <T, U: Bound>
-        self.skip_type_params()?;
+        let type_params = self.parse_type_params()?;
 
         // Parse optional extends clause: type Foo extends Bar { ... }
         let extends = if self.current.kind == TokenKind::Extends {
@@ -928,6 +979,7 @@ impl<'a> Parser<'a> {
         Ok(Declaration::Gene(Gen {
             visibility: Visibility::default(),
             name,
+            type_params,
             extends,
             statements,
             exegesis,
@@ -941,8 +993,7 @@ impl<'a> Parser<'a> {
         self.expect(TokenKind::Trait)?;
 
         let name = self.expect_identifier()?;
-        // Skip generic type parameters if present
-        self.skip_type_params()?;
+        let type_params = self.parse_type_params()?;
         self.expect(TokenKind::LeftBrace)?;
 
         let mut statements = Vec::new();
@@ -981,6 +1032,7 @@ impl<'a> Parser<'a> {
         Ok(Declaration::Trait(Trait {
             visibility: Visibility::default(),
             name,
+            type_params,
             statements,
             laws,
             exegesis,
@@ -2145,6 +2197,7 @@ impl<'a> Parser<'a> {
                 let extern_decl = self.parse_sex_extern()?;
                 // Keep extern functions as Gene placeholder (FFI stubs need special handling)
                 Ok(Declaration::Gene(Gen {
+                    type_params: None,
                     visibility: Visibility::default(),
                     name: extern_decl.name.clone(),
                     extends: None,
@@ -3986,6 +4039,7 @@ impl<'a> Parser<'a> {
 
         // Allow DOL keywords as function names (e.g., `fun test()`)
         let name = self.expect_identifier_or_keyword()?;
+        let type_params = self.parse_type_params()?;
 
         self.expect(TokenKind::LeftParen)?;
         let mut params = Vec::new();
@@ -4035,7 +4089,7 @@ impl<'a> Parser<'a> {
             visibility: Visibility::default(),
             purity: Purity::default(),
             name,
-            type_params: None,
+            type_params,
             params,
             return_type,
             body,

@@ -17,6 +17,7 @@ use metadol::ast::{
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Create a Gen declaration for a chat message
     let chat_message = Gen {
+        type_params: None,
         visibility: Visibility::Public,
         name: "ChatMessage".to_string(),
         extends: None,

@@ -5265,6 +5265,7 @@ mod tests {
 
         // Try to compile a Gene (not supported)
         let gene = Gen {
+            type_params: None,
             name: "test.gene".to_string(),
             visibility: Visibility::Private,
             extends: None,
@@ -5287,6 +5288,7 @@ mod tests {
 
         // Create a gene with two i64 fields
         let gene = Gen {
+            type_params: None,
             name: "Point".to_string(),
             visibility: Visibility::Public,
             extends: None,

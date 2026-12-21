@@ -612,6 +612,7 @@ mod tests {
 
     fn make_gene_with_fields(name: &str, fields: Vec<HasField>) -> Gen {
         Gen {
+            type_params: None,
             visibility: Visibility::default(),
             name: name.to_string(),
             extends: None,

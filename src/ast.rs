@@ -32,6 +32,7 @@
 //! use metadol::ast::{Declaration, Gen, Statement, Span, Visibility};
 //!
 //! let gen = Gen {
+//!     type_params: None,
 //!     visibility: Visibility::default(),
 //!     name: "container.exists".to_string(),
 //!     extends: None,
@@ -555,6 +556,10 @@ pub struct Gen {
     /// The fully qualified name using dot notation
     pub name: String,
 
+    /// Generic parameters: `gen box.holder<T> { ... }`
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub type_params: Option<TypeParams>,
+
     /// Optional parent type this gen extends (v0.3.0)
     pub extends: Option<String>,
 
@@ -608,6 +613,10 @@ pub struct Trait {
 
     /// The fully qualified name using dot notation
     pub name: String,
+
+    /// Generic parameters: `trait box.container<T> { ... }`
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub type_params: Option<TypeParams>,
 
     /// The statements including uses and behavior declarations
     pub statements: Vec<Statement>,
@@ -2005,6 +2014,7 @@ mod tests {
     #[test]
     fn test_declaration_name() {
         let gen = Gen {
+            type_params: None,
             visibility: Visibility::default(),
             name: "container.exists".to_string(),
             extends: None,
@@ -2020,6 +2030,7 @@ mod tests {
     #[test]
     fn test_collect_dependencies() {
         let trait_decl = Trait {
+            type_params: None,
             visibility: Visibility::default(),
             name: "test.trait".to_string(),
             statements: vec![

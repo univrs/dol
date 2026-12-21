@@ -216,6 +216,7 @@ exegesis {
             uses: vec![],
             declarations: vec![
                 crate::ast::Declaration::Gene(crate::ast::Gen {
+                    type_params: None,
                     visibility: crate::ast::Visibility::default(),
                     name: "gene.one".to_string(),
                     extends: None,
@@ -224,6 +225,7 @@ exegesis {
                     span: crate::ast::Span::default(),
                 }),
                 crate::ast::Declaration::Gene(crate::ast::Gen {
+                    type_params: None,
                     visibility: crate::ast::Visibility::default(),
                     name: "gene.two".to_string(),
                     extends: None,
@@ -262,6 +264,7 @@ exegesis {
             module: None,
             uses: vec![],
             declarations: vec![crate::ast::Declaration::Gene(crate::ast::Gen {
+                type_params: None,
                 visibility: crate::ast::Visibility::default(),
                 name: "test.comprehensive".to_string(),
                 extends: None,

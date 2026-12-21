@@ -1031,9 +1031,9 @@ fn check_type_names(
         return;
     };
     let check_name = |name: &str, result: &mut ValidationResult| {
-        // TODO(types): generic parameters of a `gen` (`gen Box<T>`) are not
-        // kept in the AST, so single capital letters are taken to be type
-        // variables.
+        // TODO(types): a `gen`'s generic parameters (`Gen::type_params`) are
+        // not passed to field checks yet, so single capital letters are taken
+        // to be type variables.
         let type_var = name.len() == 1 && name.chars().all(|c| c.is_ascii_uppercase());
         if !is_builtin_type_name(name)
             && !known.contains(name)
@@ -1499,6 +1499,7 @@ mod tests {
 
     fn make_gene(name: &str, exegesis: &str) -> Declaration {
         Declaration::Gene(Gen {
+            type_params: None,
             visibility: Visibility::default(),
             name: name.to_string(),
             extends: None,

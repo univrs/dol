@@ -224,6 +224,7 @@ mod tests {
     #[test]
     fn test_generate_automerge_struct() {
         let gen = Gen {
+            type_params: None,
             visibility: Visibility::default(),
             name: "chat.message".to_string(),
             extends: None,

@@ -530,6 +530,7 @@ impl SchemaRegistry {
                     // Rules are converted to Gen for reflection
                     // (they share similar structure)
                     let gen = Gen {
+                        type_params: None,
                         visibility: rule.visibility,
                         name: rule.name.clone(),
                         extends: None,

@@ -11,6 +11,12 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 
 ## [Unreleased]
 
+### Added
+- Generic functions parse: `fun id<T>(x: T) -> T`, with bounds (`K: Hash + Eq`) and defaults (Lean plan L0.8, roadmap step L2). `examples/spirits/chemistry/lib.dol` and `physics/lib.dol` parse for the first time.
+
+### Changed
+- Generic parameters on `gen` and `trait` declarations are kept, not skipped: the new `Gen::type_params` and `Trait::type_params` fields hold them, and lowering carries them, and those of functions and gen methods, into HIR. Code that builds `Gen` or `Trait` with a struct literal must add `type_params: None`.
+
 ### Changed
 - The compiler's own compile/run/check/repl tool is installed as `dol`, no longer as `vudo` (feature `vudo` unchanged). `vudo` is now only the VUDO CLI from univrs/vudo (roadmap step C1).
 

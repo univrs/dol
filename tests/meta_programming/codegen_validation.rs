@@ -120,6 +120,7 @@ exegesis {
 #[test]
 fn test_rust_codegen_struct_generation() {
     let gene = Gen {
+        type_params: None,
         visibility: AstVisibility::default(),
         extends: None,
         name: "TestStruct".to_string(),
@@ -145,6 +146,7 @@ fn test_rust_codegen_struct_generation() {
 #[test]
 fn test_rust_codegen_derives() {
     let gene = Gen {
+        type_params: None,
         visibility: AstVisibility::default(),
         extends: None,
         name: "DeriveTest".to_string(),
@@ -171,6 +173,7 @@ fn test_rust_codegen_type_mapping() {
 
     for (dol_type, rust_type) in test_cases {
         let gene = Gen {
+            type_params: None,
             visibility: AstVisibility::default(),
             extends: None,
             name: "TypeTest".to_string(),
@@ -205,6 +208,7 @@ fn test_rust_codegen_type_mapping() {
 #[test]
 fn test_typescript_codegen_interface() {
     let gene = Gen {
+        type_params: None,
         visibility: AstVisibility::default(),
         extends: None,
         name: "User".to_string(),
@@ -251,6 +255,7 @@ fn test_typescript_type_mapping() {
 
     for (dol_type, ts_type) in test_cases {
         let gene = Gen {
+            type_params: None,
             visibility: AstVisibility::default(),
             extends: None,
             name: "Test".to_string(),
@@ -286,6 +291,7 @@ fn test_typescript_type_mapping() {
 #[test]
 fn test_jsonschema_generation() {
     let gene = Gen {
+        type_params: None,
         visibility: AstVisibility::default(),
         extends: None,
         name: "Product".to_string(),
@@ -381,6 +387,7 @@ fn test_to_rust_ident() {
 #[test]
 fn test_codegen_empty_gene() {
     let gene = Gen {
+        type_params: None,
         visibility: AstVisibility::default(),
         extends: None,
         name: "Empty".to_string(),

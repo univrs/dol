@@ -298,6 +298,7 @@ impl LintResult {
 /// let linter = SexLinter::new(SexContext::Pure);
 ///
 /// let gene = Gen {
+///     type_params: None,
 ///     name: "test.gene".to_string(),
 ///     extends: None,
 ///     statements: vec![],
@@ -530,6 +531,7 @@ mod tests {
         let linter = SexLinter::new(SexContext::Pure);
 
         let gene = Gen {
+            type_params: None,
             visibility: Visibility::default(),
             name: "test.gene".to_string(),
             extends: None,
@@ -551,6 +553,7 @@ mod tests {
         let linter = SexLinter::new(SexContext::Pure);
 
         let gene = Gen {
+            type_params: None,
             visibility: Visibility::default(),
             name: "io.gene".to_string(),
             extends: None,
@@ -582,6 +585,7 @@ mod tests {
             .collect();
 
         let gene = Gen {
+            type_params: None,
             visibility: Visibility::default(),
             name: "test.gene".to_string(),
             extends: None,
@@ -601,6 +605,7 @@ mod tests {
         let linter = SexLinter::new(SexContext::Sex);
 
         let gene = Gen {
+            type_params: None,
             visibility: Visibility::default(),
             name: "test.gene".to_string(),
             extends: None,

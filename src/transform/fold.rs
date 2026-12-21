@@ -292,6 +292,7 @@ pub trait Fold {
     /// Fold a gene.
     fn fold_gene(&mut self, gene: Gen) -> Gen {
         Gen {
+            type_params: None,
             visibility: gene.visibility,
             name: gene.name,
             extends: gene.extends,

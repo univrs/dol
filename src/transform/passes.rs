@@ -245,6 +245,7 @@ impl Pass for DeadCodeElimination {
 ///
 /// // Create some declarations
 /// let public_gen = Gen {
+///     type_params: None,
 ///     visibility: Visibility::Public,
 ///     name: "api.public".to_string(),
 ///     extends: None,
@@ -254,6 +255,7 @@ impl Pass for DeadCodeElimination {
 /// };
 ///
 /// let private_gen = Gen {
+///     type_params: None,
 ///     visibility: Visibility::Private,
 ///     name: "internal.unused".to_string(),
 ///     extends: None,
@@ -767,6 +769,7 @@ mod tests {
 
     fn make_gen(name: &str, visibility: Visibility) -> Declaration {
         Declaration::Gene(Gen {
+            type_params: None,
             visibility,
             name: name.to_string(),
             extends: None,
@@ -778,6 +781,7 @@ mod tests {
 
     fn make_gen_with_extends(name: &str, visibility: Visibility, extends: &str) -> Declaration {
         Declaration::Gene(Gen {
+            type_params: None,
             visibility,
             name: name.to_string(),
             extends: Some(extends.to_string()),
@@ -797,6 +801,7 @@ mod tests {
             .collect();
 
         Declaration::Trait(Trait {
+            type_params: None,
             visibility,
             name: name.to_string(),
             statements,
