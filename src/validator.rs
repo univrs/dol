@@ -1119,6 +1119,7 @@ fn is_builtin_type_name(name: &str) -> bool {
     matches!(
         name,
         "bool"
+            | "prop"
             | "string"
             | "char"
             | "i8"

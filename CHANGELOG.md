@@ -11,6 +11,9 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 
 ## [Unreleased]
 
+### Added
+- A `prop` type, kept apart from `bool` (Lean plan L0.6, roadmap step L2). `forall`, `exists` and `implies` are props, and `&&`, `||` and `!` give a prop when an operand is one. A `bool` may be used where a `prop` is expected; a `prop` becomes a `bool` only through `decide(...)`, and the error says so. Rust, TypeScript and JSON Schema output treat a `prop` as a boolean.
+
 ### Changed
 - The validator type-checks every `fun` body by default, so plain `dol-check` rejects `return "hello" + true` from a function that returns `i64` (Lean plan L0.7, roadmap step L2). Only definite mismatches are reported: names the checker cannot resolve, such as imported functions, stay unknown. Field defaults, rules and undefined type names are still checked only with `--typecheck`. No result in `examples/` changes.
 

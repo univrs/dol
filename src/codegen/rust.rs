@@ -3736,7 +3736,8 @@ impl TypeMapper for RustCodegen {
     fn map_type(ty: &Type) -> String {
         match ty {
             Type::Void => "()".to_string(),
-            Type::Bool => "bool".to_string(),
+            // No target has propositions: a Prop is emitted as its decision.
+            Type::Bool | Type::Prop => "bool".to_string(),
             Type::Int8 => "i8".to_string(),
             Type::Int16 => "i16".to_string(),
             Type::Int32 => "i32".to_string(),
