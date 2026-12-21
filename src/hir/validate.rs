@@ -573,6 +573,11 @@ impl<'a, 'b> HirVisitor for DeclarationValidator<'a, 'b> {
             HirExpr::Cast(cast) => {
                 self.visit_expr(&cast.expr);
             }
+            HirExpr::Record(record) => {
+                for (_, value) in &record.fields {
+                    self.visit_expr(value);
+                }
+            }
             HirExpr::Call(call) => {
                 self.visit_expr(&call.func);
                 for arg in &call.args {

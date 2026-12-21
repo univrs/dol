@@ -1553,6 +1553,34 @@ impl WasmCompiler {
                 enums: self.enum_registry.clone(),
                 ..Default::default()
             };
+            // Records (`gen` with typed fields) the HIR emitter can represent
+            for decl in &declarations {
+                let crate::ast::Declaration::Gene(gene) = decl else {
+                    continue;
+                };
+                let Some(layout) = self.gene_layouts.get(&gene.name) else {
+                    continue;
+                };
+                let types: Vec<_> = gene
+                    .statements
+                    .iter()
+                    .filter_map(|stmt| match stmt {
+                        crate::ast::Statement::HasField(field) => {
+                            Some(lowering.lower_type_expr(&field.type_))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                // A record the HIR emitter cannot represent stays unknown to
+                // it, so functions that use it take the AST path.
+                let _ = hir_module.register_record(
+                    &gene.name,
+                    layout.clone(),
+                    &types,
+                    &lowering.symbols,
+                    &env.enums,
+                );
+            }
             // Signatures of free functions, for calls from HIR-emitted bodies
             for (i, (f, hir)) in functions.iter().zip(&hir_functions).enumerate() {
                 let Some(hir) = hir else { continue };
@@ -1576,7 +1604,11 @@ impl WasmCompiler {
                     Some(ty) => value_type(ty, &mut lowering),
                     None => Ok(Some(VTy::Scalar(Num::I64))),
                 };
-                if let Ok(Some(ty)) = ty {
+                // A record global would start as a null pointer.
+                if let Ok(Some(ty)) = ty
+                    .as_ref()
+                    .map(|t| t.filter(|t| !matches!(t, VTy::Record(_))))
+                {
                     env.globals
                         .insert(name.clone(), (first_global + i as u32, ty));
                 }
@@ -2926,6 +2958,9 @@ impl WasmCompiler {
                         // Check if it's a registered enum type
                         if self.enum_registry.contains(name) {
                             // Enum types are represented as i32 discriminants
+                            Ok(ValType::I32)
+                        } else if self.gene_layouts.contains(name) {
+                            // A record (gen with fields) is an i32 pointer
                             Ok(ValType::I32)
                         } else {
                             Err(WasmError::new(format!(

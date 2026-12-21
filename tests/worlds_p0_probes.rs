@@ -383,11 +383,15 @@ fun damp(v: f64) -> f64 {
     return v * 0.5
 }
 "#;
-    let compiled = compile(src, Path::Hir);
-    // `read_field` takes a gene-typed parameter, which the AST emitter
-    // cannot type: the whole module fails to compile.
-    let err = compiled.err().expect("gene-typed parameter is unsupported");
-    assert!(err.contains("Transform"), "{err}");
+    // At P0 `read_field`'s gene-typed parameter made the whole module fail
+    // to compile. Since roadmap L1 a record parameter is an i32 pointer and
+    // the HIR emitter reads its field.
+    let c = build(src, Path::Hir);
+    assert!(
+        c.hir_routed.iter().any(|f| f == "read_field"),
+        "{:?}",
+        c.hir_routed
+    );
 
     let src = src.replace(
         "fun read_field(t: Transform) -> i64 {\n    return t.x\n}\n",
@@ -496,11 +500,15 @@ fn p0_05_hir_allocations_are_per_call_and_never_freed() {
 /// Gene struct literals compile on the AST path (field access forces the
 /// fallback) and allocate one gene per evaluation.
 #[test]
-fn p0_05_gene_struct_literal_runs_on_ast_and_allocates_per_call() {
+fn p0_05_gene_struct_literal_runs_on_hir_and_allocates_per_call() {
     let src = "gen Point { has x: i64\n has y: i64 }\n\
                fun f() -> i64 { let p = Point { x: 1, y: 2 }\n return p.x + p.y }";
     let c = build(src, Path::Hir);
-    assert!(c.hir_routed.is_empty());
+    assert_eq!(
+        c.hir_routed,
+        ["f"],
+        "records take the HIR path (roadmap L1)"
+    );
     let (mut s, i) = instantiate(&c.wasm);
     assert_eq!(call_i64(&mut s, &i, "f", &[]), 3);
     // Exported constructor: consecutive gene pointers are 16 bytes apart.

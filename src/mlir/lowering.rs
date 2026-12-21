@@ -264,6 +264,7 @@ impl<'c> HirToMlirLowering<'c> {
             HirExpr::Field(_) => Err(MlirError::new("field access lowering not yet implemented")),
             HirExpr::Index(_) => Err(MlirError::new("index access lowering not yet implemented")),
             HirExpr::Cast(_) => Err(MlirError::new("cast lowering not yet implemented")),
+            HirExpr::Record(_) => Err(MlirError::new("record lowering not yet implemented")),
             HirExpr::Match(_) => Err(MlirError::new(
                 "match expression lowering not yet implemented",
             )),
