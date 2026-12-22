@@ -353,16 +353,11 @@ jobs:
 
 
 
-  # RFC 0003 worlds/* conformance. STAGE 1: non-blocking (continue-on-error),
-  # so open Phase 0 stubs/partials cannot turn main red.
-  # STAGE 2, once worlds/conformance/p0/report.toml has no fail items: drop
-  # continue-on-error and mark required, first for the determinism-hash tests
-  # (worlds/kernel kernel_conformance + snapshot_conformance goldens) and the
-  # heap_budget tests (worlds/kernel memory_conformance + P0 heap probes).
+  # RFC 0003 worlds/* conformance. STAGE 2 (2026-12-22): blocking, since
+  # worlds/conformance/p0/report.toml has no fail items.
   worlds:
-    name: Worlds Conformance (non-blocking)
+    name: Worlds Conformance
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - name: Install Rust toolchain
