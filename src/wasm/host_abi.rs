@@ -5,8 +5,9 @@
 //! - [`HOST_MODULE`] (`"vudo"`): the 16 legacy imports registered by the
 //!   VUDO VM linker (`univrs/vudo`, `vudo_vm/src/linker.rs`), table
 //!   [`HOST_FUNCTIONS`].
-//! - [`WORLD_V1_MODULE`] (`"vudo_world_v1"`): the 16 world imports of RFC
-//!   0003 §10.6, table [`WORLD_V1_FUNCTIONS`].
+//! - [`WORLD_V1_MODULE`] (`"vudo_world_v1"`): the 17 world imports, the 16
+//!   of RFC 0003 §10.6 plus `host_rule_check` (RFC 0007), table
+//!   [`WORLD_V1_FUNCTIONS`].
 //!
 //! A bodiless `sex fun` in DOL compiles to an import from whichever table
 //! holds its name (the names are disjoint), with exactly that table's WASM
@@ -186,6 +187,13 @@ pub const WORLD_V1_FUNCTIONS: &[HostFunction] = &[
         result: I32,
         str_pairs: &[0],
         ptr_params: &[0, 3],
+    },
+    HostFunction {
+        name: "host_rule_check",
+        params: &[I32],
+        result: I32,
+        str_pairs: &[],
+        ptr_params: &[],
     },
     // world.time.v1
     HostFunction {

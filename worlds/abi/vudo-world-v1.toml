@@ -6,7 +6,7 @@
 #               against `metadol::wasm::host_abi::HOST_FUNCTIONS` by
 #               tests/worlds_abi_source.rs. Changing one side without the
 #               other fails that test.
-#   [world_v1]  the 16 proposed `vudo_world_v1` imports from §10.6, with
+#   [world_v1]  the 17 proposed `vudo_world_v1` imports (16 from §10.6, plus host_rule_check from RFC 0007), with
 #               their records, handle encoding, capability states and async
 #               lifecycle. status = "proposed": implemented by the native
 #               reference host worlds/host/native (P3a), which checks its
@@ -223,7 +223,7 @@ name = "INTERNAL_ERROR"
 [world_v1]
 module = "vudo_world_v1"
 status = "proposed"
-count = 16
+count = 17
 endianness = "little"
 float_format = "IEEE-754 binary32, little-endian, inside records only (§10.1)"
 matrix_order = "column-major, 16 x f32, m[col*4+row]"
@@ -723,6 +723,18 @@ records_in = ["bytes"]
 records_out = ["CapabilityInfo"]
 statuses = ["SUCCESS", "INVALID_ARGUMENT", "VERSION_MISMATCH", "BUFFER_TOO_SMALL", "OUT_OF_BOUNDS", "NOT_FOUND"]
 notes = "name = family query_name in UTF-8 (1..=64 bytes, no .vN suffix), version = major. Unknown name: NOT_FOUND, state 0, max_version 0. Known name, unsupported major: VERSION_MISMATCH, state 0, max_version set. Both still write CapabilityInfo. Never CAPABILITY_DENIED."
+
+[[world_v1.functions]]
+name = "host_rule_check"
+family = "world.core.v1"
+status = "proposed"
+params = ["i32"]
+result = "i32"
+param_names = ["rule_index"]
+records_in = []
+records_out = []
+statuses = ["INVALID_ARGUMENT", "RESOURCE_UNAVAILABLE", "INTERNAL_ERROR"]
+notes = "Roadmap V3, decision 6 (2026-12-22): rule checks run inside each world. The guest's commit loop calls this after every committed tick, once per rule. rule_index is the rule's position among the guest's dol_rule.<name> exports (each () -> i32) in byte order of the full export names; it is the subject of the rule's events. The host runs that export as a nested call with its own fuel budget of RULE_CHECK_FUEL = 10,000,000, taken from the run's remaining fuel. Returns 1 if the rule holds, or 0 if it is violated; on 0 the guest logs the rule_violation itself (vcil_record_event 0x8001, aux 0, subject rule_index). If the check traps (aux 1), runs out of its budget (aux 2), or returns neither 0 nor 1 or has another signature (aux 3), the host logs a rule_failure (0x8002, subject rule_index) through the guest's vcil_record_event and returns 2; the guest logs nothing and keeps running. INVALID_ARGUMENT: no rule has that index. RESOURCE_UNAVAILABLE: a failure could not be logged (no vcil_record_event export, or a v1/v2 or full log). Checks must not change world state. Never CAPABILITY_DENIED. A host without fuel metering (RFC 0007 section 6) reports a check that never returns as it can; compiled checks are loop-free, so a conforming module never needs the budget."
 
 [[world_v1.functions]]
 name = "host_time_monotonic_us"

@@ -208,6 +208,7 @@ pub struct HostState {
     assets: HashMap<[u8; 32], AssetSource>,
     requests: HandleTable<AssetRequest>,
     worlds: HashMap<[u8; 32], Vec<u8>>,
+    rule_exports: Vec<String>,
 }
 
 impl HostState {
@@ -231,7 +232,29 @@ impl HostState {
             packets: Vec::new(),
             assets: HashMap::new(),
             worlds: HashMap::new(),
+            rule_exports: Vec::new(),
         }
+    }
+
+    /// Note the guest's `dol_rule.*` exports, sorted by the bytes of their
+    /// names, so `host_rule_check(i)` can find rule `i` (RFC 0007). Call it
+    /// with the module before instantiating; a guest whose rules were not
+    /// noted gets INVALID_ARGUMENT for every index.
+    pub fn set_rule_exports(&mut self, module: &wasmtime::Module) {
+        let mut names: Vec<String> = module
+            .exports()
+            .map(|e| e.name().to_string())
+            .filter(|n| n.starts_with("dol_rule."))
+            .collect();
+        names.sort();
+        self.rule_exports = names;
+    }
+
+    /// Name of the export of rule `index`, if there is one.
+    pub(crate) fn rule_export(&self, index: i32) -> Option<String> {
+        usize::try_from(index)
+            .ok()
+            .and_then(|i| self.rule_exports.get(i).cloned())
     }
 
     // ----- embedder API --------------------------------------------------

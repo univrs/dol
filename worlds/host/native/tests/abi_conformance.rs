@@ -58,9 +58,9 @@ fn create_material(run: &mut Run, out: i32) -> u32 {
 #[test]
 fn a01_every_import_links() {
     let (engine, linker) = engine_and_linker();
-    // One guest importing all 16 with the TOML signatures.
+    // One guest importing all 17 with the TOML signatures.
     let mut run = Run::granted();
-    assert_eq!(spec().functions.len(), 16);
+    assert_eq!(spec().functions.len(), 17);
     assert_eq!(run.call("host_pointer_lock", &[1]), 0);
 
     // Each import also links on its own.
@@ -114,7 +114,7 @@ fn a02_signatures_match_abi_source() {
         HostState::new(CapabilityPolicy::grant_all(), HostConfig::default()),
     );
     let registered = registered_signatures(&linker, &mut store);
-    assert_eq!(registered.len(), 16);
+    assert_eq!(registered.len(), 17);
     assert_eq!(diff_against_abi(&registered), Vec::<String>::new());
 
     // The diff catches each kind of divergence (negative oracle).
@@ -132,7 +132,7 @@ fn a02_signatures_match_abi_source() {
     let empty: Linker<HostState> = Linker::new(&engine);
     assert_eq!(
         diff_against_abi(&registered_signatures(&empty, &mut store)).len(),
-        16
+        17
     );
 
     let abi = spec();
