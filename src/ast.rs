@@ -667,6 +667,12 @@ pub struct Rule {
     /// The rule statements (matches, never, etc.)
     pub statements: Vec<Statement>,
 
+    /// `holds { … }` checks (RFC 0007): boolean expressions that run in
+    /// the world after each committed tick. Their conjunction is the rule.
+    /// Empty for a rule written only in prose.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub checks: Vec<Expr>,
+
     /// The mandatory exegesis
     pub exegesis: String,
 

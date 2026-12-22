@@ -427,6 +427,7 @@ fn test_codegen_constraint() {
                 span: Span::default(),
             },
         ],
+        checks: vec![],
         exegesis: "Ensures data integrity through checksums".to_string(),
         span: Span::default(),
     };
@@ -457,6 +458,7 @@ fn test_codegen_constraint_empty() {
         visibility: Visibility::default(),
         name: "empty".to_string(),
         statements: vec![],
+        checks: vec![],
         exegesis: "Empty constraint".to_string(),
         span: Span::default(),
     };

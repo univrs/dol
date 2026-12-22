@@ -713,6 +713,7 @@ mod tests {
                 target: "declared_state".to_string(),
                 span: Span::default(),
             }],
+            checks: vec![],
             exegesis: "Container integrity constraints.".to_string(),
             span: Span::default(),
         };

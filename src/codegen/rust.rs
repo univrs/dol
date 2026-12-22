@@ -3993,6 +3993,7 @@ mod tests {
                     span: Span::default(),
                 },
             ],
+            checks: vec![],
             exegesis: "Container integrity constraints.".to_string(),
             span: Span::default(),
         };
