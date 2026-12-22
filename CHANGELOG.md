@@ -12,6 +12,8 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 ## [Unreleased]
 
 ### Added
+- World ABI import `host_rule_check(rule_index) -> i32` in `world.core.v1` (roadmap L3/V3, RFC 0007). A world calls it from its commit loop for each rule. The host runs the world's `dol_rule.*` export as a nested call, returning 1 (holds) or 0 (violated: the world logs `0x8001`). If the check traps or returns a bad value, the host logs a `0x8002 rule_failure` itself and returns 2, so a broken check never aborts a tick. The native host implements it (`HostState::set_rule_exports`).
+- RFC 0007, executable rules (draft): `holds { … }` checks in `rule`, `check_rules(tick)`, and the event log the compiler will give DOL worlds.
 - Generic functions parse: `fun id<T>(x: T) -> T`, with bounds (`K: Hash + Eq`) and defaults (Lean plan L0.8, roadmap step L2). `examples/spirits/chemistry/lib.dol` and `physics/lib.dol` parse for the first time.
 - A `prop` type, kept apart from `bool` (Lean plan L0.6, roadmap step L2). `forall`, `exists` and `implies` are props, and `&&`, `||` and `!` give a prop when an operand is one. A `bool` may be used where a `prop` is expected; a `prop` becomes a `bool` only through `decide(...)`, and the error says so. Rust, TypeScript and JSON Schema output treat a `prop` as a boolean.
 - `metadol::VERSION`, the crate version, for run records and `vudo version --full`.
