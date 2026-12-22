@@ -101,6 +101,8 @@ pub(crate) mod hir_emit;
 pub mod host_abi;
 pub mod imports;
 pub mod layout;
+#[cfg(feature = "wasm-compile")]
+pub(crate) mod rules;
 pub mod runtime;
 
 // Re-export compiler when wasm-compile feature is enabled (browser-compatible)

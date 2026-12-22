@@ -1421,12 +1421,22 @@ impl WasmCompiler {
             .collect();
 
         // Apply tree shaking if enabled
-        let declarations = if self.tree_shaking {
+        let mut declarations = if self.tree_shaking {
             use crate::transform::TreeShaking;
             let mut shaker = TreeShaking::new();
             shaker.shake(file.declarations.clone())
         } else {
             file.declarations.clone()
+        };
+
+        // Executable rules (RFC 0007): `dol_rule.*` exports and, for a world
+        // that calls `check_rules`, the prelude and its VCIL v3 log.
+        let rules = crate::wasm::rules::desugar(&mut declarations)?;
+        self.warnings.extend(rules.warnings.iter().cloned());
+        let memory_pages = if rules.prelude {
+            self.memory_pages.max(crate::wasm::rules::RULE_LOG_PAGES)
+        } else {
+            self.memory_pages
         };
 
         // Register gene layouts in dependency order (parents before children)
@@ -1456,8 +1466,11 @@ impl WasmCompiler {
         for decl in &declarations {
             let extracted = self.extract_functions(decl)?;
             // Filter out import functions (sex fun without body)
-            for f in extracted {
+            for mut f in extracted {
                 if !Self::is_import(f.func) {
+                    if let Some(export) = rules.exports.get(&f.func.name) {
+                        f.exported_name = export.clone();
+                    }
                     functions.push(f);
                 }
             }
@@ -1710,19 +1723,19 @@ impl WasmCompiler {
         // [heap_start, heap_end)     bump heap, heap_start >= 1024
         // heap_end = memory_pages * 64 KiB = end of linear memory
         use crate::wasm::alloc::{align_up, DEFAULT_HEAP_START, PAGE_SIZE};
-        if !(1..=32768).contains(&self.memory_pages) {
+        if !(1..=32768).contains(&memory_pages) {
             return Err(WasmError::new(format!(
                 "memory pages must be 1..=32768 (64 KiB each, below 2 GiB), got {}",
-                self.memory_pages
+                memory_pages
             )));
         }
         let heap_start = align_up(static_end, 8).max(DEFAULT_HEAP_START);
-        let heap_end = u64::from(self.memory_pages) * u64::from(PAGE_SIZE);
+        let heap_end = u64::from(memory_pages) * u64::from(PAGE_SIZE);
         if needs_memory && u64::from(heap_start) >= heap_end {
             return Err(WasmError::new(format!(
                 "string literals and static buffers need {} bytes, leaving no heap in {} \
                  memory page(s) of 64 KiB; raise the page count (with_memory_pages)",
-                heap_start, self.memory_pages
+                heap_start, memory_pages
             )));
         }
 
@@ -1880,7 +1893,7 @@ impl WasmCompiler {
 
         // ============= MEMORY SECTION =============
         if needs_memory {
-            BumpAllocator::emit_memory_section(&mut wasm_module, self.memory_pages);
+            BumpAllocator::emit_memory_section(&mut wasm_module, memory_pages);
             // Note: globals are emitted below in the GLOBAL SECTION, not here
             // This avoids duplicate global sections
         }

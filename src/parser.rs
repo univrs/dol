@@ -1091,8 +1091,32 @@ impl<'a> Parser<'a> {
         self.skip_type_params()?;
         self.expect(TokenKind::LeftBrace)?;
 
-        // DOL 2.0: exegesis can be inside braces (anywhere in the body)
-        let (statements, inline_exegesis) = self.parse_statements()?;
+        // DOL 2.0: exegesis can be inside braces (anywhere in the body).
+        // `holds { … }` is a check (RFC 0007); `holds` is contextual, so it
+        // stays usable as a name elsewhere.
+        let mut statements = Vec::new();
+        let mut checks = Vec::new();
+        let mut inline_exegesis: Option<String> = None;
+        while self.current.kind != TokenKind::RightBrace && self.current.kind != TokenKind::Eof {
+            if self.current.kind == TokenKind::Identifier
+                && self.current.lexeme == "holds"
+                && self.peek().kind == TokenKind::LeftBrace
+            {
+                self.advance();
+                self.expect(TokenKind::LeftBrace)?;
+                checks.push(self.parse_expr(0)?);
+                self.expect(TokenKind::RightBrace)?;
+                continue;
+            }
+            if let Some(text) = self.parse_inline_exegesis()? {
+                inline_exegesis = Some(match inline_exegesis {
+                    Some(prev) => format!("{}\n\n{}", prev, text),
+                    None => text,
+                });
+                continue;
+            }
+            statements.push(self.parse_statement()?);
+        }
 
         self.expect(TokenKind::RightBrace)?;
 
@@ -1111,6 +1135,7 @@ impl<'a> Parser<'a> {
             visibility: Visibility::default(),
             name,
             statements,
+            checks,
             exegesis,
             span,
         }))

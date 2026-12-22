@@ -202,7 +202,12 @@ docs_text        = '{' , ? free text without braces ? , '}' ;
 
 (* --- rule (formerly constraint) --- *)
 rule_decl        = ( 'rule' | 'constraint' ) , identifier , [ skipped_generics ] ,
-                   '{' , { gen_statement } , [ docs_block ] , '}' , [ docs_block ] ;
+                   '{' , { gen_statement | holds_clause } , [ docs_block ] , '}' ,
+                   [ docs_block ] ;
+holds_clause     = 'holds' , '{' , expression , '}' ;
+                   (* RFC 0007: a check, run in the world after each committed tick.
+                      `holds` is contextual: it is a keyword only before `{` in a
+                      rule body. The rule holds when all its clauses do. *)
 
 (* --- system --- *)
 system_decl      = 'system' , identifier , [ skipped_generics ] , [ '@' , version ] ,
