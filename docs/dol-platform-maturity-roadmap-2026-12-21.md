@@ -37,13 +37,13 @@ Phase 0 is done (its last piece, `Map` in L1, merged in dol #117 at 17:32 UTC), 
 
 **Blocked or worth watching.**
 
-- Nothing emits rule events yet: V2 and D3 are working plumbing that waits for L3 and V3.
+- Nothing emits rule events yet: V2 and D3 are working plumbing that waits for L3 and V3. On 2026-12-22 you chose to run rule checks inside each world, so both can start.
 - Roadmap PRs dol #104 (now with L14 and the trusted-base note) and vudo #39 are green and mergeable, waiting on you; network #80 is merged. dol #118 (`docs/TRUSTED_BASE.md`) waits on its CI.
 - CI: dol main shows red after #114 and #115, but every job passed except the macOS test job, which GitHub cancelled after 15 minutes because no runner picked it up. dol’s runs started at 17:22 UTC are still queued. I can’t see the Actions billing page, so I can’t confirm the 100% minutes report; vudo and network were last green at 15:50 UTC. The generics PR (#109) failed once at 05:37 UTC, then passed twice before it merged, and main was green after it.
 
 **Next three steps.**
 
-1. **L3 with V3:** a predicate form for `rule`, lowered to a per-tick check that calls `vcil_record_event`. First test: a counter world whose broken rule appears on the nexus dashboard through D3. This is the first half of the Phase 1 gate.
+1. **L3 with V3:** a predicate form for `rule`, compiled into the world's own commit loop and logging through `vcil_record_event`. First test: a counter world whose broken rule appears on the nexus dashboard through D3. This is the first half of the Phase 1 gate.
 2. **L4 Lean codegen:** `src/codegen/lean.rs` does not exist yet (today’s generators are Rust, TypeScript and JSON Schema). Its blockers, `prop` and generics, merged in #110 and #109, and it also unblocks L14.
 3. **Align the plan:** merge the roadmap PRs (dol #104, vudo #39) and #118, so every session reads the same plan with L14.
 
@@ -94,9 +94,9 @@ DOL needs fourteen additions, and the first three are about making what it alrea
    - Needs: nothing.
    - Done when: the L0.6 to L0.8 oracles in `docs/design/DOL-LEAN4-ALIGNMENT.md` pass, including `return "hello" + true` from `-> i64` failing.
    - Already there: `implies` as an operator (`src/pratt.rs`), laws kept in the AST, whole-file parsing (`parse_file_all` in `src/lib.rs`).
-3. **L3 Executable rules.** A small predicate language for `rule` statements, lowered to a check that runs on every committed tick. A violation becomes a recorded event, not a crash.
+3. **L3 Executable rules.** A small predicate language for `rule` statements, compiled into the world itself and checked inside its own commit loop on every committed tick. A violation is logged through `vcil_record_event` as a recorded event, not a crash.
    - Serves: rules.
-   - Needs: L1, L2, V3.
+   - Needs: L1, L2, V2; V3 records what the checks log.
    - Done when: a counter world with a rule records a violation event at the exact tick it breaks, and the same world without the violation records none.
    - Already there: the `Rule` AST (`src/ast.rs`), lowered in `src/lower/decl.rs` but ignored by the WASM backend; design in Lean plan L3.8.
 4. **L4 Lean codegen and proof gate (Lean plan L1 and L2).** Add `src/codegen/lean.rs`: `gen` to `structure`, `law` and decidable `rule` to propositions, then `dol-check --verify`.
@@ -281,7 +281,7 @@ The VM already has the hardest parts (deterministic ticks, VCIL replay, state ha
    - Needs: V1.
    - Done when: a replay reproduces the same events at the same ticks, and an event that was not in the original run fails the replay.
    - Already there: `input_log`, `state_hash` and `Outcome` in `vudo_vm/src/world/driver.rs`.
-3. **V3 Run rule checks after every committed tick.** The driver calls the compiled rule checks and records each violation through V2 without stopping the run.
+3. **V3 Record the rule checks each world runs.** Rule checks run inside each world (decided on 2026-12-22). The driver records each violation the world logs through V2 without stopping the run, and frames that commit several ticks stay allowed.
    - Serves: rules.
    - Needs: V2; L3 supplies the checks.
    - Done when: a world that breaks a rule keeps running and records the violation; a check that traps is a recorded failure, not a crash.
@@ -345,3 +345,7 @@ You kept picks 1, 2, 3 and 5 and reversed pick 4, so MLIR stays as the GPU route
    - Why: a published record is content-addressed, so a field missing from version 1 can never be added to the runs made with it. A scientific reader needs to know the units of each observable and whether a law was proved in Lean, solved by SMT, or only simulated.
    - Change: split the record into a hashed core and a signed envelope. The core holds schema version; DOL source, module and ABI hashes; compiler version and VM commit; seed, parameters and the VCIL log; checkpoint state hashes, recorded events and observables with unit and precision (explicitly `unspecified` until L7 lands); and `checked_by`, the list of backends and their results (empty until L4). The envelope holds signer, host node, wall-clock time and replay attestations, so two nodes that replay one run produce identical cores.
    - Effect on order: C2 and C3 must print machine-readable results in Phase 1 so V5 can fill `checked_by`; L7 moves to the start of Phase 3, beside V5.
+6. **Rule checks: run them inside each world (decided on 2026-12-22).**
+   - Why: the checks ship inside the signed Spirit, so every host and every replay runs the same checks, and frames that commit several ticks keep working. Having the VM call each `dol_rule.` export after every tick works today, but it forces one tick per frame and makes every host run the checks.
+   - Change: L3 compiles each rule into the world's commit loop, and a violation is logged through `vcil_record_event` with the rule's index as its subject. V3 records those events and turns a check that traps, runs out of fuel or returns a bad value into a recorded rule failure.
+   - Effect on order: L3 and V3 can start now; V3 no longer depends on the per-tick hook in `set_event_source`.
