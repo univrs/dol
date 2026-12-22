@@ -96,9 +96,17 @@ fn run(bytes: &[u8]) -> Vec<(u64, u16, u16, u32)> {
 fn c01_the_broken_rule_is_logged_once_at_tick_7() {
     let recs = run(&wasm("counter.wasm"));
     let inputs: Vec<u64> = recs.iter().filter(|r| r.1 == 0).map(|r| r.0).collect();
-    assert_eq!(inputs, (1..=TICKS).collect::<Vec<_>>(), "one input record per tick");
+    assert_eq!(
+        inputs,
+        (1..=TICKS).collect::<Vec<_>>(),
+        "one input record per tick"
+    );
     let events: Vec<_> = recs.iter().filter(|r| r.1 & 0x8000 != 0).collect();
-    assert_eq!(events, [&(7, 0x8001, 0, 0)], "counter.in_range (index 0) at tick 7");
+    assert_eq!(
+        events,
+        [&(7, 0x8001, 0, 0)],
+        "counter.in_range (index 0) at tick 7"
+    );
     // the event follows tick 7's input record
     let at = recs.iter().position(|r| r.1 == 0x8001).unwrap();
     assert_eq!(recs[at - 1], (7, 0, 0, 0));
@@ -121,5 +129,8 @@ fn c03_rules_are_numbered_in_byte_order_of_their_exports() {
         .filter(|n| n.starts_with("dol_rule."))
         .collect();
     rules.sort();
-    assert_eq!(rules, ["dol_rule.counter.in_range", "dol_rule.counter.nonnegative"]);
+    assert_eq!(
+        rules,
+        ["dol_rule.counter.in_range", "dol_rule.counter.nonnegative"]
+    );
 }
