@@ -121,7 +121,7 @@ impl<'c> OpBuilder<'c> {
             BinaryOp::Ge => {
                 Ok(arith::cmpi(self.context, arith::CmpiPredicate::Sge, lhs, rhs, location).into())
             }
-            BinaryOp::And => Ok(arith::andi(lhs, rhs, location).into()),
+            BinaryOp::And | BinaryOp::BitAnd => Ok(arith::andi(lhs, rhs, location).into()),
             BinaryOp::Or => Ok(arith::ori(lhs, rhs, location).into()),
             BinaryOp::Pow => Err(MlirError::new(
                 "exponentiation (^) requires math dialect or custom implementation",

@@ -347,6 +347,10 @@ impl Interpreter {
 
             // Logical
             BinaryOp::And => Ok(Value::Bool(left_val.is_truthy() && right_val.is_truthy())),
+            BinaryOp::BitAnd => match (&left_val, &right_val) {
+                (Value::Int(a), Value::Int(b)) => Ok(Value::Int(a & b)),
+                _ => Err(EvalError::type_error("Int", left_val.type_name())),
+            },
             BinaryOp::Or => Ok(Value::Bool(left_val.is_truthy() || right_val.is_truthy())),
 
             // Functional

@@ -574,7 +574,7 @@ impl<'ctx> MlirCodegen<'ctx> {
             BinaryOp::Le => "arith.cmpi",
             BinaryOp::Gt => "arith.cmpi",
             BinaryOp::Ge => "arith.cmpi",
-            BinaryOp::And => "arith.andi",
+            BinaryOp::And | BinaryOp::BitAnd => "arith.andi",
             BinaryOp::Or => "arith.ori",
             _ => {
                 return Err(CodegenError::UnsupportedExpression(format!(

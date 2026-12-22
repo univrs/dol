@@ -1052,8 +1052,8 @@ fn p0_13_i32_on_ast_is_valid() {
 
 /// DOL 0.8.3 has no shift or bitwise-or operators: `>>` is function
 /// composition, `<<` and `|` do not parse, and `^` is exponentiation (which
-/// the WASM backend rejects). `&` on integers is the logical-and operator;
-/// both emitters make it a bitwise `i64.and`.
+/// the WASM backend rejects). `&` is bitwise and on integers (`BitAnd`,
+/// `i64.and`); `&&` is logical and on booleans only.
 #[test]
 fn p0_13_no_shift_or_bitwise_operators() {
     let shr = compile_err("fun f(a: i64) -> i64 { return a >> 2 }", Path::Hir);

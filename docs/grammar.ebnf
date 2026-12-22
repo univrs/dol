@@ -134,7 +134,8 @@ char             = "'" , ( ? any character ? | '\' , ? any character ? ) , "'" ;
 (* Operators and punctuation (longest match first) *)
 (*  ...  |>  >>  ::  :=  +=  -=  *=  /=  [|  |]  ->  =>  ==  !=  <=  >=  &&  ||  <|  ..
     >  <  @  =  +  -  *  /  %  ^  &  |  '  !  #  ?  (  )  [  ]  {  }  ,  :  ;  .
-    Note: `&` and `&&` are both logical AND.                                      *)
+    Note: as in Rust, `&&` is short-circuit AND (bools); `&` is bitwise AND on two
+    integers of one type and non-short-circuit AND on two bools.                  *)
 
 
 (* ================================================================ *)
@@ -348,9 +349,12 @@ statement        = ( 'let' | 'val' ) , ( name | '_' ) , [ ':' , type ] , [ '=' ,
      >>          compose               (41, 40)   right-assoc
      ..          range                 (55, 55)
      || ( or )   logical or            (60, 61)   left-assoc
-     && & ( and) logical and           (70, 71)   left-assoc
+     && ( and)   logical and           (70, 71)   left-assoc
      == !=       equality              (80, 80)
      < <= > >=   comparison            (90, 90)
+     &           bitwise and           (95, 96)   left-assoc; integers, or bools
+                                                  (both sides run), as in Rust;
+                                                  `x & 1 == 1` is `(x & 1) == 1`
      + -         additive              (100, 101) left-assoc
      * / %       multiplicative        (110, 111) left-assoc
      ^           power                 (121, 120) right-assoc
@@ -363,9 +367,10 @@ statement        = ( 'let' | 'val' ) , ( name | '_' ) , [ ':' , type ] , [ '=' ,
    Postfix: call `f(a, b)`, index `a[i]` (represented as a call), try `e?`,
    member `.name`, struct literal `Name { field: e }`.
 
-   Shift and bitwise operations have NO operator syntax: `>>` is compose, `^` is
-   power, `&` / `&&` are logical and, `|` delimits lambdas and patterns, `|>` is
-   pipe. They are built-in functions, parsed as ordinary calls (identifier +
+   Bitwise and is `&` on two integers of one type (on two bools it is an and
+   that runs both sides, as in Rust). Shifts and the other bitwise
+   operations have NO operator syntax: `>>` is compose, `^` is power, `&&` is
+   logical and, `|` delimits lambdas and patterns, `|>` is pipe. They are built-in functions, parsed as ordinary calls (identifier +
    call postfix), so they need no binding power: `a + shl(b, 2) * c` is
    `a + (shl(b, 2) * c)`. The names are reserved (a program cannot define a
    function with one of them). Operands and results are integers (i64):

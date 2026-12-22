@@ -596,6 +596,7 @@ impl LoweringContext {
             crate::ast::BinaryOp::Gt => Some(HirBinaryOp::Gt),
             crate::ast::BinaryOp::Ge => Some(HirBinaryOp::Ge),
             crate::ast::BinaryOp::And => Some(HirBinaryOp::And),
+            crate::ast::BinaryOp::BitAnd => Some(HirBinaryOp::BitAnd),
             crate::ast::BinaryOp::Or => Some(HirBinaryOp::Or),
             // These operators require desugaring and don't have direct HIR equivalents
             crate::ast::BinaryOp::Pipe

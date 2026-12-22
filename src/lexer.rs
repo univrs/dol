@@ -363,8 +363,10 @@ pub enum TokenKind {
     Percent,
     /// Caret/power `^`
     Caret,
-    /// Ampersand/bitwise and `&`
+    /// Logical and `&&`
     And,
+    /// Ampersand: bitwise and `&`
+    Amp,
     /// Logical or `||`
     Or,
     /// Equality `==`
@@ -693,7 +695,8 @@ impl std::fmt::Display for TokenKind {
             TokenKind::Slash => write!(f, "/"),
             TokenKind::Percent => write!(f, "%"),
             TokenKind::Caret => write!(f, "^"),
-            TokenKind::And => write!(f, "&"),
+            TokenKind::And => write!(f, "&&"),
+            TokenKind::Amp => write!(f, "&"),
             TokenKind::Or => write!(f, "||"),
             TokenKind::Eq => write!(f, "=="),
             TokenKind::Ne => write!(f, "!="),
@@ -1124,7 +1127,7 @@ impl<'a> Lexer<'a> {
         } else if self.remaining.starts_with('^') {
             (TokenKind::Caret, 1)
         } else if self.remaining.starts_with('&') {
-            (TokenKind::And, 1)
+            (TokenKind::Amp, 1)
         } else if self.remaining.starts_with('|') {
             (TokenKind::Bar, 1)
         } else if self.remaining.starts_with('\'') {
@@ -1616,6 +1619,16 @@ mod tests {
         assert_eq!(lexer.next_token().kind, TokenKind::Le);
         assert_eq!(lexer.next_token().kind, TokenKind::Greater);
         assert_eq!(lexer.next_token().kind, TokenKind::GreaterEqual);
+    }
+
+    /// `&` (bitwise and) and `&&` (logical and) are different tokens.
+    #[test]
+    fn single_and_double_ampersand_are_different_tokens() {
+        let mut lexer = Lexer::new("a & b && c");
+        assert_eq!(lexer.next_token().kind, TokenKind::Identifier);
+        assert_eq!(lexer.next_token().kind, TokenKind::Amp);
+        assert_eq!(lexer.next_token().kind, TokenKind::Identifier);
+        assert_eq!(lexer.next_token().kind, TokenKind::And);
     }
 
     #[test]

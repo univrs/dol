@@ -1420,6 +1420,33 @@ impl WasmCompiler {
             })
             .collect();
 
+        // Type-check `fun` bodies before emitting anything, the same check
+        // `dol-check` runs by default: an ill-typed program is a type error,
+        // never a silently wrong module.
+        let type_errors: Vec<String> = crate::validator::validate_declarations(
+            file,
+            &crate::validator::ValidationOptions::default(),
+            &std::collections::HashSet::new(),
+        )
+        .iter()
+        .flat_map(|result| {
+            result.errors.iter().filter_map(move |e| match e {
+                // An unsolved type variable (`?0`) is not a definite error;
+                // the emitter then gives its own reason (e.g. a lambda that
+                // needs a type annotation).
+                crate::error::ValidationError::TypeError { message, .. }
+                    if !mentions_type_variable(message) =>
+                {
+                    Some(format!("in `{}`: {}", result.declaration_name, e))
+                }
+                _ => None,
+            })
+        })
+        .collect();
+        if !type_errors.is_empty() {
+            return Err(WasmError::new(type_errors.join("\n")));
+        }
+
         // Apply tree shaking if enabled
         let mut declarations = if self.tree_shaking {
             use crate::transform::TreeShaking;
@@ -4341,9 +4368,14 @@ impl WasmCompiler {
                         function.instruction(&Instruction::I64Sub);
                     }
                     UnaryOp::Not => {
-                        // For boolean not: eqz (value == 0)
+                        // Boolean not: eqz at the operand's width (a bool is
+                        // an i32, e.g. the result of a comparison).
                         self.emit_expression(function, operand, locals, loop_ctx, string_pool)?;
-                        function.instruction(&Instruction::I64Eqz);
+                        let eqz = match self.infer_expression_type(operand, locals) {
+                            wasm_encoder::ValType::I32 => Instruction::I32Eqz,
+                            _ => Instruction::I64Eqz,
+                        };
+                        function.instruction(&eqz);
                     }
                     _ => {
                         return Err(WasmError::new(format!(
@@ -4948,14 +4980,14 @@ impl WasmCompiler {
                 function.instruction(&Instruction::F32Ge);
             }
 
-            // Bitwise operations (integer only)
-            (BinaryOp::And, ValType::I64) => {
+            // `&`: bitwise and (integer only)
+            (BinaryOp::BitAnd, ValType::I64) => {
                 function.instruction(&Instruction::I64And);
             }
-            (BinaryOp::And, ValType::I32) => {
+            (BinaryOp::BitAnd, ValType::I32) => {
                 function.instruction(&Instruction::I32And);
             }
-            (BinaryOp::And, ValType::F64 | ValType::F32) => {
+            (BinaryOp::BitAnd, ValType::F64 | ValType::F32) => {
                 return Err(WasmError::new(
                     "Bitwise AND not supported for floating point types",
                 ))
@@ -5513,4 +5545,12 @@ fn sum_type_decls(
             }
         })
         .collect()
+}
+
+/// Whether a type checker message names an unsolved type variable (`?0`).
+fn mentions_type_variable(message: &str) -> bool {
+    message
+        .as_bytes()
+        .windows(2)
+        .any(|w| w[0] == b'?' && w[1].is_ascii_digit())
 }

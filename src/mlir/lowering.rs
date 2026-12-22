@@ -637,6 +637,7 @@ impl<'c> HirToMlirLowering<'c> {
             HirBinaryOp::Gt => AstBinaryOp::Gt,
             HirBinaryOp::Ge => AstBinaryOp::Ge,
             HirBinaryOp::And => AstBinaryOp::And,
+            HirBinaryOp::BitAnd => AstBinaryOp::BitAnd,
             HirBinaryOp::Or => AstBinaryOp::Or,
         })
     }
