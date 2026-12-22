@@ -153,10 +153,12 @@ DOL needs fourteen additions, and the first three are about making what it alrea
       - JSON: JSON Schema for types, with rules kept as `x-dol-constraint` metadata (`jsonschema.rs`, about 800 lines). Step: port to HIR, express rules as schema keywords where JSON Schema can, and add plain JSON for experiment settings and run records.
       - Mojo: none yet. Step: a new HIR emitter for types, functions and rule checks first; GPU kernels follow in L12.
     - Where Mojo sits: Mojo source is emitted straight from HIR, like Rust and TypeScript, so it does not wait for MLIR to be finished. The MLIR path (L12) is the second route to the same GPUs, and where DOL itself analyses kernels for deterministic mode.
-14. **L14 Contracts on `fun`.** `requires { … }` and `ensures { … }` on a function, with `prop` bodies, each lowered to a Lean theorem (`∀ …, pre → post`) that the L4 gate checks. WASM gets no runtime check, except a decidable contract the author asks for with `decide`, which compiles like an L3 rule check and records a violation event. Added in dol #104 on 2026-12-21.
+14. **L14 Contracts on `fun` (#116).** `requires { … }` and `ensures { … }` on a function, with `prop` bodies, so #110’s one-way `bool` to `prop` rule applies. Each lowers to a Lean theorem (`∀ …, pre → post`) that the L4 gate checks. WASM gets no runtime check, except a decidable contract the author asks for with `decide`, which compiles like an L3 rule check and records a violation event.
     - Serves: rules, hub.
-    - Needs: L2 (`prop`), L4; L3 for the optional runtime check; an RFC first on how a postcondition names the result and the state before the call.
-    - Done when: one function with a contract is proved in Lean with no `sorry`; the same function with a wrong `ensures` fails the gate; a `decide`d contract that breaks at run time is a recorded event.
+    - Needs: L2 (`prop`), L4 (Lean codegen and gate); L3 for the optional runtime check.
+    - Done when: one function with a contract that names its result and the state before the call is proved in Lean with no `sorry`; the same function with a wrong `ensures` fails the gate; and a `decide`d contract that breaks at run time is a recorded event.
+    - Open design point, settled in an RFC before code: how a postcondition names the result and the state before the call (Rattle uses `result` and `.now`).
+    - Not a goal: Rattle or AnTT as a backend. Rattle targets x86-64 Linux only and is an unaudited research preview; Lean stays the verification backend. AnTT may later check the generated Lean a second time, and would then appear in the run record’s `checked_by`.
     - Already there: `docs/TRUSTED_BASE.md` in dol #118 (open), which states that no DOL source is proved today and lists what each claim rests on.
 
 ## DOLOS: Spirit hosting on the mesh
