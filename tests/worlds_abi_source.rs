@@ -262,8 +262,9 @@ fn every_legacy_entry_compiles_to_its_declared_import() {
 // [world_v1]
 // ---------------------------------------------------------------------------
 
-const WORLD_V1_NAMES: [&str; 16] = [
+const WORLD_V1_NAMES: [&str; 17] = [
     "host_capability_query",
+    "host_rule_check",
     "host_time_monotonic_us",
     "host_input_poll",
     "host_pointer_lock",

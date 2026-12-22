@@ -7,7 +7,9 @@ use crate::abi::spec;
 use crate::capability::Family;
 use crate::guest::Guest;
 use crate::host::{HostConfig, HostState};
-use crate::status::{Status, INTERNAL_ERROR, OUT_OF_BOUNDS};
+use crate::status::{
+    Status, INTERNAL_ERROR, INVALID_ARGUMENT, OUT_OF_BOUNDS, RESOURCE_UNAVAILABLE,
+};
 use crate::CapabilityPolicy;
 
 /// Import module name.
@@ -49,7 +51,43 @@ fn unimplemented_family(caller: &mut Caller<'_, HostState>, family: Family) -> i
     gated(caller, family, |_| Err(INTERNAL_ERROR))
 }
 
-/// Adds all 16 `vudo_world_v1` functions to `linker`.
+/// VCIL v3 event kind of a check that trapped, ran out of fuel or returned a
+/// value other than 0 or 1.
+const RULE_FAILURE: i32 = 0x8002;
+
+/// `host_rule_check(i)` (RFC 0007): run the guest's `i`-th `dol_rule.`
+/// export as a nested call. 1 holds, 0 violated; on a trap or a bad return
+/// value, record `rule_failure` through the guest's `vcil_record_event` and
+/// return 2, or RESOURCE_UNAVAILABLE (or the recorder's own negative status)
+/// if it cannot be recorded. This host meters no fuel, so a check that never returns is not
+/// caught here (compiled checks are loop-free, RFC 0007 §4).
+fn rule_check(mut c: Caller<'_, HostState>, index: i32) -> i32 {
+    let Some(name) = c.data().rule_export(index) else {
+        return INVALID_ARGUMENT;
+    };
+    let Some(check) = c.get_export(&name).and_then(Extern::into_func) else {
+        return INVALID_ARGUMENT;
+    };
+    let aux = match check.typed::<(), i32>(&c).map(|f| f.call(&mut c, ())) {
+        Ok(Ok(r @ (0 | 1))) => return r,
+        Ok(Ok(_)) | Err(_) => 3, // a value other than 0 or 1, or no i32 at all
+        Ok(Err(_)) => 1,         // trapped
+    };
+    let Some(record) = c
+        .get_export("vcil_record_event")
+        .and_then(Extern::into_func)
+        .and_then(|f| f.typed::<(i32, i32, i32, i32, i32, i32), i32>(&c).ok())
+    else {
+        return RESOURCE_UNAVAILABLE;
+    };
+    match record.call(&mut c, (RULE_FAILURE, aux, index, 0, 0, 0)) {
+        Ok(status) if status < 0 => status, // passed through (e.g. a full log)
+        Ok(_) => 2,
+        Err(_) => INTERNAL_ERROR, // the guest's own recorder trapped
+    }
+}
+
+/// Adds all 17 `vudo_world_v1` functions to `linker`.
 pub fn add_to_linker(linker: &mut Linker<HostState>) -> anyhow::Result<()> {
     linker.func_wrap(
         MODULE,
@@ -60,6 +98,7 @@ pub fn add_to_linker(linker: &mut Linker<HostState>) -> anyhow::Result<()> {
             })
         },
     )?;
+    linker.func_wrap(MODULE, "host_rule_check", rule_check)?;
     linker.func_wrap(
         MODULE,
         "host_time_monotonic_us",
