@@ -1,8 +1,6 @@
 # DOL platform maturity roadmap
 
-Written 2026-12-21. The living copy is the Claude Doc [DOL platform maturity roadmap](https://claude.ai/artifact/VkEGypgBvd6PqnbDYzZYGm); this file is the same plan, committed to dol, vudo and network so work in each repo follows one order.
-
-> **Progress already merged:** vudo #36 builds `vudo_cli` with dol 0.8.5 and resyncs the world ABI copies (they are now identical); network #77 builds `mycelial-node` with dol 0.8.5 and the current VUDO VM; dol #103 records that `world_v1` imports first shipped in 0.8.4. Phase 0 steps D1 and C1 are mostly done; V1 still keeps two copies of the ABI file.
+Written 2026-12-21, refreshed 2026-12-22. The living copy is the Claude Doc [DOL platform maturity roadmap](https://claude.ai/artifact/VkEGypgBvd6PqnbDYzZYGm); this file is a snapshot of it, committed to dol, vudo and network so work in each repo follows one order and refreshed at milestones. Progress so far is in the status section below.
 
 ## How to read this
 
@@ -18,6 +16,36 @@ Each step below has an id (L for DOL, D for DOLOS, C for CLI tools, V for VUDO V
 The directive goals, in the words used below: **ontology** (DOL describes a domain), **rules** (invariants that run), **norms** (obligation, permission, prohibition), **experiments** (test, record and repeat a virtual system), **possible worlds** (branch a run and compare), **scale** (many agents, still replayable), **hub** (other formal and general-purpose languages, Lean first).
 
 Read at dol `341b3d8` (0.8.5, released 2026-12-20), vudo `d3ea347` and network `5c02b78` (2026-12-21), building on the [directive review](dol-vudo-network-directive-review-2026-12-20.md).
+
+## Status on 2026-12-21, 11:30 AM Central
+
+Phase 0 is done (its last piece, `Map` in L1, merged in dol #117 at 17:32 UTC), and Phase 1 has started from the runtime side: the VM can record events in a world log and DOLOS can show them, but nothing in DOL emits a rule violation yet. Read from the three repos at 17:30 UTC; nothing was merged, rerun or commented on.
+
+| Step | State | Where |
+| --- | --- | --- |
+| L1 WASM through HIR | Done: `as` casts and `pub`, records in free functions, enums with data, `Map` | dol #112, #114, #115, #117 |
+| L2 Lean plan phase L0 | Done: `prop` type, `fun` bodies type-checked by default, generics kept through HIR | dol #110, #108, #109 |
+| L11 Clean the compiler crate | Done: `vudo-*` crates, `network` and `swarm` archived; `dol-*` crates tested in CI | dol #107 |
+| L14 Contracts on `fun` | New step, added in roadmap PR dol #104; waits for an RFC and L4 | dol #104, #118 open |
+| C1 One `vudo`, current compiler | Done: dol’s tool installs as `dol`; `vudo version --full` | dol #106, vudo #42 |
+| V1 One ABI file, one wasmtime | Done: VM tests read dol’s ABI file, `vudo_vm/abi` deleted, wasmtime 36.0.25 in all three repos | vudo #41, #43, #46; dol #111; network #84 |
+| D1 Current VM and compiler | Done: dol 0.8.5 and current VM; CI fails on a stale dol or VM pin | network #77, #78, #83; vudo #37, #40; dol #105 |
+| D2 Hosting ledger | Done | network #82 |
+| V2 Record events in the world log | Done: VCIL v3 event records and `vcil_record_event` | dol #113, vudo #47 |
+| D3 Surface rule and norm events | Done: events stored, sent and shown with their ticks | network #85 |
+| L3, V3, L4, L13, C2 to C4 | Not started |  |
+
+**Blocked or worth watching.**
+
+- Nothing emits rule events yet: V2 and D3 are working plumbing that waits for L3 and V3.
+- Roadmap PRs dol #104 (now with L14 and the trusted-base note) and vudo #39 are green and mergeable, waiting on you; network #80 is merged. dol #118 (`docs/TRUSTED_BASE.md`) waits on its CI.
+- CI: dol main shows red after #114 and #115, but every job passed except the macOS test job, which GitHub cancelled after 15 minutes because no runner picked it up. dol’s runs started at 17:22 UTC are still queued. I can’t see the Actions billing page, so I can’t confirm the 100% minutes report; vudo and network were last green at 15:50 UTC. The generics PR (#109) failed once at 05:37 UTC, then passed twice before it merged, and main was green after it.
+
+**Next three steps.**
+
+1. **L3 with V3:** a predicate form for `rule`, lowered to a per-tick check that calls `vcil_record_event`. First test: a counter world whose broken rule appears on the nexus dashboard through D3. This is the first half of the Phase 1 gate.
+2. **L4 Lean codegen:** `src/codegen/lean.rs` does not exist yet (today’s generators are Rust, TypeScript and JSON Schema). Its blockers, `prop` and generics, merged in #110 and #109, and it also unblocks L14.
+3. **Align the plan:** merge the roadmap PRs (dol #104, vudo #39) and #118, so every session reads the same plan with L14.
 
 ## Phase order
 
@@ -40,11 +68,21 @@ flowchart TD
   P1 -.-> HUB
 ```
 
+Step ids: L DOL, V VUDO VM, D DOLOS, C CLI tools. Dashed tracks run alongside.\
+Phase 0 · Align the pipeline · L1, L2, L11 · V1 · D1, D2 · C1 · Gate: DOLOS and vudo run the same compiler, VM commit and ABI file\
+Phase 1 · Rules that run · L3, L4, L13 · V2, V3 · D3 · C2, C3, C4 · Gate: a broken rule is a recorded event, and one law is proved in Lean\
+Phase 2 · Norms and contracts · L5, L14 · V4 · C4 refusals (D6 waits for RFC 0005 phase 3) · Gate: every permission traces to a capability check and a recorded event\
+Phase 3 · Experiments and run records · L6, L7 · V5 · D4, D5 · C5, C6 · Gate: one run record replays to identical hashes on two nexus nodes\
+Phase 4 · Possible worlds · L8 · V6 · D11 · C7, C10 · Gate: two branches of one run show where and how they diverge\
+Phase 5 · Many agents · L9 · V7, V8 · D7, D8, D9, D10 · Gate: many agents across nodes replay to the same hashes\
+Language hub · L10 · C8, C9 · SMT-LIB, then OWL, SHACL · then Python, Julia, TLA+\
+GPU via MLIR and Mojo · L12 · V9, V10 · One kernel, many GPUs · Results kept replayable
+
 Phase 0 needs nothing and can start today. Within a phase, the DOL, VM, DOLOS and CLI steps land together, since each one is the other’s test.
 
 ## DOL: language and compiler
 
-DOL needs thirteen additions, and the first three are about making what it already parses actually compile and run: a model that declares a rule today gets a binary that ignores it.
+DOL needs fourteen additions, and the first three are about making what it already parses actually compile and run: a model that declares a rule today gets a binary that ignores it.
 
 1. **L1 Route the WASM backend through HIR and close the missing features.** Add `Map`, payload patterns, records in free functions, `as` casts, and keep `pub` and generics instead of dropping them.
    - Serves: ontology, experiments (every model has to compile to run).
@@ -64,7 +102,7 @@ DOL needs thirteen additions, and the first three are about making what it alrea
 4. **L4 Lean codegen and proof gate (Lean plan L1 and L2).** Add `src/codegen/lean.rs`: `gen` to `structure`, `law` and decidable `rule` to propositions, then `dol-check --verify`.
    - Serves: rules, hub.
    - Needs: L2.
-   - Done when: one real DOL trait is fully proved with no `sorry`, and the gate fails on an added `sorry` or axiom. Before anything is called proved, `docs/TRUSTED_BASE.md` lists what each claim rests on (#116): what is proved, what is trusted (the DOL front end, the Lean codegen, the Lean kernel and its pinned toolchain; for runtime claims the WASM emitter, wasmtime and the VUDO host functions), what is only tested, and the known holes. DOL's agent instructions gain one rule: write the contract or law first, and never weaken one to get a proof or a build through.
+   - Done when: one real DOL trait is fully proved with no `sorry`, and the gate fails on an added `sorry` or axiom. Before anything is called proved, `docs/TRUSTED_BASE.md` (dol #118) lists what each claim rests on: what is proved, what is trusted (the DOL front end, the Lean codegen, the Lean kernel and its pinned toolchain; for runtime claims the WASM emitter, wasmtime and the VUDO host functions), what is only tested, and the known holes. DOL’s agent instructions gain one rule: write the contract or law first, and never weaken one to get a proof or a build through.
    - Already there: `lean/` with hand-written proofs (LWW merge, credit conservation) and a CI gate with fixtures in `lean/GateFixtures`.
 5. **L5 Deontic layer.** An RFC, then syntax for obligation, permission and prohibition over roles and actions, with deadlines, precedence between conflicting norms, and violation and sanction records. Permissions lower to a capability manifest and RFC 0005 delegations.
    - Serves: norms.
@@ -115,12 +153,11 @@ DOL needs thirteen additions, and the first three are about making what it alrea
       - JSON: JSON Schema for types, with rules kept as `x-dol-constraint` metadata (`jsonschema.rs`, about 800 lines). Step: port to HIR, express rules as schema keywords where JSON Schema can, and add plain JSON for experiment settings and run records.
       - Mojo: none yet. Step: a new HIR emitter for types, functions and rule checks first; GPU kernels follow in L12.
     - Where Mojo sits: Mojo source is emitted straight from HIR, like Rust and TypeScript, so it does not wait for MLIR to be finished. The MLIR path (L12) is the second route to the same GPUs, and where DOL itself analyses kernels for deterministic mode.
-14. **L14 Contracts on `fun` (#116).** `requires { … }` and `ensures { … }` on a function, with `prop` bodies, so #110's one-way `bool` to `prop` rule applies. Each lowers to a Lean theorem (`∀ …, pre → post`) that the L4 gate checks. WASM gets no runtime check, except a decidable contract the author asks for with `decide`, which compiles like an L3 rule check and records a violation event.
+14. **L14 Contracts on `fun`.** `requires { … }` and `ensures { … }` on a function, with `prop` bodies, each lowered to a Lean theorem (`∀ …, pre → post`) that the L4 gate checks. WASM gets no runtime check, except a decidable contract the author asks for with `decide`, which compiles like an L3 rule check and records a violation event. Added in dol #104 on 2026-12-21.
     - Serves: rules, hub.
-    - Needs: L2 (`prop`), L4 (Lean codegen and gate); L3 for the optional runtime check.
-    - Done when: one function with a contract that names its result and the state before the call is proved in Lean with no `sorry`; the same function with a wrong `ensures` fails the gate; and a `decide`d contract that breaks at run time is a recorded event.
-    - Open design point, settled in an RFC before code: how a postcondition names the result and the state before the call (Rattle uses `result` and `.now`).
-    - Not a goal: Rattle or AnTT as a backend. Rattle targets x86-64 Linux only and is an unaudited research preview; Lean stays the verification backend. AnTT may later check the generated Lean a second time, and would then appear in the run record's `checked_by`.
+    - Needs: L2 (`prop`), L4; L3 for the optional runtime check; an RFC first on how a postcondition names the result and the state before the call.
+    - Done when: one function with a contract is proved in Lean with no `sorry`; the same function with a wrong `ensures` fails the gate; a `decide`d contract that breaks at run time is a recorded event.
+    - Already there: `docs/TRUSTED_BASE.md` in dol #118 (open), which states that no DOL source is proved today and lists what each claim rests on.
 
 ## DOLOS: Spirit hosting on the mesh
 
