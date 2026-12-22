@@ -4351,7 +4351,7 @@ sex var COUNT: i64 = 0
 
 fun w32(a: i32) -> i32 { return a + 1 }
 fun twice(a: i32) -> i32 { return w32(a) * 2 }
-fun mixed(a: i32, b: i64) -> i64 { return a + b }
+fun mixed(a: i32, b: i64) -> i64 { return a as i64 + b }
 sex fun init() -> i32 {
     COUNT = 0
     return 0
@@ -4426,32 +4426,37 @@ sex fun count() -> i64 { return COUNT }
         check(true);
     }
 
+    /// Since L1b the AST emitter refuses sized integers rather than not
+    /// wrap them.
     #[test]
-    fn i32_exports_are_exact_on_ast() {
-        check(false);
+    fn i32_functions_are_refused_on_ast() {
+        let file = parse_dol_file(SRC).expect("parse");
+        let err = WasmCompiler::new()
+            .with_hir_emitter(false)
+            .compile_file(&file)
+            .expect_err("i32 on the AST emitter");
+        assert!(
+            err.message.contains("only the HIR emitter"),
+            "{}",
+            err.message
+        );
     }
 
-    /// Gene methods with `i32` in their signature are adapted too; `self`
-    /// stays an i32 pointer.
+    /// Gene methods still go through the AST emitter, which since L1b
+    /// refuses sized integers rather than not wrap them; the reason names
+    /// why the HIR emitter could not take the method.
     #[test]
-    fn gene_method_i32_signature_is_exact() {
-        let src = "gen Acc { has total: i64\n fun add(n: i32) -> i32 { return total + n } }\n";
+    fn gene_method_with_i32_is_refused_until_methods_use_hir() {
+        let src = "gen Acc { has total: i64\n fun add(n: i32) -> i32 { return (total + n as i64) as i32 } }\n";
         let file = parse_dol_file(src).expect("parse");
-        let wasm = WasmCompiler::new().compile_file(&file).expect("compile");
-        let engine = Engine::default();
-        let module = Module::new(&engine, &wasm).expect("valid module");
-        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-        assert_eq!(sig(&module, "Acc.add"), (s(&["i32", "i32"]), s(&["i32"])));
-        let mut store = Store::new(&engine, ());
-        let inst = Instance::new(&mut store, &module, &[]).unwrap();
-        let new = inst
-            .get_typed_func::<i64, i32>(&mut store, "new_Acc")
-            .unwrap();
-        let p = new.call(&mut store, 40).unwrap();
-        let add = inst
-            .get_typed_func::<(i32, i32), i32>(&mut store, "Acc.add")
-            .unwrap();
-        assert_eq!(add.call(&mut store, (p, 2)).unwrap(), 42);
+        let err = WasmCompiler::new()
+            .compile_file(&file)
+            .expect_err("gene method with i32");
+        assert!(
+            err.message.contains("only the HIR emitter"),
+            "{}",
+            err.message
+        );
     }
 }
 
@@ -5467,15 +5472,15 @@ mod one_emitter {
         assert!(err.message.contains("type annotation"), "{}", err.message);
     }
 
+    /// Once a warning ("both are treated as signed"); since the type checker
+    /// runs first it is Rust's error: different integer types do not mix.
     #[test]
-    fn mixed_signedness_is_a_warning() {
+    fn mixed_signedness_is_an_error() {
         let source = "fun f(a: i64, b: u64) -> bool {\n return a < b\n}\n";
-        let mut compiler = WasmCompiler::new();
-        compiler
+        let err = WasmCompiler::new()
             .compile_file(&parse_dol_file(source).unwrap())
-            .unwrap();
-        assert_eq!(compiler.warnings().len(), 1, "{:?}", compiler.warnings());
-        assert!(compiler.warnings()[0].contains("u64"));
+            .expect_err("i64 < u64");
+        assert!(err.message.contains("as"), "{}", err.message);
     }
 
     /// Strings and booleans are `i32`s in WASM, so `+` on them once added
@@ -5701,19 +5706,27 @@ fun same_type() -> i64 {
         }
     }
 
-    /// Until sized integers wrap at their width (L1b), a cast to one would
-    /// be a silent no-op, so it is an error rather than a meaning that
-    /// changes later.
+    /// Sized integers are real types now (L1b, see `sized_integers`), so a
+    /// cast to one gives that type, which a `let` of another integer type
+    /// does not take without its own `as`. `f32` still waits for an exact
+    /// f32, so a cast to it stays an error rather than a silent no-op.
     #[test]
-    fn casts_to_sized_types_wait_for_sized_integers() {
-        for ty in ["i8", "i16", "i32", "u8", "u16", "u32", "f32"] {
+    fn a_cast_to_a_sized_type_has_that_type() {
+        for ty in ["i8", "i16", "i32", "u8", "u16", "u32"] {
             let src =
                 format!("fun f(a: i64) -> i64 {{\n    let b: i64 = a as {ty}\n    return b\n}}\n");
             let err = compile(&src)
                 .err()
-                .unwrap_or_else(|| panic!("cast to {ty} compiled"));
-            assert!(err.contains("sized"), "{ty}: {err}");
+                .unwrap_or_else(|| panic!("i64 = (a as {ty}) compiled"));
+            assert!(err.contains("as"), "{ty}: {err}");
+            let ok = format!(
+                "fun f(a: i64) -> i64 {{\n    let b: {ty} = a as {ty}\n    return b as i64\n}}\n"
+            );
+            assert!(compile(&ok).is_ok(), "{ty}");
         }
+        let err = compile("fun f(a: i64) -> f64 {\n    return (a as f32) as f64\n}\n")
+            .expect_err("cast to f32");
+        assert!(err.contains("f32"), "{err}");
     }
 }
 
@@ -6528,5 +6541,166 @@ mod prop_and_decide {
             let names = exports(&build(src, hir).unwrap());
             assert!(!names.contains(&"all_above".to_string()), "{names:?}");
         }
+    }
+}
+
+/// Sized integers (roadmap L1b, plan B1/B2). `i8 i16 i32 u8 u16 u32` wrap at
+/// their width after every operation, like Rust's `wrapping_*`, and cross
+/// the WASM boundary as `i32` (as wasm-bindgen does). Mixing widths is a
+/// compile error: write `as`. Expected values are Rust's.
+mod sized_integers {
+    use super::*;
+    use wasmtime::Val;
+
+    fn build(src: &str) -> Result<Vec<u8>, String> {
+        let file = parse_dol_file(src).expect("parse");
+        WasmCompiler::new()
+            .compile_file(&file)
+            .map_err(|e| e.message)
+    }
+
+    fn call(src: &str, func: &str, args: &[Val]) -> Val {
+        let wasm = build(src).unwrap_or_else(|e| panic!("{e}"));
+        let runtime = WasmRuntime::new().expect("runtime");
+        let mut module = runtime.load(&wasm).expect("load");
+        module.call(func, args).expect("call")[0]
+    }
+
+    fn i32_of(v: Val) -> i32 {
+        v.i32().expect("sized integers cross the boundary as i32")
+    }
+
+    #[test]
+    fn each_width_wraps_on_add() {
+        let cases: [(&str, i32, i32); 6] = [
+            ("i8", 127, (127i8).wrapping_add(1) as i32),
+            ("u8", 255, (255u8).wrapping_add(1) as i32),
+            ("i16", 32767, (32767i16).wrapping_add(1) as i32),
+            ("u16", 65535, (65535u16).wrapping_add(1) as i32),
+            ("i32", i32::MAX, i32::MAX.wrapping_add(1)),
+            ("u32", u32::MAX as i32, u32::MAX.wrapping_add(1) as i32),
+        ];
+        for (ty, input, want) in cases {
+            let src = format!("fun f(a: {ty}) -> {ty} {{\n    return a + 1\n}}\n");
+            assert_eq!(i32_of(call(&src, "f", &[Val::I32(input)])), want, "{ty}");
+        }
+    }
+
+    #[test]
+    fn intermediate_values_wrap_not_only_the_result() {
+        let src = "fun g(a: i32) -> i64 {\n    let b: i32 = a * 4\n    return b as i64\n}\n";
+        let g = |a: i32| call(src, "g", &[Val::I32(a)]).i64().unwrap();
+        assert_eq!(g(1 << 30), i64::from((1i32 << 30).wrapping_mul(4)));
+        assert_eq!(g(1 << 29), i64::from((1i32 << 29).wrapping_mul(4)));
+        let src = "fun h(a: u8, b: u8) -> u8 {\n    return a * b - 1\n}\n";
+        let h = |a: i32, b: i32| i32_of(call(src, "h", &[Val::I32(a), Val::I32(b)]));
+        assert_eq!(h(16, 16), (16u8).wrapping_mul(16).wrapping_sub(1) as i32);
+    }
+
+    #[test]
+    fn signed_division_wraps_like_wrapping_div() {
+        let src = "fun d(a: i32, b: i32) -> i32 {\n    return a / b\n}\n";
+        let d = |a: i32, b: i32| i32_of(call(src, "d", &[Val::I32(a), Val::I32(b)]));
+        assert_eq!(d(i32::MIN, -1), i32::MIN.wrapping_div(-1));
+        assert_eq!(d(-7, 2), -7 / 2);
+    }
+
+    #[test]
+    fn unsigned_operations_are_unsigned() {
+        let max = u32::MAX as i32;
+        let src = "fun d(a: u32, b: u32) -> u32 {\n    return a / b\n}\n";
+        assert_eq!(
+            i32_of(call(src, "d", &[Val::I32(max), Val::I32(2)])),
+            (u32::MAX / 2) as i32
+        );
+        let src = "fun lt(a: u32, b: u32) -> bool {\n    return a < b\n}\n";
+        assert_eq!(i32_of(call(src, "lt", &[Val::I32(max), Val::I32(1)])), 0);
+    }
+
+    #[test]
+    fn casts_keep_the_low_bits_then_extend() {
+        let one = |ty_in: &str, ty_out: &str, arg: Val| {
+            let src = format!("fun c(x: {ty_in}) -> {ty_out} {{\n    return x as {ty_out}\n}}\n");
+            call(&src, "c", &[arg])
+        };
+        assert_eq!(i32_of(one("i64", "u8", Val::I64(300))), 300i64 as u8 as i32);
+        assert_eq!(i32_of(one("i64", "u8", Val::I64(-1))), -1i64 as u8 as i32);
+        assert_eq!(i32_of(one("u8", "i8", Val::I32(200))), 200u8 as i8 as i32);
+        assert_eq!(i32_of(one("i8", "u32", Val::I32(-1))), -1i8 as u32 as i32);
+        assert_eq!(one("i8", "i64", Val::I32(-1)).i64(), Some(-1));
+        assert_eq!(one("u32", "i64", Val::I32(-1)).i64(), Some(u32::MAX as i64));
+        assert_eq!(
+            i32_of(one("i64", "i16", Val::I64(40000))),
+            40000i64 as i16 as i32
+        );
+    }
+
+    #[test]
+    fn float_to_sized_integer_saturates_like_rust() {
+        // What Rust's `as` gives, computed at run time.
+        fn rust_u8(x: f64) -> u8 {
+            x as u8
+        }
+        for x in [300.7f64, -3.0, f64::NAN] {
+            let want = rust_u8(x);
+            let src = "fun c(x: f64) -> u8 {\n    return x as u8\n}\n";
+            assert_eq!(
+                i32_of(call(src, "c", &[Val::F64(x.to_bits())])),
+                want as i32,
+                "{x}"
+            );
+        }
+        let src = "fun c(x: f64) -> i8 {\n    return x as i8\n}\n";
+        assert_eq!(
+            i32_of(call(src, "c", &[Val::F64((-1e9f64).to_bits())])),
+            -1e9f64 as i8 as i32
+        );
+    }
+
+    #[test]
+    fn arguments_out_of_range_are_brought_into_range_at_the_boundary() {
+        // A host passing 300 for a `u8` gets what `300 as u8` gives.
+        let src = "fun id(a: u8) -> i64 {\n    return a as i64\n}\n";
+        assert_eq!(
+            call(src, "id", &[Val::I32(300)]).i64(),
+            Some(300i32 as u8 as i64)
+        );
+    }
+
+    #[test]
+    fn mixing_widths_is_a_compile_error() {
+        for src in [
+            "fun m(a: i32, b: i64) -> i64 {\n    return a + b\n}\n",
+            "fun m(a: u8, b: i8) -> i8 {\n    return a + b\n}\n",
+            "fun m(a: u16, b: u32) -> bool {\n    return a < b\n}\n",
+        ] {
+            let err = build(src).expect_err(src);
+            assert!(err.contains("as"), "suggests a cast: {err}");
+        }
+    }
+
+    #[test]
+    fn a_literal_out_of_range_is_a_compile_error() {
+        assert!(build("fun l() -> u8 {\n    return 300\n}\n").is_err());
+        assert!(build("fun l() -> i8 {\n    let x: i8 = 200\n    return x\n}\n").is_err());
+        assert!(build("fun l() -> u8 {\n    return -1\n}\n").is_err());
+        assert_eq!(
+            i32_of(call("fun l() -> u8 {\n    return 255\n}\n", "l", &[])),
+            255
+        );
+        assert_eq!(
+            i32_of(call("fun l() -> i8 {\n    return -128\n}\n", "l", &[])),
+            -128
+        );
+    }
+
+    #[test]
+    fn the_old_emitter_refuses_sized_arithmetic_rather_than_not_wrap() {
+        let src = "fun f(a: u8) -> u8 {\n    return a + 1\n}\n";
+        let file = parse_dol_file(src).expect("parse");
+        assert!(WasmCompiler::new()
+            .with_hir_emitter(false)
+            .compile_file(&file)
+            .is_err());
     }
 }

@@ -201,7 +201,8 @@ fn walk_system<V: Visitor + ?Sized>(v: &mut V, sys: &System) {
     }
 }
 
-fn walk_stmt<V: Visitor + ?Sized>(v: &mut V, stmt: &Stmt) {
+/// Visits the children of `stmt`: what [`Visitor::visit_stmt`] does by default.
+pub fn walk_stmt<V: Visitor + ?Sized>(v: &mut V, stmt: &Stmt) {
     match stmt {
         Stmt::Let { value, .. } => {
             v.visit_expr(value);
@@ -233,7 +234,8 @@ fn walk_stmt<V: Visitor + ?Sized>(v: &mut V, stmt: &Stmt) {
     }
 }
 
-fn walk_expr<V: Visitor + ?Sized>(v: &mut V, expr: &Expr) {
+/// Visits the children of `expr`: what [`Visitor::visit_expr`] does by default.
+pub fn walk_expr<V: Visitor + ?Sized>(v: &mut V, expr: &Expr) {
     match expr {
         Expr::Literal(lit) => v.visit_literal(lit),
         Expr::Identifier(name) => v.visit_identifier(name),
