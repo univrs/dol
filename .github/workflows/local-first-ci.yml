@@ -7,6 +7,13 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# A newer push to a pull request cancels the older run, so stale runs stop
+# holding scarce macOS runners. Pushes to main and tags each get their own group
+# and are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
