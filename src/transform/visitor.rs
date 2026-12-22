@@ -448,7 +448,9 @@ fn walk_stmt_mut<V: MutVisitor + ?Sized>(v: &mut V, stmt: &mut Stmt) {
     }
 }
 
-fn walk_expr_mut<V: MutVisitor + ?Sized>(v: &mut V, expr: &mut Expr) {
+/// Visits the children of `expr`: what [`MutVisitor::visit_expr`] does by
+/// default, for overrides that handle some nodes and recurse into the rest.
+pub fn walk_expr_mut<V: MutVisitor + ?Sized>(v: &mut V, expr: &mut Expr) {
     match expr {
         Expr::Binary { left, right, .. } => {
             v.visit_expr(left);

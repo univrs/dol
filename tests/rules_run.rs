@@ -341,3 +341,41 @@ fn checked_rules_that_nothing_runs_are_a_warning() {
         c.warnings()
     );
 }
+
+/// Lean plan L3.8: a decidable prop is also a runtime guard. A `holds`
+/// check may `decide` a `prop` function; it compiles to the prop's decision
+/// procedure, and a violation is logged like any other.
+#[test]
+fn a_holds_check_can_decide_a_prop() {
+    let src = r#"
+sex var COUNT: i64 = 0
+sex var TICK: i64 = 0
+
+fun in_range(n: i64) -> prop {
+    return n >= 0 && n <= 3
+}
+
+rule counter.in_range {
+    holds { decide(in_range(COUNT)) }
+}
+
+docs {
+    The counter stays in 0..=3, stated once as a prop for Lean and run here.
+}
+
+sex fun tick() -> i32 {
+    COUNT = COUNT + 1
+    TICK = TICK + 1
+    check_rules(TICK)
+    return 0
+}
+"#;
+    let (mut store, inst) = instance(&compile(src));
+    let tick = inst.get_typed_func::<(), i32>(&mut store, "tick").unwrap();
+    for _ in 0..4 {
+        assert_eq!(tick.call(&mut store, ()).unwrap(), 0);
+    }
+    let (_, recs) = log(&mut store, &inst);
+    let events: Vec<_> = recs.iter().filter(|r| r.1 & 0x8000 != 0).collect();
+    assert_eq!(events, [&(4, 0x8001, 0, 0)], "breaks at tick 4 (COUNT = 4)");
+}
