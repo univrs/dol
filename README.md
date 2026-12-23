@@ -196,7 +196,7 @@ Types follow Rust naming: `i8`…`i128`, `u8`…`u128`, `f32`, `f64`, `bool`, `s
 
 ### Ontology declarations
 
-Write each `docs { }` block **after** the closing brace of its declaration. Missing or short docs are a validator warning; `dol-check --require-exegesis` makes them an error.
+Write each `docs { }` block **after** the closing brace of its declaration. A `gen`, `trait`, `rule`, `system` or `evo` must have one: missing docs are a warning now and an error in 0.9 (`dol-check --require-exegesis` makes them an error today). A `fun` or `const` may have docs but needs none; meaning lives in its types. Short docs are a warning.
 
 ```dol
 system user.directory @ 0.1.0 {

@@ -793,10 +793,8 @@ impl RustCodegen {
         statements
             .iter()
             .filter_map(|stmt| match stmt {
-                Statement::Has { property, .. } => {
-                    // Legacy: Default to String type for properties without type annotations
-                    Some((property.clone(), "String".to_string(), None, None))
-                }
+                // An untyped field has no Rust type; see `untyped_field_error`.
+                Statement::Has { .. } => None,
                 Statement::HasField(field) => {
                     // New: Extract typed field with defaults and constraints
                     let rust_type = Self::map_type_expr(&field.type_);
@@ -830,8 +828,9 @@ impl RustCodegen {
         for stmt in statements {
             match stmt {
                 Statement::Has { property, .. } => {
-                    // Legacy: Default to String type for properties without type annotations
-                    fields.push((property.clone(), "String".to_string(), None, None));
+                    // Never invent a type: the generated Rust fails to
+                    // compile, naming the field and the fix.
+                    inline_enums.push(untyped_field_error(property));
                 }
                 Statement::HasField(field) => {
                     // Check if the field type is an inline enum
@@ -3576,14 +3575,15 @@ impl RustCodegen {
         // Start TypeInfo::record call
         output.push_str(&format!("    TypeInfo::record(\"{}\")\n", type_name));
 
-        // Add fields from "has" statements
+        // Typed fields, with the Rust types the struct uses. An untyped
+        // field (`subject has property`) has no type to record; the struct
+        // carries a `compile_error!` for it instead.
         for stmt in &gene.statements {
-            if let Statement::Has { property, .. } = stmt {
-                let field_name = to_snake_case(property);
-                // Default to String type - in a full implementation we'd infer types
+            if let Statement::HasField(field) = stmt {
                 output.push_str(&format!(
-                    "        .with_field(FieldInfo::new(\"{}\", \"String\"))\n",
-                    field_name
+                    "        .with_field(FieldInfo::new(\"{}\", \"{}\"))\n",
+                    to_snake_case(&field.name),
+                    Self::map_type_expr(&field.type_)
                 ));
             }
         }
@@ -3854,6 +3854,14 @@ impl TypeMapper for RustCodegen {
     }
 }
 
+/// Rust for an untyped DOL field (`subject has property`): a compile error
+/// naming the field and the fix, never an invented type.
+fn untyped_field_error(property: &str) -> String {
+    format!(
+        "compile_error!(\"DOL field `{property}` has no type; declare it as `{property}: <type>`\");\n"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3885,8 +3893,10 @@ mod tests {
         let code = RustCodegen::generate(&Declaration::Gene(gene));
 
         assert!(code.contains("pub struct ContainerExists"));
-        assert!(code.contains("pub id: String"));
-        assert!(code.contains("pub image: String"));
+        // Untyped fields get no invented type: a compile error each.
+        assert!(code.contains("compile_error!(\"DOL field `id` has no type"));
+        assert!(code.contains("compile_error!(\"DOL field `image` has no type"));
+        assert!(!code.contains("pub id: String"));
         assert!(code.contains("/// A container is the fundamental unit."));
     }
 
