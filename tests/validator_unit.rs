@@ -12,7 +12,7 @@ use metadol::validator::validate;
 
 #[test]
 fn validate_gene_without_exegesis_fails() {
-    let file = Parser::new("gene Test { }").parse_file().unwrap();
+    let file = Parser::new("gen Test { }").parse_file().unwrap();
     if let Some(decl) = file.declarations.first() {
         let result = validate(decl);
         // Should fail because no exegesis
@@ -22,8 +22,8 @@ fn validate_gene_without_exegesis_fails() {
 
 #[test]
 fn validate_gene_with_exegesis() {
-    let input = r#"gene Test { }
-    exegesis { This is the Test gene documentation. }"#;
+    let input = r#"gen Test { }
+    docs { This is the Test gen documentation. }"#;
     let file = Parser::new(input).parse_file().unwrap();
     if let Some(decl) = file.declarations.first() {
         let result = validate(decl);
@@ -38,7 +38,7 @@ fn validate_gene_with_exegesis() {
 
 #[test]
 fn validation_result_has_errors_without_exegesis() {
-    let file = Parser::new("gene Test { }").parse_file().unwrap();
+    let file = Parser::new("gen Test { }").parse_file().unwrap();
     if let Some(decl) = file.declarations.first() {
         let result = validate(decl);
         // Should have at least one error or warning
@@ -48,7 +48,7 @@ fn validation_result_has_errors_without_exegesis() {
 
 #[test]
 fn validation_result_can_check_valid() {
-    let file = Parser::new("gene Test { }").parse_file().unwrap();
+    let file = Parser::new("gen Test { }").parse_file().unwrap();
     if let Some(decl) = file.declarations.first() {
         let result = validate(decl);
         // is_valid() should return a boolean
@@ -58,7 +58,7 @@ fn validation_result_can_check_valid() {
 
 #[test]
 fn validation_result_can_check_warnings() {
-    let file = Parser::new("gene Test { }").parse_file().unwrap();
+    let file = Parser::new("gen Test { }").parse_file().unwrap();
     if let Some(decl) = file.declarations.first() {
         let result = validate(decl);
         // has_warnings() should return a boolean
@@ -72,7 +72,7 @@ fn validation_result_can_check_warnings() {
 
 #[test]
 fn validate_gene_declaration() {
-    let file = Parser::new("gene Test { x: Int64 }").parse_file().unwrap();
+    let file = Parser::new("gen Test { x: i64 }").parse_file().unwrap();
     if let Some(decl) = file.declarations.first() {
         let result = validate(decl);
         // Should produce a validation result
@@ -93,7 +93,7 @@ fn validate_trait_declaration() {
 
 #[test]
 fn validate_constraint_declaration() {
-    let file = Parser::new("constraint Test { holds { true } }")
+    let file = Parser::new("rule Test { holds { true } }")
         .parse_file()
         .unwrap();
     if let Some(decl) = file.declarations.first() {
@@ -128,7 +128,7 @@ fn validate_system_declaration() {
 
 #[test]
 fn validate_pascal_case_gene_name() {
-    let file = Parser::new("gene MyContainer { }").parse_file().unwrap();
+    let file = Parser::new("gen MyContainer { }").parse_file().unwrap();
     if let Some(decl) = file.declarations.first() {
         let result = validate(decl);
         // Pascal case should not produce naming warning (but will have exegesis error)
@@ -142,7 +142,7 @@ fn validate_pascal_case_gene_name() {
 
 #[test]
 fn validate_lowercase_gene_name_warns() {
-    let file = Parser::new("gene mycontainer { }").parse_file().unwrap();
+    let file = Parser::new("gen mycontainer { }").parse_file().unwrap();
     if let Some(decl) = file.declarations.first() {
         let result = validate(decl);
         // lowercase gene name should produce naming warning
@@ -152,7 +152,7 @@ fn validate_lowercase_gene_name_warns() {
 
 #[test]
 fn validate_qualified_name() {
-    let input = "gene container.exists { }";
+    let input = "gen container.exists { }";
     let file = Parser::new(input).parse_file();
     if let Ok(file) = file {
         if let Some(decl) = file.declarations.first() {
@@ -169,7 +169,7 @@ fn validate_qualified_name() {
 
 #[test]
 fn validate_each_declaration_independently() {
-    let input = "gene A { } gene B { } gene C { }";
+    let input = "gen A { } gen B { } gen C { }";
     let file = Parser::new(input).parse_file().unwrap();
 
     for decl in &file.declarations {
@@ -182,9 +182,9 @@ fn validate_each_declaration_independently() {
 #[test]
 fn validate_mixed_declaration_types() {
     let input = r#"
-gene A { }
+gen A { }
 trait B { }
-constraint C { holds { true } }
+rule C { holds { true } }
 fun d() { }
 system E { }
     "#;
@@ -204,9 +204,9 @@ system E { }
 
 #[test]
 fn validate_gene_with_many_fields() {
-    let mut input = String::from("gene Test { ");
+    let mut input = String::from("gen Test { ");
     for i in 0..10 {
-        input.push_str(&format!("field{}: Int64 ", i));
+        input.push_str(&format!("field{}: i64 ", i));
     }
     input.push('}');
 
@@ -238,7 +238,7 @@ fn validate_trait_with_many_predicates() {
 
 #[test]
 fn validate_int64_type() {
-    let file = Parser::new("gene Test { x: Int64 }").parse_file().unwrap();
+    let file = Parser::new("gen Test { x: i64 }").parse_file().unwrap();
     if let Some(decl) = file.declarations.first() {
         let result = validate(decl);
         // Type should be valid
@@ -248,7 +248,7 @@ fn validate_int64_type() {
 
 #[test]
 fn validate_uint64_type() {
-    let file = Parser::new("gene Test { x: UInt64 }").parse_file().unwrap();
+    let file = Parser::new("gen Test { x: u64 }").parse_file().unwrap();
     if let Some(decl) = file.declarations.first() {
         let result = validate(decl);
         assert!(!result.declaration_name.is_empty());
@@ -257,7 +257,7 @@ fn validate_uint64_type() {
 
 #[test]
 fn validate_string_type() {
-    let file = Parser::new("gene Test { x: String }").parse_file().unwrap();
+    let file = Parser::new("gen Test { x: string }").parse_file().unwrap();
     if let Some(decl) = file.declarations.first() {
         let result = validate(decl);
         assert!(!result.declaration_name.is_empty());
@@ -266,7 +266,7 @@ fn validate_string_type() {
 
 #[test]
 fn validate_bool_type() {
-    let file = Parser::new("gene Test { x: Bool }").parse_file().unwrap();
+    let file = Parser::new("gen Test { x: bool }").parse_file().unwrap();
     if let Some(decl) = file.declarations.first() {
         let result = validate(decl);
         assert!(!result.declaration_name.is_empty());
@@ -275,9 +275,7 @@ fn validate_bool_type() {
 
 #[test]
 fn validate_float64_type() {
-    let file = Parser::new("gene Test { x: Float64 }")
-        .parse_file()
-        .unwrap();
+    let file = Parser::new("gen Test { x: f64 }").parse_file().unwrap();
     if let Some(decl) = file.declarations.first() {
         let result = validate(decl);
         assert!(!result.declaration_name.is_empty());
@@ -292,7 +290,7 @@ fn validate_float64_type() {
 fn validate_large_file() {
     let mut input = String::new();
     for i in 0..50 {
-        input.push_str(&format!("gene Gene{} {{ x: Int64 }}\n", i));
+        input.push_str(&format!("gen Gene{} {{ x: i64 }}\n", i));
     }
 
     let file = Parser::new(&input).parse_file().unwrap();
@@ -307,16 +305,16 @@ fn validate_large_file() {
 #[test]
 fn validate_complex_file() {
     let input = r#"
-gene User {
-    id: UInt64
-    name: String
-    active: Bool
+gen User {
+    id: u64
+    name: string
+    active: bool
 }
 
-gene Post {
-    id: UInt64
-    author: UInt64
-    content: String
+gen Post {
+    id: u64
+    author: u64
+    content: string
 }
 
 trait Lifecycle {
@@ -324,11 +322,11 @@ trait Lifecycle {
     fun is_deleted() -> bool
 }
 
-constraint NonEmpty {
+rule NonEmpty {
     holds { true }
 }
 
-fun process(x: Int64) -> Int64 {
+fun process(x: i64) -> i64 {
     return x
 }
 
@@ -350,7 +348,7 @@ system API {
 #[test]
 fn validate_long_name() {
     let name = "A".repeat(100);
-    let input = format!("gene {} {{ }}", name);
+    let input = format!("gen {} {{ }}", name);
     let file = Parser::new(&input).parse_file().unwrap();
 
     if let Some(decl) = file.declarations.first() {

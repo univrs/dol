@@ -38,7 +38,7 @@
 //! let source = r#"
 //!     module example @ 1.0
 //!
-//!     fun add(a: Int64, b: Int64) -> Int64 {
+//!     fun add(a: i64, b: i64) -> i64 {
 //!         return a + b
 //!     }
 //! "#;

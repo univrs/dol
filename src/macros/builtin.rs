@@ -112,7 +112,7 @@ impl Default for BuiltinMacros {
 ///
 /// ```dol
 /// #[derive(Debug, Clone)]
-/// gene container.exists { ... }
+/// gen container.exists { ... }
 /// ```
 ///
 /// # Supported Derives

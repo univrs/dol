@@ -296,7 +296,7 @@ mod genes {
 
     #[test]
     fn gene_empty() {
-        let file = Parser::new("gene Empty { }").parse_file().unwrap();
+        let file = Parser::new("gen Empty { }").parse_file().unwrap();
         let mut tc = TypeChecker::new();
         // Type checking files not yet implemented
         let _ = tc;
@@ -305,7 +305,7 @@ mod genes {
 
     #[test]
     fn gene_with_type() {
-        let file = Parser::new("gene Counter { type: Int64 }")
+        let file = Parser::new("gen Counter { type: i64 }")
             .parse_file()
             .unwrap();
         let mut tc = TypeChecker::new();
@@ -316,9 +316,9 @@ mod genes {
 
     #[test]
     fn gene_with_fields() {
-        let input = r#"gene Container {
-            id: UInt64
-            name: String
+        let input = r#"gen Container {
+            id: u64
+            name: string
         }"#;
         let file = Parser::new(input).parse_file().unwrap();
         let mut tc = TypeChecker::new();

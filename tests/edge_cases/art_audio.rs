@@ -35,22 +35,22 @@ mod nyquist_limit {
     #[test]
     fn test_frequency_at_nyquist() {
         let source = r#"
-gene NyquistTest {
-    frequency: Float64
-    sample_rate: Int64
+gen NyquistTest {
+    frequency: f64
+    sample_rate: i64
 
-    fun nyquist_frequency() -> Float64 {
+    fun nyquist_frequency() -> f64 {
         // Nyquist = sample_rate / 2
-        return this.sample_rate as Float64 / 2.0
+        return this.sample_rate as f64 / 2.0
     }
 
-    fun is_at_nyquist() -> Bool {
+    fun is_at_nyquist() -> bool {
         return this.frequency == this.nyquist_frequency()
     }
 
 }
 
-exegesis {
+docs {
     Tests oscillator at exactly the Nyquist frequency.
     At 44100Hz sample rate, Nyquist = 22050Hz.
     Frequency at Nyquist produces a square wave alternating +-1.
@@ -68,21 +68,21 @@ exegesis {
     #[test]
     fn test_frequency_below_nyquist() {
         let source = r#"
-gene BelowNyquist {
-    frequency: Float64
-    sample_rate: Int64
+gen BelowNyquist {
+    frequency: f64
+    sample_rate: i64
 
-    fun just_below_nyquist() -> Float64 {
+    fun just_below_nyquist() -> f64 {
         // 1 Hz below Nyquist - valid frequency
-        return (this.sample_rate as Float64 / 2.0) - 1.0
+        return (this.sample_rate as f64 / 2.0) - 1.0
     }
 
-    fun is_valid_frequency() -> Bool {
-        return this.frequency < this.sample_rate as Float64 / 2.0
+    fun is_valid_frequency() -> bool {
+        return this.frequency < this.sample_rate as f64 / 2.0
     }
 }
 
-exegesis {
+docs {
     Tests oscillator just below Nyquist frequency.
     This is the highest frequency that can be accurately represented.
 }
@@ -94,29 +94,29 @@ exegesis {
     #[test]
     fn test_frequency_above_nyquist_aliasing() {
         let source = r#"
-gene AliasingTest {
-    frequency: Float64
-    sample_rate: Int64
+gen AliasingTest {
+    frequency: f64
+    sample_rate: i64
 
-    fun aliased_frequency() -> Float64 {
+    fun aliased_frequency() -> f64 {
         // Frequency above Nyquist aliases down
         // f_aliased = |f - n * sample_rate| where n makes it < Nyquist
-        let nyquist = this.sample_rate as Float64 / 2.0
+        let nyquist = this.sample_rate as f64 / 2.0
         if this.frequency > nyquist {
             // Fold back into valid range
-            return this.sample_rate as Float64 - this.frequency
+            return this.sample_rate as f64 - this.frequency
         }
         return this.frequency
     }
 
-    fun test_folding() -> Bool {
+    fun test_folding() -> bool {
         // 25000 Hz at 44100 Hz sample rate aliases to 19100 Hz
         return true
     }
 
 }
 
-exegesis {
+docs {
     Tests frequency aliasing above Nyquist limit.
     25kHz at 44.1kHz sample rate folds back to 19.1kHz.
     BUG POTENTIAL: Aliasing may not be properly warned.
@@ -134,23 +134,23 @@ exegesis {
     #[test]
     fn test_frequency_zero() {
         let source = r#"
-gene ZeroFrequency {
-    frequency: Float64
-    sample_rate: Int64
+gen ZeroFrequency {
+    frequency: f64
+    sample_rate: i64
 
-    fun sample_at_zero_freq(t: Float64) -> Float64 {
+    fun sample_at_zero_freq(t: f64) -> f64 {
         // 0 Hz produces DC offset (constant value)
         // sin(0) = 0, so zero freq sine wave is silence
         return sin(0.0)
     }
 
-    fun is_dc_offset() -> Bool {
+    fun is_dc_offset() -> bool {
         return this.frequency == 0.0
     }
 
 }
 
-exegesis {
+docs {
     Tests oscillator at 0 Hz (DC offset / constant).
     Zero frequency sine wave produces silence (constant 0).
 
@@ -166,24 +166,24 @@ exegesis {
     #[test]
     fn test_frequency_near_sample_rate() {
         let source = r#"
-gene HighFrequency {
-    frequency: Float64
-    sample_rate: Int64
+gen HighFrequency {
+    frequency: f64
+    sample_rate: i64
 
-    fun at_sample_rate() -> Float64 {
+    fun at_sample_rate() -> f64 {
         // Frequency = sample rate produces constant value
         // One sample per cycle = no variation
-        return this.sample_rate as Float64
+        return this.sample_rate as f64
     }
 
-    fun above_sample_rate() -> Float64 {
+    fun above_sample_rate() -> f64 {
         // Frequency > sample rate is severely aliased
-        return this.sample_rate as Float64 * 2.0
+        return this.sample_rate as f64 * 2.0
     }
 
 }
 
-exegesis {
+docs {
     Tests frequencies at and above sample rate.
     At sample rate, you get one sample per cycle (aliased silence).
     Above sample rate, aliasing produces lower frequency.
@@ -209,23 +209,23 @@ mod sample_buffer {
     #[test]
     fn test_empty_buffer() {
         let source = r#"
-gene EmptyBuffer {
+gen EmptyBuffer {
     samples: Vec
-    sample_rate: Int64
-    channels: Int8
+    sample_rate: i64
+    channels: i8
 
-    fun is_empty() -> Bool {
+    fun is_empty() -> bool {
         return this.samples.length == 0
     }
 
-    fun duration() -> Float64 {
+    fun duration() -> f64 {
         if this.samples.length == 0 {
             return 0.0
         }
-        return this.samples.length as Float64 / (this.sample_rate as Float64 * this.channels as Float64)
+        return this.samples.length as f64 / (this.sample_rate as f64 * this.channels as f64)
     }
 
-    fun peak() -> Float64 {
+    fun peak() -> f64 {
         if this.samples.length == 0 {
             return 0.0  // No peak for empty buffer
         }
@@ -233,7 +233,7 @@ gene EmptyBuffer {
     }
 }
 
-exegesis {
+docs {
     Tests audio buffer with zero samples.
     Duration should be 0, peak should be 0.
     BUG POTENTIAL: Division by zero if samples.length checked after division.
@@ -246,26 +246,26 @@ exegesis {
     #[test]
     fn test_single_sample_buffer() {
         let source = r#"
-gene SingleSample {
+gen SingleSample {
     samples: Vec
-    sample_rate: Int64
-    channels: Int8
+    sample_rate: i64
+    channels: i8
 
     fun create_single_sample() -> Vec {
         return vec![0.5]
     }
 
-    fun duration() -> Float64 {
+    fun duration() -> f64 {
         // 1 sample at 44100 Hz = 1/44100 seconds
-        return 1.0 / this.sample_rate as Float64
+        return 1.0 / this.sample_rate as f64
     }
 
-    fun is_minimum_valid() -> Bool {
+    fun is_minimum_valid() -> bool {
         return this.samples.length >= 1
     }
 }
 
-exegesis {
+docs {
     Tests audio buffer with exactly one sample.
     Minimum valid buffer for some operations.
 }
@@ -280,27 +280,27 @@ exegesis {
     #[test]
     fn test_very_large_buffer() {
         let source = r#"
-gene LargeBuffer {
+gen LargeBuffer {
     samples: Vec
-    sample_rate: Int64
-    channels: Int8
+    sample_rate: i64
+    channels: i8
 
-    fun samples_for_duration(seconds: Float64) -> Int64 {
+    fun samples_for_duration(seconds: f64) -> i64 {
         // 10 minutes of stereo 44.1kHz = 52,920,000 samples
-        return (seconds * this.sample_rate as Float64 * this.channels as Float64) as Int64
+        return (seconds * this.sample_rate as f64 * this.channels as f64) as i64
     }
 
-    fun ten_minute_buffer() -> Int64 {
+    fun ten_minute_buffer() -> i64 {
         return this.samples_for_duration(600.0)
     }
 
-    fun one_hour_buffer() -> Int64 {
+    fun one_hour_buffer() -> i64 {
         return this.samples_for_duration(3600.0)
     }
 
 }
 
-exegesis {
+docs {
     Tests audio buffer size limits.
     10 minutes stereo 44.1kHz = ~53 million samples.
     BUG POTENTIAL: Memory allocation failure for very large buffers.
@@ -318,23 +318,23 @@ exegesis {
     #[test]
     fn test_buffer_sample_boundaries() {
         let source = r#"
-gene SampleBoundaries {
+gen SampleBoundaries {
     samples: Vec
-    sample_rate: Int64
+    sample_rate: i64
 
-    fun sample_at_max() -> Float64 {
+    fun sample_at_max() -> f64 {
         return 1.0  // Maximum sample value
     }
 
-    fun sample_at_min() -> Float64 {
+    fun sample_at_min() -> f64 {
         return -1.0  // Minimum sample value
     }
 
-    fun sample_at_zero() -> Float64 {
+    fun sample_at_zero() -> f64 {
         return 0.0  // Silence
     }
 
-    fun clamp_sample(value: Float64) -> Float64 {
+    fun clamp_sample(value: f64) -> f64 {
         if value < -1.0 {
             return -1.0
         }
@@ -346,7 +346,7 @@ gene SampleBoundaries {
 
 }
 
-exegesis {
+docs {
     Tests audio sample values at boundaries.
     Samples must be in range [-1.0, 1.0].
     Values outside this range cause clipping/distortion.
@@ -364,11 +364,11 @@ exegesis {
     #[test]
     fn test_buffer_overflow_clipping() {
         let source = r#"
-gene BufferOverflow {
+gen BufferOverflow {
     samples: Vec
-    sample_rate: Int64
+    sample_rate: i64
 
-    fun mix_may_overflow(a: Float64, b: Float64) -> Float64 {
+    fun mix_may_overflow(a: f64, b: f64) -> f64 {
         // Mixing two signals can exceed [-1, 1] range
         let mixed = a + b
         if mixed > 1.0 || mixed < -1.0 {
@@ -378,7 +378,7 @@ gene BufferOverflow {
         return mixed
     }
 
-    fun hard_clip(value: Float64) -> Float64 {
+    fun hard_clip(value: f64) -> f64 {
         if value > 1.0 {
             return 1.0
         }
@@ -388,13 +388,13 @@ gene BufferOverflow {
         return value
     }
 
-    fun soft_clip(value: Float64) -> Float64 {
+    fun soft_clip(value: f64) -> f64 {
         // Soft clipping using tanh for smoother distortion
         return tanh(value)
     }
 }
 
-exegesis {
+docs {
     Tests sample overflow when mixing multiple signals.
     Hard clipping causes distortion, soft clipping smoother.
     BUG POTENTIAL: Mixing without normalization causes clipping.
@@ -407,22 +407,22 @@ exegesis {
     #[test]
     fn test_buffer_sample_rates() {
         let source = r#"
-gene SampleRates {
+gen SampleRates {
     samples: Vec
-    sample_rate: Int64
+    sample_rate: i64
 
-    fun is_valid_sample_rate() -> Bool {
+    fun is_valid_sample_rate() -> bool {
         // Common sample rates: 8000, 11025, 22050, 44100, 48000, 96000, 192000
         return this.sample_rate >= 8000 && this.sample_rate <= 192000
     }
 
-    fun samples_per_ms() -> Float64 {
-        return this.sample_rate as Float64 / 1000.0
+    fun samples_per_ms() -> f64 {
+        return this.sample_rate as f64 / 1000.0
     }
 
 }
 
-exegesis {
+docs {
     Tests valid sample rate ranges.
     8000 Hz (telephone) to 192000 Hz (high-res audio).
 
@@ -447,13 +447,13 @@ mod envelope_edges {
     #[test]
     fn test_zero_attack_envelope() {
         let source = r#"
-gene ZeroAttackEnvelope {
-    attack: Float64
-    decay: Float64
-    sustain: Float64
-    release: Float64
+gen ZeroAttackEnvelope {
+    attack: f64
+    decay: f64
+    sustain: f64
+    release: f64
 
-    fun sample_at_zero_attack(t: Float64) -> Float64 {
+    fun sample_at_zero_attack(t: f64) -> f64 {
         // Zero attack = instant full volume
         // At t=0, should be at 1.0 (peak) immediately
         if this.attack <= 0.0 {
@@ -466,13 +466,13 @@ gene ZeroAttackEnvelope {
         return 0.0
     }
 
-    fun is_instant_attack() -> Bool {
+    fun is_instant_attack() -> bool {
         return this.attack <= 0.0
     }
 
 }
 
-exegesis {
+docs {
     Tests ADSR envelope with attack time of 0.
     Zero attack means instant transition to peak amplitude.
     BUG POTENTIAL: Division by zero if attack==0 used as divisor.
@@ -492,13 +492,13 @@ exegesis {
     #[test]
     fn test_zero_decay_envelope() {
         let source = r#"
-gene ZeroDecayEnvelope {
-    attack: Float64
-    decay: Float64
-    sustain: Float64
-    release: Float64
+gen ZeroDecayEnvelope {
+    attack: f64
+    decay: f64
+    sustain: f64
+    release: f64
 
-    fun sample_at_zero_decay(t: Float64, note_on_duration: Float64) -> Float64 {
+    fun sample_at_zero_decay(t: f64, note_on_duration: f64) -> f64 {
         // Zero decay = instant transition to sustain level
         if this.attack > 0.0 && t < this.attack {
             return t / this.attack
@@ -512,7 +512,7 @@ gene ZeroDecayEnvelope {
 
 }
 
-exegesis {
+docs {
     Tests ADSR envelope with decay time of 0.
     Zero decay means instant transition from peak to sustain.
 
@@ -531,13 +531,13 @@ exegesis {
     #[test]
     fn test_zero_release_envelope() {
         let source = r#"
-gene ZeroReleaseEnvelope {
-    attack: Float64
-    decay: Float64
-    sustain: Float64
-    release: Float64
+gen ZeroReleaseEnvelope {
+    attack: f64
+    decay: f64
+    sustain: f64
+    release: f64
 
-    fun sample_at_zero_release(t: Float64, note_off_time: Float64) -> Float64 {
+    fun sample_at_zero_release(t: f64, note_off_time: f64) -> f64 {
         // Zero release = instant silence on note off
         if t >= note_off_time && this.release <= 0.0 {
             return 0.0  // Instant cutoff
@@ -545,13 +545,13 @@ gene ZeroReleaseEnvelope {
         return this.sustain
     }
 
-    fun is_hard_cutoff() -> Bool {
+    fun is_hard_cutoff() -> bool {
         return this.release <= 0.0
     }
 
 }
 
-exegesis {
+docs {
     Tests ADSR envelope with release time of 0.
     Zero release means instant silence on note off (hard cutoff).
     May cause audible clicks/pops due to discontinuity.
@@ -571,25 +571,25 @@ exegesis {
     #[test]
     fn test_sustain_boundaries() {
         let source = r#"
-gene SustainBoundaries {
-    attack: Float64
-    decay: Float64
-    sustain: Float64
-    release: Float64
+gen SustainBoundaries {
+    attack: f64
+    decay: f64
+    sustain: f64
+    release: f64
 
-    fun zero_sustain() -> Bool {
+    fun zero_sustain() -> bool {
         // Sustain = 0 means decay to silence
         return this.sustain == 0.0
     }
 
-    fun full_sustain() -> Bool {
+    fun full_sustain() -> bool {
         // Sustain = 1 means no decay (organ-like)
         return this.sustain == 1.0
     }
 
 }
 
-exegesis {
+docs {
     Tests ADSR envelope sustain level at boundaries.
     sustain=0.0 decays to silence (percussive).
     sustain=1.0 never decays (organ-like).
@@ -606,13 +606,13 @@ exegesis {
     #[test]
     fn test_all_zero_envelope() {
         let source = r#"
-gene AllZeroEnvelope {
-    attack: Float64
-    decay: Float64
-    sustain: Float64
-    release: Float64
+gen AllZeroEnvelope {
+    attack: f64
+    decay: f64
+    sustain: f64
+    release: f64
 
-    fun sample_all_zero(t: Float64) -> Float64 {
+    fun sample_all_zero(t: f64) -> f64 {
         // A=0, D=0, S=0, R=0 produces instant full volume then silence
         // This is essentially a click
         if t == 0.0 {
@@ -621,13 +621,13 @@ gene AllZeroEnvelope {
         return 0.0  // Then instant silence
     }
 
-    fun is_click() -> Bool {
+    fun is_click() -> bool {
         return this.attack <= 0.0 && this.decay <= 0.0 &&
                this.sustain <= 0.0 && this.release <= 0.0
     }
 }
 
-exegesis {
+docs {
     Tests ADSR with all parameters at zero.
     This produces a single-sample click (impulse).
     BUG POTENTIAL: Multiple division-by-zero issues.
@@ -640,27 +640,27 @@ exegesis {
     #[test]
     fn test_very_long_envelope() {
         let source = r#"
-gene LongEnvelope {
-    attack: Float64
-    decay: Float64
-    sustain: Float64
-    release: Float64
+gen LongEnvelope {
+    attack: f64
+    decay: f64
+    sustain: f64
+    release: f64
 
-    fun ten_second_attack() -> Bool {
+    fun ten_second_attack() -> bool {
         return this.attack == 10.0
     }
 
-    fun one_minute_release() -> Bool {
+    fun one_minute_release() -> bool {
         return this.release == 60.0
     }
 
-    fun total_time(note_duration: Float64) -> Float64 {
+    fun total_time(note_duration: f64) -> f64 {
         return this.attack + this.decay + note_duration + this.release
     }
 
 }
 
-exegesis {
+docs {
     Tests ADSR with very long envelope times.
     Useful for ambient/drone music but may exceed buffer limits.
 
@@ -686,24 +686,24 @@ mod filter_resonance {
     #[test]
     fn test_minimum_resonance() {
         let source = r#"
-gene MinResonance {
-    filter_type: String
-    cutoff: Float64
-    resonance: Float64
+gen MinResonance {
+    filter_type: string
+    cutoff: f64
+    resonance: f64
 
-    fun is_minimum_resonance() -> Bool {
+    fun is_minimum_resonance() -> bool {
         // Minimum Q typically 0.1 (no resonance peak)
         return this.resonance == 0.1
     }
 
-    fun no_peak() -> Bool {
+    fun no_peak() -> bool {
         // At minimum Q, filter has no resonant peak
         return this.resonance <= 0.707
     }
 
 }
 
-exegesis {
+docs {
     Tests biquad filter with minimum resonance (Q=0.1).
     Low Q produces gentle rolloff with no resonant peak.
 
@@ -719,22 +719,22 @@ exegesis {
     #[test]
     fn test_maximum_resonance() {
         let source = r#"
-gene MaxResonance {
-    filter_type: String
-    cutoff: Float64
-    resonance: Float64
+gen MaxResonance {
+    filter_type: string
+    cutoff: f64
+    resonance: f64
 
-    fun is_maximum_resonance() -> Bool {
+    fun is_maximum_resonance() -> bool {
         // Q=30 produces extreme resonant peak
         return this.resonance == 30.0
     }
 
-    fun may_self_oscillate() -> Bool {
+    fun may_self_oscillate() -> bool {
         // Very high Q can cause self-oscillation
         return this.resonance >= 20.0
     }
 
-    fun amplitude_at_cutoff(q: Float64) -> Float64 {
+    fun amplitude_at_cutoff(q: f64) -> f64 {
         // Amplitude at cutoff frequency increases with Q
         // At high Q, gain can exceed 20dB
         return q  // Simplified: gain roughly proportional to Q
@@ -742,7 +742,7 @@ gene MaxResonance {
 
 }
 
-exegesis {
+docs {
     Tests biquad filter with maximum resonance (Q=30).
     Very high Q can cause self-oscillation and clipping.
     BUG POTENTIAL: Output may exceed [-1, 1] without limiting.
@@ -760,23 +760,23 @@ exegesis {
     #[test]
     fn test_butterworth_resonance() {
         let source = r#"
-gene ButterworthQ {
-    filter_type: String
-    cutoff: Float64
-    resonance: Float64
+gen ButterworthQ {
+    filter_type: string
+    cutoff: f64
+    resonance: f64
 
-    fun is_butterworth() -> Bool {
+    fun is_butterworth() -> bool {
         // Q = 1/sqrt(2) ≈ 0.707 is Butterworth (maximally flat)
         return abs(this.resonance - 0.7071067811865476) < 0.001
     }
 
-    fun is_flat_response() -> Bool {
+    fun is_flat_response() -> bool {
         // Butterworth has maximally flat passband
         return this.is_butterworth()
     }
 }
 
-exegesis {
+docs {
     Tests filter at Butterworth Q (1/sqrt(2) ≈ 0.707).
     Butterworth provides maximally flat frequency response.
 }
@@ -788,30 +788,30 @@ exegesis {
     #[test]
     fn test_cutoff_boundaries() {
         let source = r#"
-gene CutoffBoundaries {
-    filter_type: String
-    cutoff: Float64
-    resonance: Float64
-    sample_rate: Int64
+gen CutoffBoundaries {
+    filter_type: string
+    cutoff: f64
+    resonance: f64
+    sample_rate: i64
 
-    fun cutoff_at_minimum() -> Bool {
+    fun cutoff_at_minimum() -> bool {
         // Minimum audible frequency ~20Hz
         return this.cutoff == 20.0
     }
 
-    fun cutoff_at_maximum() -> Bool {
+    fun cutoff_at_maximum() -> bool {
         // Maximum useful = Nyquist / 2 for stability
-        return this.cutoff <= this.sample_rate as Float64 / 4.0
+        return this.cutoff <= this.sample_rate as f64 / 4.0
     }
 
-    fun cutoff_near_nyquist() -> Bool {
+    fun cutoff_near_nyquist() -> bool {
         // Cutoff near Nyquist can cause instability
-        return this.cutoff > this.sample_rate as Float64 * 0.45
+        return this.cutoff > this.sample_rate as f64 * 0.45
     }
 
 }
 
-exegesis {
+docs {
     Tests filter cutoff frequency at boundaries.
     Cutoff too close to Nyquist can cause filter instability.
     BUG POTENTIAL: Filter becomes unstable when cutoff > 0.45 * Nyquist.
@@ -828,30 +828,30 @@ exegesis {
     #[test]
     fn test_filter_stability() {
         let source = r#"
-gene FilterStability {
-    filter_type: String
-    cutoff: Float64
-    resonance: Float64
-    sample_rate: Int64
+gen FilterStability {
+    filter_type: string
+    cutoff: f64
+    resonance: f64
+    sample_rate: i64
 
-    fun is_stable() -> Bool {
+    fun is_stable() -> bool {
         // IIR filter stability: poles must be inside unit circle
         // High cutoff + high Q can push poles outside
-        let omega = 2.0 * 3.14159 * this.cutoff / this.sample_rate as Float64
+        let omega = 2.0 * 3.14159 * this.cutoff / this.sample_rate as f64
         let alpha = sin(omega) / (2.0 * this.resonance)
 
         // Simplified stability check
         return alpha < 1.0
     }
 
-    fun check_coefficient_range() -> Bool {
+    fun check_coefficient_range() -> bool {
         // Biquad coefficients should be in reasonable range
         return true
     }
 
 }
 
-exegesis {
+docs {
     Tests biquad filter numerical stability.
     IIR filters become unstable when poles exit unit circle.
     BUG POTENTIAL: Extreme parameters can cause NaN/Infinity output.
@@ -877,27 +877,27 @@ mod buffer_size_edges {
     #[test]
     fn test_submillisecond_buffer() {
         let source = r#"
-gene ShortBuffer {
+gen ShortBuffer {
     samples: Vec
-    sample_rate: Int64
+    sample_rate: i64
 
-    fun samples_for_one_ms() -> Int64 {
+    fun samples_for_one_ms() -> i64 {
         // 44 samples for 1ms at 44.1kHz
-        return (this.sample_rate as Float64 / 1000.0) as Int64
+        return (this.sample_rate as f64 / 1000.0) as i64
     }
 
-    fun samples_for_one_tenth_ms() -> Int64 {
+    fun samples_for_one_tenth_ms() -> i64 {
         // ~4 samples for 0.1ms at 44.1kHz
-        return (this.sample_rate as Float64 / 10000.0) as Int64
+        return (this.sample_rate as f64 / 10000.0) as i64
     }
 
-    fun is_impractically_short() -> Bool {
+    fun is_impractically_short() -> bool {
         // Less than one period of 20Hz = 2205 samples
         return this.samples.length < 50
     }
 }
 
-exegesis {
+docs {
     Tests very short audio buffers (sub-millisecond).
     May be too short to represent low frequencies accurately.
 }
@@ -909,22 +909,22 @@ exegesis {
     #[test]
     fn test_one_cycle_buffer() {
         let source = r#"
-gene OneCycleBuffer {
+gen OneCycleBuffer {
     samples: Vec
-    sample_rate: Int64
+    sample_rate: i64
 
-    fun samples_for_one_cycle(freq: Float64) -> Int64 {
+    fun samples_for_one_cycle(freq: f64) -> i64 {
         // One cycle of 20Hz at 44.1kHz = 2205 samples
-        return (this.sample_rate as Float64 / freq) as Int64
+        return (this.sample_rate as f64 / freq) as i64
     }
 
-    fun minimum_for_bass() -> Int64 {
+    fun minimum_for_bass() -> i64 {
         // Minimum buffer to capture one 20Hz cycle
         return this.samples_for_one_cycle(20.0)
     }
 }
 
-exegesis {
+docs {
     Tests buffer sized for exactly one cycle of given frequency.
     One cycle of 20Hz at 44.1kHz = 2205 samples.
 }
@@ -971,9 +971,9 @@ exegesis {
     #[test]
     fn test_normalization_edges() {
         let source = r#"
-gene NormalizationEdges {
+gen NormalizationEdges {
     samples: Vec
-    sample_rate: Int64
+    sample_rate: i64
 
     fun normalize_silent_buffer() -> Vec {
         // Peak = 0 means silent buffer
@@ -1001,7 +1001,7 @@ gene NormalizationEdges {
     }
 }
 
-exegesis {
+docs {
     Tests audio buffer normalization edge cases.
     BUG POTENTIAL: Division by zero for silent buffers.
     BUG POTENTIAL: Extreme amplification for very quiet buffers.
@@ -1026,23 +1026,23 @@ mod oscillator_edges {
     #[test]
     fn test_phase_boundaries() {
         let source = r#"
-gene PhaseBoundaries {
-    phase: Float64
+gen PhaseBoundaries {
+    phase: f64
 
-    fun phase_at_zero() -> Float64 {
+    fun phase_at_zero() -> f64 {
         return 0.0
     }
 
-    fun phase_at_pi() -> Float64 {
+    fun phase_at_pi() -> f64 {
         return 3.14159265358979
     }
 
-    fun phase_at_two_pi() -> Float64 {
+    fun phase_at_two_pi() -> f64 {
         // 2*PI should wrap to 0
         return 6.28318530717959
     }
 
-    fun normalize_phase(p: Float64) -> Float64 {
+    fun normalize_phase(p: f64) -> f64 {
         let two_pi = 6.28318530717959
         let normalized = p % two_pi
         if normalized < 0.0 {
@@ -1053,7 +1053,7 @@ gene PhaseBoundaries {
 
 }
 
-exegesis {
+docs {
     Tests oscillator phase at boundary values.
     Phase wraps at 2*PI. Negative phase should wrap to positive.
 
@@ -1069,25 +1069,25 @@ exegesis {
     #[test]
     fn test_amplitude_boundaries() {
         let source = r#"
-gene AmplitudeBoundaries {
-    amplitude: Float64
+gen AmplitudeBoundaries {
+    amplitude: f64
 
-    fun silent() -> Bool {
+    fun silent() -> bool {
         return this.amplitude == 0.0
     }
 
-    fun full_volume() -> Bool {
+    fun full_volume() -> bool {
         return this.amplitude == 1.0
     }
 
-    fun is_overdrive() -> Bool {
+    fun is_overdrive() -> bool {
         // Amplitude > 1 causes clipping
         return this.amplitude > 1.0
     }
 
 }
 
-exegesis {
+docs {
     Tests oscillator amplitude at boundary values.
     amplitude=0.0 is silence, amplitude=1.0 is full scale.
     amplitude>1.0 will cause clipping.
@@ -1107,11 +1107,11 @@ exegesis {
     #[test]
     fn test_square_wave_discontinuity() {
         let source = r#"
-gene SquareWaveEdge {
-    frequency: Float64
-    amplitude: Float64
+gen SquareWaveEdge {
+    frequency: f64
+    amplitude: f64
 
-    fun square_sample(t: Float64) -> Float64 {
+    fun square_sample(t: f64) -> f64 {
         let phase = 2.0 * 3.14159 * this.frequency * t
         // Discontinuity at zero crossing
         if sin(phase) >= 0.0 {
@@ -1120,20 +1120,20 @@ gene SquareWaveEdge {
         return -this.amplitude
     }
 
-    fun exactly_at_zero() -> Float64 {
+    fun exactly_at_zero() -> f64 {
         // What happens at exact zero crossing?
         // sin(0) = 0, so >= 0 returns positive
         return this.amplitude
     }
 
-    fun aliasing_content() -> Bool {
+    fun aliasing_content() -> bool {
         // Square waves contain infinite harmonics
         // Causes aliasing at high frequencies
         return true
     }
 }
 
-exegesis {
+docs {
     Tests square wave at boundary conditions.
     Discontinuity at zero crossing.
     Contains infinite harmonics (aliasing risk).
@@ -1146,32 +1146,32 @@ exegesis {
     #[test]
     fn test_noise_generator_edges() {
         let source = r#"
-gene NoiseEdges {
-    frequency: Float64
-    amplitude: Float64
+gen NoiseEdges {
+    frequency: f64
+    amplitude: f64
 
-    fun white_noise() -> Float64 {
+    fun white_noise() -> f64 {
         // Random value in [-1, 1]
         return random() * 2.0 - 1.0
     }
 
-    fun noise_rms() -> Float64 {
+    fun noise_rms() -> f64 {
         // RMS of uniform white noise = 1/sqrt(3) ≈ 0.577
         return 0.5773502691896258
     }
 
-    fun noise_peak() -> Float64 {
+    fun noise_peak() -> f64 {
         // Peak can be +/- 1.0 (rare but possible)
         return 1.0
     }
 
-    fun noise_crest_factor() -> Float64 {
+    fun noise_crest_factor() -> f64 {
         // Peak / RMS = sqrt(3) ≈ 1.732
         return 1.7320508075688772
     }
 }
 
-exegesis {
+docs {
     Tests noise generator statistical properties.
     White noise: uniform distribution, RMS = 1/sqrt(3).
     Peak values at +/-1 are possible but rare.
@@ -1196,20 +1196,20 @@ mod decibel_edges {
     #[test]
     fn test_amplitude_to_db_boundaries() {
         let source = r#"
-gene AmplitudeToDb {
-    amplitude: Float64
+gen AmplitudeToDb {
+    amplitude: f64
 
-    fun full_scale_db() -> Float64 {
+    fun full_scale_db() -> f64 {
         // amplitude = 1.0 => 0 dBFS
         return 20.0 * log10(1.0)
     }
 
-    fun half_amplitude_db() -> Float64 {
+    fun half_amplitude_db() -> f64 {
         // amplitude = 0.5 => -6.02 dBFS
         return 20.0 * log10(0.5)
     }
 
-    fun zero_amplitude_db() -> Float64 {
+    fun zero_amplitude_db() -> f64 {
         // amplitude = 0 => -infinity dBFS
         // log10(0) = -infinity
         return if this.amplitude <= 0.0 {
@@ -1219,13 +1219,13 @@ gene AmplitudeToDb {
         }
     }
 
-    fun very_small_amplitude_db() -> Float64 {
+    fun very_small_amplitude_db() -> f64 {
         // amplitude = 0.0001 => -80 dBFS
         return 20.0 * log10(0.0001)
     }
 }
 
-exegesis {
+docs {
     Tests amplitude to decibel conversion at boundaries.
     BUG POTENTIAL: log10(0) is negative infinity.
     BUG POTENTIAL: log10(negative) is NaN.
@@ -1241,31 +1241,31 @@ exegesis {
     #[test]
     fn test_db_to_amplitude_boundaries() {
         let source = r#"
-gene DbToAmplitude {
-    db: Float64
+gen DbToAmplitude {
+    db: f64
 
-    fun zero_db_amplitude() -> Float64 {
+    fun zero_db_amplitude() -> f64 {
         // 0 dBFS => amplitude = 1.0
         return pow(10.0, 0.0 / 20.0)
     }
 
-    fun minus_six_db_amplitude() -> Float64 {
+    fun minus_six_db_amplitude() -> f64 {
         // -6 dBFS => amplitude ≈ 0.5
         return pow(10.0, -6.0 / 20.0)
     }
 
-    fun very_negative_db_amplitude() -> Float64 {
+    fun very_negative_db_amplitude() -> f64 {
         // -120 dBFS => amplitude = 0.000001
         return pow(10.0, -120.0 / 20.0)
     }
 
-    fun positive_db_amplitude() -> Float64 {
+    fun positive_db_amplitude() -> f64 {
         // +6 dBFS => amplitude ≈ 2.0 (clipping!)
         return pow(10.0, 6.0 / 20.0)
     }
 }
 
-exegesis {
+docs {
     Tests decibel to amplitude conversion at boundaries.
     Positive dB values produce amplitudes > 1.0 (clipping).
     Very negative dB approaches but never reaches 0.

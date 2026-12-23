@@ -234,7 +234,7 @@ system univrs.orchestrator @ 0.1.0 {
   requires container.lifecycle >= 0.0.2
 }
 
-exegesis {
+docs {
   The main orchestrator system.
 }
 "#;
@@ -259,7 +259,7 @@ system univrs.scheduler @ 0.2.0 {
   requires cluster.membership >= 0.1.0
 }
 
-exegesis {
+docs {
   Scheduler with multiple dependencies.
 }
 "#;
@@ -306,11 +306,11 @@ docs {
 #[test]
 fn test_parse_simple_evolution() {
     let input = r#"
-evolves container.lifecycle @ 0.0.2 > 0.0.1 {
+evo container.lifecycle @ 0.0.2 > 0.0.1 {
   adds fun is_paused() -> bool
 }
 
-exegesis {
+docs {
   Adding pause state.
 }
 "#;
@@ -330,12 +330,12 @@ exegesis {
 #[test]
 fn test_parse_evolution_with_deprecates() {
     let input = r#"
-evolves api.endpoints @ 2.0.0 > 1.0.0 {
+evo api.endpoints @ 2.0.0 > 1.0.0 {
   adds page_size: u32 = 50
   deprecates fun is_unlimited() -> bool
 }
 
-exegesis {
+docs {
   API pagination update.
 }
 "#;
@@ -353,11 +353,11 @@ exegesis {
 #[test]
 fn test_parse_evolution_with_removes() {
     let input = r#"
-evolves api.legacy @ 3.0.0 > 2.0.0 {
+evo api.legacy @ 3.0.0 > 2.0.0 {
   removes old.endpoint
 }
 
-exegesis {
+docs {
   Removing legacy endpoint.
 }
 "#;
@@ -375,12 +375,12 @@ exegesis {
 #[test]
 fn test_parse_evolution_with_because() {
     let input = r#"
-evolves container.lifecycle @ 0.0.2 > 0.0.1 {
+evo container.lifecycle @ 0.0.2 > 0.0.1 {
   adds paused_at: i64
   because "migration requires state preservation"
 }
 
-exegesis {
+docs {
   Pause for migration.
 }
 "#;
@@ -430,11 +430,11 @@ fn test_error_invalid_declaration() {
 #[test]
 fn test_error_missing_brace() {
     let input = r#"
-gene container.exists
+gen container.exists
   identity: string
 }
 
-exegesis {
+docs {
   Missing opening brace.
 }
 "#;
@@ -449,7 +449,7 @@ gene {
   container has identity
 }
 
-exegesis {
+docs {
   Missing name.
 }
 "#;
@@ -464,10 +464,10 @@ exegesis {
 #[test]
 fn test_parse_empty_body() {
     let input = r#"
-gene empty.body {
+gen empty.body {
 }
 
-exegesis {
+docs {
   Empty body is valid.
 }
 "#;
@@ -483,12 +483,12 @@ exegesis {
 fn test_parse_with_comments() {
     let input = r#"
 // This is a comment
-gene container.exists {
+gen container.exists {
   // Comment inside
   identity: string
 }
 
-exegesis {
+docs {
   With comments.
 }
 "#;
@@ -499,11 +499,11 @@ exegesis {
 #[test]
 fn test_parse_multiline_exegesis() {
     let input = r#"
-gene container.exists {
+gen container.exists {
   identity: string
 }
 
-exegesis {
+docs {
   Line one.
   Line two.
   Line three with more details
@@ -517,11 +517,11 @@ exegesis {
 #[test]
 fn test_parse_deeply_qualified_name() {
     let input = r#"
-gene domain.subdomain.component.property {
+gen domain.subdomain.component.property {
   property: string
 }
 
-exegesis {
+docs {
   Deeply qualified identifier.
 }
 "#;
@@ -544,7 +544,7 @@ system test.system @ 1.0.0 {
   requires dep.one >= 0.1.0
 }
 
-exegesis {
+docs {
   Greater equal constraint.
 }
 "#;
@@ -563,7 +563,7 @@ system test.system @ 1.0.0 {
   requires dep.one > 0.1.0
 }
 
-exegesis {
+docs {
   Greater constraint.
 }
 "#;
@@ -582,7 +582,7 @@ system test.system @ 1.0.0 {
   requires dep.one = 0.1.0
 }
 
-exegesis {
+docs {
   Exact version constraint.
 }
 "#;
@@ -601,11 +601,11 @@ exegesis {
 #[test]
 fn test_declaration_name_method() {
     let input = r#"
-gene test.name {
+gen test.name {
   property: string
 }
 
-exegesis {
+docs {
   Name method test.
 }
 "#;
@@ -616,11 +616,11 @@ exegesis {
 #[test]
 fn test_declaration_exegesis_method() {
     let input = r#"
-gene test.exegesis {
+gen test.docs {
   property: string
 }
 
-exegesis {
+docs {
   This is the exegesis text.
 }
 "#;
@@ -637,7 +637,7 @@ trait test.deps {
   fun is_active() -> bool
 }
 
-exegesis {
+docs {
   Dependency collection test.
 }
 "#;

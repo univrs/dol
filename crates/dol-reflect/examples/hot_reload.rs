@@ -25,11 +25,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         &schema_file,
         r#"
 gen user.profile {
-  id: String
-  name: String
+  id: string
+  name: string
 }
 
-exegesis { User profile v1 }
+docs { User profile v1 }
 "#,
     )
     .await?;
@@ -81,12 +81,12 @@ exegesis { User profile v1 }
         &schema_file,
         r#"
 gen user.profile {
-  id: String
-  name: String
-  email: String
+  id: string
+  name: string
+  email: string
 }
 
-exegesis { User profile v2 - added email }
+docs { User profile v2 - added email }
 "#,
     )
     .await?;
@@ -116,13 +116,13 @@ exegesis { User profile v2 - added email }
         r#"
 gen chat.message {
   @crdt(immutable)
-  id: String
+  id: string
 
   @crdt(peritext)
-  content: String
+  content: string
 }
 
-exegesis { Chat message }
+docs { Chat message }
 "#,
     )
     .await?;

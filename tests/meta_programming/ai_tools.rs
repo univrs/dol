@@ -18,11 +18,11 @@ use metadol::parse_file;
 #[test]
 fn test_generated_code_has_documentation() {
     let source = r#"
-gene test.documented {
+gen test.documented {
     field: string
 }
 
-exegesis {
+docs {
     This is a well-documented entity.
     It has comprehensive documentation.
 }
@@ -40,11 +40,11 @@ exegesis {
 #[test]
 fn test_generated_code_readable() {
     let source = r#"
-gene test.readable {
+gen test.readable {
     clear_field_name: string
 }
 
-exegesis {
+docs {
     Readable code test.
 }
 "#;
@@ -80,12 +80,12 @@ fn test_identifier_naming_conventions() {
 #[test]
 fn test_consistent_formatting() {
     let source = r#"
-gene test.format {
+gen test.format {
     field1: string
     field2: string
 }
 
-exegesis {
+docs {
     Formatting test.
 }
 "#;
@@ -104,12 +104,12 @@ exegesis {
 #[test]
 fn test_preserves_field_names() {
     let source = r#"
-gene test.fields {
+gen test.fields {
     important_field: string
     another_field: string
 }
 
-exegesis {
+docs {
     Field preservation test.
 }
 "#;
@@ -124,13 +124,13 @@ exegesis {
 #[test]
 fn test_preserves_type_information() {
     let source = r#"
-gene test.typed {
-    id: Int64
-    name: String
-    active: Bool
+gen test.typed {
+    id: i64
+    name: string
+    active: bool
 }
 
-exegesis {
+docs {
     Type preservation test.
 }
 "#;
@@ -148,12 +148,12 @@ exegesis {
 #[test]
 fn test_simple_schema_generation() {
     let source = r#"
-gene user.account {
+gen user.account {
     username: string
     email: string
 }
 
-exegesis {
+docs {
     A user account in the system.
 }
 "#;
@@ -165,13 +165,13 @@ exegesis {
 #[test]
 fn test_complex_schema_generation() {
     let source = r#"
-gene organization.team {
-    name: String
-    members: Int32
-    active: Bool
+gen organization.team {
+    name: string
+    members: i32
+    active: bool
 }
 
-exegesis {
+docs {
     A team within an organization.
 }
 "#;
@@ -188,13 +188,13 @@ exegesis {
 fn test_schema_from_description_user() {
     // Simulates: "Create a user schema with id, name, and email"
     let source = r#"
-gene user.profile {
+gen user.profile {
     id: string
     name: string
     email: string
 }
 
-exegesis {
+docs {
     A user profile with id, name, and email.
 }
 "#;
@@ -210,13 +210,13 @@ exegesis {
 fn test_schema_from_description_product() {
     // Simulates: "Create a product with name, price, and inventory count"
     let source = r#"
-gene product.item {
+gen product.item {
     name: string
     price: string
     inventory_count: string
 }
 
-exegesis {
+docs {
     A product with name, price, and inventory tracking.
 }
 "#;
@@ -232,11 +232,11 @@ exegesis {
 #[test]
 fn test_exegesis_preserved() {
     let source = r#"
-gene test.documented {
+gen test.documented {
     value: string
 }
 
-exegesis {
+docs {
     This is a comprehensive explanation.
     It provides context and meaning.
     It helps developers understand the purpose.
@@ -257,11 +257,11 @@ exegesis {
 #[test]
 fn test_multiline_exegesis() {
     let source = r#"
-gene test.multiline {
+gen test.multiline {
     field: string
 }
 
-exegesis {
+docs {
     Line 1
     Line 2
     Line 3
@@ -299,7 +299,7 @@ gene test.invalid {
 #[test]
 fn test_helpful_error_on_missing_exegesis() {
     let source = r#"
-gene test.no_exegesis {
+gen test.no_exegesis {
     field: string
 }
 "#;
@@ -317,11 +317,11 @@ gene test.no_exegesis {
 #[test]
 fn test_round_trip_simple() {
     let source = r#"
-gene test.roundtrip {
+gen test.roundtrip {
     field: string
 }
 
-exegesis {
+docs {
     Round trip test.
 }
 "#;
@@ -339,11 +339,11 @@ exegesis {
 #[test]
 fn test_multiple_tools_integration() {
     let source = r#"
-gene test.multi {
+gen test.multi {
     value: string
 }
 
-exegesis {
+docs {
     Multi-tool test.
 }
 "#;
@@ -370,11 +370,11 @@ exegesis {
 #[test]
 fn test_no_unused_variables_in_generated_code() {
     let source = r#"
-gene test.clean {
+gen test.clean {
     used_field: string
 }
 
-exegesis {
+docs {
     Clean code test.
 }
 "#;
@@ -389,11 +389,11 @@ exegesis {
 #[test]
 fn test_no_hardcoded_values() {
     let source = r#"
-gene test.dynamic {
+gen test.dynamic {
     field: string
 }
 
-exegesis {
+docs {
     Dynamic generation test.
 }
 "#;
@@ -411,11 +411,11 @@ exegesis {
 #[test]
 fn test_rust_idioms() {
     let source = r#"
-gene test.idiomatic {
+gen test.idiomatic {
     optional_field: string
 }
 
-exegesis {
+docs {
     Idiomatic Rust test.
 }
 "#;
@@ -459,12 +459,12 @@ fn test_typescript_idioms() {
 #[test]
 fn test_structured_output() {
     let source = r#"
-gene test.structured {
+gen test.structured {
     field1: string
     field2: string
 }
 
-exegesis {
+docs {
     Structured output test.
 }
 "#;
@@ -479,11 +479,11 @@ exegesis {
 #[test]
 fn test_consistent_indentation() {
     let source = r#"
-gene test.indent {
+gen test.indent {
     field: string
 }
 
-exegesis {
+docs {
     Indentation test.
 }
 "#;
@@ -502,11 +502,11 @@ exegesis {
 #[test]
 fn test_valid_schema_accepted() {
     let source = r#"
-gene valid.schema {
-    field: String
+gen valid.schema {
+    field: string
 }
 
-exegesis {
+docs {
     A valid schema.
 }
 "#;
@@ -518,14 +518,14 @@ exegesis {
 #[test]
 fn test_comprehensive_schema() {
     let source = r#"
-gene comprehensive.entity {
-    id: Int64
-    name: String
-    created: String
-    active: Bool
+gen comprehensive.entity {
+    id: i64
+    name: string
+    created: string
+    active: bool
 }
 
-exegesis {
+docs {
     A comprehensive entity with multiple typed fields.
 }
 "#;
@@ -544,11 +544,11 @@ exegesis {
 #[test]
 fn test_quick_generation() {
     let source = r#"
-gene test.performance {
+gen test.performance {
     field: string
 }
 
-exegesis {
+docs {
     Performance test.
 }
 "#;

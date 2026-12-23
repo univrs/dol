@@ -82,10 +82,10 @@ sex extern fun exit(code: i32) -> !
 gen CompileResult<T> {
     type: enum {
         Ok(T),
-        FileError(String),
+        FileError(string),
         ParseError(ParseError),
         TypeError(TypeError),
-        CodegenError(String)
+        CodegenError(string)
     }
 }
 

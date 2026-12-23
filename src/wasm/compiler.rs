@@ -18,11 +18,11 @@
 //! use metadol::parse_file;
 //!
 //! let source = r#"
-//! gene container.exists {
-//!   container has identity
+//! gen container.exists {
+//!   identity: string
 //! }
 //!
-//! exegesis {
+//! docs {
 //!   A container exists.
 //! }
 //! "#;
@@ -1200,7 +1200,7 @@ impl WasmCompiler {
     ///   return a + b
     /// }
     ///
-    /// exegesis {
+    /// docs {
     ///   Adds two integers.
     /// }
     /// "#;

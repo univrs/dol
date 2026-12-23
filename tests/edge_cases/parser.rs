@@ -950,7 +950,7 @@ gen Test { test has value }
 
     #[test]
     fn comment_at_eof() {
-        let input = "gen Test {  }\n\ndocs {\n  test has value\n} // comment at end";
+        let input = "gen Test {  }\n\ndocs {\n  value: string\n} // comment at end";
         let result = parse_file(input);
 
         assert!(

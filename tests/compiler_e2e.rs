@@ -18,10 +18,10 @@ use metadol::{parse_dol_file, parse_file, parse_file_all};
 #[test]
 fn test_parse_simple_gene() {
     let source = r#"
-gene Counter {
-    value: Int64
+gen Counter {
+    value: i64
 }
-exegesis { A counter. }
+docs { A counter. }
 "#;
     let result = parse_file(source);
     assert!(
@@ -37,17 +37,17 @@ exegesis { A counter. }
 #[test]
 fn test_parse_gene_with_multiple_fields() {
     let source = r#"
-gene Person {
-    name: String
-    age: Int32
-    email: String
+gen Person {
+    name: string
+    age: i32
+    email: string
 }
-exegesis { A person with basic attributes. }
+docs { A person with basic attributes. }
 "#;
     let result = parse_file(source);
     assert!(
         result.is_ok(),
-        "Failed to parse gene with multiple fields: {:?}",
+        "Failed to parse gen with multiple fields: {:?}",
         result.err()
     );
 
@@ -58,10 +58,10 @@ exegesis { A person with basic attributes. }
 #[test]
 fn test_parse_function() {
     let source = r#"
-fun add(a: Int32, b: Int32) -> Int32 {
+fun add(a: i32, b: i32) -> i32 {
     return a + b
 }
-exegesis { Adds two integers. }
+docs { Adds two integers. }
 "#;
     let result = parse_file(source);
     assert!(
@@ -74,23 +74,23 @@ exegesis { Adds two integers. }
 #[test]
 fn test_parse_gene_with_function() {
     let source = r#"
-gene Calculator {
-    result: Int64
+gen Calculator {
+    result: i64
 
-    fun add(a: Int64, b: Int64) -> Int64 {
+    fun add(a: i64, b: i64) -> i64 {
         return a + b
     }
 
-    fun multiply(a: Int64, b: Int64) -> Int64 {
+    fun multiply(a: i64, b: i64) -> i64 {
         return a * b
     }
 }
-exegesis { A calculator gene with arithmetic methods. }
+docs { A calculator gen with arithmetic methods. }
 "#;
     let result = parse_file(source);
     assert!(
         result.is_ok(),
-        "Failed to parse gene with function: {:?}",
+        "Failed to parse gen with function: {:?}",
         result.err()
     );
 
@@ -107,7 +107,7 @@ trait Lifecycle {
     fun is_started() -> bool
     fun is_stopped() -> bool
 }
-exegesis { Basic lifecycle trait. }
+docs { Basic lifecycle trait. }
 "#;
     let result = parse_file(source);
     assert!(result.is_ok(), "Failed to parse trait: {:?}", result.err());
@@ -119,11 +119,11 @@ exegesis { Basic lifecycle trait. }
 #[test]
 fn test_parse_constraint_declaration() {
     let source = r#"
-constraint Integrity {
+rule Integrity {
     holds { true }
     holds { true }
 }
-exegesis { Integrity constraint. }
+docs { Integrity constraint. }
 "#;
     let result = parse_file(source);
     assert!(
@@ -143,7 +143,7 @@ system Orchestrator @ 0.1.0 {
     requires container.lifecycle >= 0.0.2
     requires node.discovery >= 0.0.1
 }
-exegesis { Orchestrator system. }
+docs { Orchestrator system. }
 "#;
     let result = parse_file(source);
     assert!(result.is_ok(), "Failed to parse system: {:?}", result.err());
@@ -155,8 +155,8 @@ exegesis { Orchestrator system. }
 #[test]
 fn test_parse_multiple_declarations() {
     let source = r#"
-gene Counter {
-    value: Int64
+gen Counter {
+    value: i64
 }
 
 fun increment(c: Counter) -> Counter {
@@ -181,10 +181,10 @@ fn test_parse_with_module_declaration() {
     let source = r#"
 module my.test.module @ 1.0.0
 
-gene TestGene {
-    property: String
+gen TestGene {
+    property: string
 }
-exegesis { A test gene in a module. }
+docs { A test gen in a module. }
 "#;
     let result = parse_dol_file(source);
     assert!(
@@ -206,10 +206,10 @@ module my.module
 use std.io
 use std.collections.{HashMap, HashSet}
 
-gene Data {
+gen Data {
     values: HashMap
 }
-exegesis { Data with collections. }
+docs { Data with collections. }
 "#;
     let result = parse_dol_file(source);
     assert!(
@@ -229,15 +229,15 @@ exegesis { Data with collections. }
 #[test]
 fn test_lower_simple_gene_to_hir() {
     let source = r#"
-gene Counter {
-    value: Int64
+gen Counter {
+    value: i64
 }
-exegesis { A counter. }
+docs { A counter. }
 "#;
     let result = metadol::lower::lower_file(source);
     assert!(
         result.is_ok(),
-        "Failed to lower simple gene to HIR: {:?}",
+        "Failed to lower simple gen to HIR: {:?}",
         result.err()
     );
 
@@ -257,7 +257,7 @@ trait Lifecycle {
     uses Container.exists
     fun is_created() -> bool
 }
-exegesis { Lifecycle trait. }
+docs { Lifecycle trait. }
 "#;
     let result = metadol::lower::lower_file(source);
     assert!(
@@ -277,10 +277,10 @@ exegesis { Lifecycle trait. }
 #[test]
 fn test_lower_function_to_hir() {
     let source = r#"
-fun add(a: Int32, b: Int32) -> Int32 {
+fun add(a: i32, b: i32) -> i32 {
     return a + b
 }
-exegesis { Adds two integers. }
+docs { Adds two integers. }
 "#;
     let result = metadol::lower::lower_file(source);
     assert!(
@@ -300,19 +300,19 @@ exegesis { Adds two integers. }
 #[test]
 fn test_lower_complex_gene_to_hir() {
     let source = r#"
-gene Calculator {
-    result: Int64
+gen Calculator {
+    result: i64
 
-    fun add(a: Int64, b: Int64) -> Int64 {
+    fun add(a: i64, b: i64) -> i64 {
         return a + b
     }
 }
-exegesis { Calculator with methods. }
+docs { Calculator with methods. }
 "#;
     let result = metadol::lower::lower_file(source);
     assert!(
         result.is_ok(),
-        "Failed to lower complex gene to HIR: {:?}",
+        "Failed to lower complex gen to HIR: {:?}",
         result.err()
     );
 
@@ -329,10 +329,10 @@ fn test_lower_with_module() {
     let source = r#"
 module my.test.module
 
-gene TestGene {
+gen TestGene {
     property: string
 }
-exegesis { Test gene. }
+docs { Test gene. }
 "#;
     let result = metadol::lower::lower_file(source);
     assert!(
@@ -363,10 +363,10 @@ fn test_compile_simple_gene_to_wasm() {
     use metadol::wasm::WasmCompiler;
 
     let source = r#"
-gene Counter {
-    value: Int64
+gen Counter {
+    value: i64
 }
-exegesis { A counter. }
+docs { A counter. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -391,10 +391,10 @@ fn test_compile_function_to_wasm() {
     use metadol::wasm::WasmCompiler;
 
     let source = r#"
-fun add(a: Int32, b: Int32) -> Int32 {
+fun add(a: i32, b: i32) -> i32 {
     return a + b
 }
-exegesis { Adds two integers. }
+docs { Adds two integers. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -442,7 +442,7 @@ fn test_compiler_options() {
 #[test]
 fn test_parse_invalid_syntax() {
     let source = r#"
-gene InvalidGene {
+gen InvalidGene {
     this is not valid syntax
 }
 "#;
@@ -454,8 +454,8 @@ gene InvalidGene {
 fn test_parse_missing_exegesis() {
     // DOL 2.0 is tolerant of missing exegesis - it defaults to empty string
     let source = r#"
-gene Counter {
-    value: Int64
+gen Counter {
+    value: i64
 }
 "#;
     let result = parse_file(source);
@@ -475,7 +475,7 @@ gene Counter {
 #[test]
 fn test_parse_incomplete_declaration() {
     let source = r#"
-gene Counter {
+gen Counter {
 "#;
     let result = parse_file(source);
     assert!(
@@ -487,10 +487,10 @@ gene Counter {
 #[test]
 fn test_parse_invalid_type_annotation() {
     let source = r#"
-gene Counter {
+gen Counter {
     value: InvalidType
 }
-exegesis { Invalid type. }
+docs { Invalid type. }
 "#;
     let result = parse_file(source);
     // Parser should accept any identifier as a type name
@@ -527,11 +527,11 @@ fn test_parse_and_validate_gene() {
     use metadol::validate;
 
     let source = r#"
-gene container.exists {
+gen container.exists {
     identity: string
     status: string
 }
-exegesis { A container is the fundamental unit of workload isolation. }
+docs { A container is the fundamental unit of workload isolation. }
 "#;
     let result = parse_file(source);
     assert!(result.is_ok(), "Failed to parse: {:?}", result.err());
@@ -548,22 +548,22 @@ exegesis { A container is the fundamental unit of workload isolation. }
 #[test]
 fn test_parse_gene_with_expressions() {
     let source = r#"
-gene Calculator {
-    x: Int64
-    y: Int64
+gen Calculator {
+    x: i64
+    y: i64
 
-    fun compute() -> Int64 {
+    fun compute() -> i64 {
         let sum = x + y
         let product = x * y
         return sum + product
     }
 }
-exegesis { Calculator with expression-based computation. }
+docs { Calculator with expression-based computation. }
 "#;
     let result = parse_file(source);
     assert!(
         result.is_ok(),
-        "Failed to parse gene with expressions: {:?}",
+        "Failed to parse gen with expressions: {:?}",
         result.err()
     );
 }
@@ -571,22 +571,22 @@ exegesis { Calculator with expression-based computation. }
 #[test]
 fn test_parse_gene_with_control_flow() {
     let source = r#"
-gene Validator {
-    value: Int32
+gen Validator {
+    value: i32
 
-    fun validate() -> Bool {
+    fun validate() -> bool {
         if value > 0 {
             return true
         }
         return false
     }
 }
-exegesis { Validator with control flow. }
+docs { Validator with control flow. }
 "#;
     let result = parse_file(source);
     assert!(
         result.is_ok(),
-        "Failed to parse gene with control flow: {:?}",
+        "Failed to parse gen with control flow: {:?}",
         result.err()
     );
 }
@@ -594,8 +594,8 @@ exegesis { Validator with control flow. }
 #[test]
 fn test_parse_gene_with_pattern_matching() {
     let source = r#"
-gene Matcher {
-    fun classify(x: Int32) -> String {
+gen Matcher {
+    fun classify(x: i32) -> string {
         match x {
             0 => "zero",
             1 => "one",
@@ -603,12 +603,12 @@ gene Matcher {
         }
     }
 }
-exegesis { Matcher with pattern matching. }
+docs { Matcher with pattern matching. }
 "#;
     let result = parse_file(source);
     assert!(
         result.is_ok(),
-        "Failed to parse gene with pattern matching: {:?}",
+        "Failed to parse gen with pattern matching: {:?}",
         result.err()
     );
 }
@@ -618,8 +618,8 @@ fn test_lower_multiple_declarations() {
     let source = r#"
 module test.module
 
-gene Counter {
-    value: Int64
+gen Counter {
+    value: i64
 }
 
 fun increment(c: Counter) -> Counter {
@@ -649,14 +649,14 @@ fun increment(c: Counter) -> Counter {
 #[test]
 fn test_parse_container_example() {
     let source = r#"
-gene container.exists {
+gen container.exists {
     identity: string
     state: string
     boundaries: string
     resources: string
 }
 
-exegesis {
+docs {
     A container is the fundamental unit of workload isolation.
     It has a unique identity, maintains state, enforces boundaries,
     and manages resources.
@@ -686,7 +686,7 @@ trait container.lifecycle {
     fun is_destroyed() -> bool
 }
 
-exegesis {
+docs {
     The container lifecycle defines the state machine for container
     management. Each state transition is observable through events.
 }
@@ -702,14 +702,14 @@ exegesis {
 #[test]
 fn test_end_to_end_pipeline() {
     let source = r#"
-gene SimpleCounter {
-    count: Int64
+gen SimpleCounter {
+    count: i64
 
-    fun increment() -> Int64 {
+    fun increment() -> i64 {
         return count + 1
     }
 }
-exegesis { A simple counter implementation. }
+docs { A simple counter implementation. }
 "#;
 
     // Step 1: Parse to AST

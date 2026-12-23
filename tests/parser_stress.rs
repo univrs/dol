@@ -238,12 +238,12 @@ fn nested_blocks() {
 
 #[test]
 fn gene_with_many_fields() {
-    let input = r#"gene Large {
-        a: Int64
-        b: UInt64
-        c: String
-        d: Bool
-        e: Float64
+    let input = r#"gen Large {
+        a: i64
+        b: u64
+        c: string
+        d: bool
+        e: f64
     }"#;
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());
@@ -251,14 +251,14 @@ fn gene_with_many_fields() {
 
 #[test]
 fn gene_empty() {
-    let input = "gene Empty { }";
+    let input = "gen Empty { }";
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());
 }
 
 #[test]
 fn gene_with_type() {
-    let input = "gene Typed { type: Int64 }";
+    let input = "gen Typed { type: i64 }";
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());
 }
@@ -291,7 +291,7 @@ fn trait_empty() {
 #[test]
 fn constraint_with_requires() {
     // Use subject-predicate-object syntax instead of direct 'requires' keyword
-    let input = r#"constraint Valid {
+    let input = r#"rule Valid {
         holds { true }
     }"#;
     let result = Parser::new(input).parse_file();
@@ -300,7 +300,7 @@ fn constraint_with_requires() {
 
 #[test]
 fn constraint_empty() {
-    let input = "constraint Empty { holds { true } }";
+    let input = "rule Empty { holds { true } }";
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());
 }
@@ -311,14 +311,14 @@ fn constraint_empty() {
 
 #[test]
 fn function_with_many_params() {
-    let input = "fun many(a: Int64, b: Int64, c: Int64, d: Int64) { a }";
+    let input = "fun many(a: i64, b: i64, c: i64, d: i64) { a }";
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());
 }
 
 #[test]
 fn function_with_return_type() {
-    let input = "fun typed() -> Int64 { 0 }";
+    let input = "fun typed() -> i64 { 0 }";
     let result = Parser::new(input).parse_file();
     if result.is_ok() {
         // Return type syntax works
@@ -359,9 +359,9 @@ fn system_empty() {
 #[test]
 fn multiple_genes() {
     let input = r#"
-gene A { }
-gene B { }
-gene C { }
+gen A { }
+gen B { }
+gen C { }
     "#;
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());
@@ -373,9 +373,9 @@ gene C { }
 #[test]
 fn mixed_declarations() {
     let input = r#"
-gene A { }
+gen A { }
 trait T { }
-constraint C { holds { true } }
+rule C { holds { true } }
 fun f() { }
     "#;
     let result = Parser::new(input).parse_file();
@@ -569,9 +569,9 @@ fn index_with_expression() {
 
 #[test]
 fn pattern_builder() {
-    let input = r#"gene Builder {
-        value: String
-        count: Int64
+    let input = r#"gen Builder {
+        value: string
+        count: i64
     }"#;
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());
@@ -579,7 +579,7 @@ fn pattern_builder() {
 
 #[test]
 fn pattern_validator() {
-    let input = r#"constraint NotEmpty {
+    let input = r#"rule NotEmpty {
         holds { true }
     }"#;
     let result = Parser::new(input).parse_file();

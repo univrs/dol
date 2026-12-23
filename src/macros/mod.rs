@@ -22,8 +22,8 @@
 //!
 //! ```dol
 //! #[derive(Debug, Clone)]
-//! gene container.exists {
-//!   container has identity
+//! gen container.exists {
+//!   identity: string
 //! }
 //!
 //! // Expression macro usage

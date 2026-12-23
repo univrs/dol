@@ -544,7 +544,7 @@ fn l0_2_exists_nests_with_forall_and_implies() {
 #[test]
 fn l0_2_exists_inside_function_body() {
     let src = r#"
-fun has_positive(xs: List<Int>) -> Bool {
+fun has_positive(xs: Vec<Int>) -> bool {
   return exists x: Int. x > 0
 }
 "#;

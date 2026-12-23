@@ -22,7 +22,7 @@ fn test_parse_crdt_immutable() {
     let input = r#"
 gen Message {
   @crdt(immutable)
-  id: String
+  id: string
 }
 
 docs {
@@ -53,7 +53,7 @@ fn test_parse_crdt_lww() {
     let input = r#"
 gen Profile {
   @crdt(lww)
-  display_name: String
+  display_name: string
 }
 
 docs {
@@ -79,7 +79,7 @@ fn test_parse_crdt_or_set() {
     let input = r#"
 gen Document {
   @crdt(or_set)
-  tags: Set<String>
+  tags: Set<string>
 }
 
 docs {
@@ -131,7 +131,7 @@ fn test_parse_crdt_peritext() {
     let input = r#"
 gen RichDocument {
   @crdt(peritext)
-  content: String
+  content: string
 }
 
 docs {
@@ -157,7 +157,7 @@ fn test_parse_crdt_rga() {
     let input = r#"
 gen TaskBoard {
   @crdt(rga)
-  task_order: List<String>
+  task_order: Vec<string>
 }
 
 docs {
@@ -183,7 +183,7 @@ fn test_parse_crdt_mv_register() {
     let input = r#"
 gen Config {
   @crdt(mv_register)
-  theme: String
+  theme: string
 }
 
 docs {
@@ -213,7 +213,7 @@ fn test_parse_crdt_with_single_option() {
     let input = r#"
 gen Profile {
   @crdt(lww, tie_break="actor_id")
-  bio: String
+  bio: string
 }
 
 docs {
@@ -268,7 +268,7 @@ fn test_parse_crdt_peritext_with_options() {
     let input = r#"
 gen Document {
   @crdt(peritext, formatting="full", max_length=1000000)
-  content: String
+  content: string
 }
 
 docs {
@@ -300,16 +300,16 @@ fn test_parse_multiple_crdt_fields() {
     let input = r#"
 gen ChatMessage {
   @crdt(immutable)
-  id: String
+  id: string
 
   @crdt(lww)
-  author: String
+  author: string
 
   @crdt(peritext)
-  content: String
+  content: string
 
   @crdt(or_set)
-  reactions: Set<String>
+  reactions: Set<string>
 }
 
 docs {
@@ -378,7 +378,7 @@ docs {
 fn test_parse_field_without_crdt() {
     let input = r#"
 gen User {
-  username: String
+  username: string
 }
 
 docs {
@@ -403,9 +403,9 @@ fn test_parse_mixed_crdt_and_non_crdt_fields() {
     let input = r#"
 gen Account {
   @crdt(immutable)
-  id: String
+  id: string
 
-  email: String
+  email: string
 
   @crdt(pn_counter)
   balance: Int
@@ -505,7 +505,7 @@ fn test_parse_crdt_with_whitespace() {
     let input = r#"
 gen Message {
   @crdt( immutable )
-  id: String
+  id: string
 }
 
 docs {
@@ -531,7 +531,7 @@ gen Message {
     peritext,
     formatting="full"
   )
-  content: String
+  content: string
 }
 
 docs {

@@ -10,11 +10,11 @@
 //! use metadol::{parse_file, validate};
 //!
 //! let source = r#"
-//! gene container.exists {
+//! gen container.exists {
 //!   identity: string
 //! }
 //!
-//! exegesis {
+//! docs {
 //!   A container is the fundamental unit.
 //! }
 //! "#;
@@ -32,11 +32,11 @@
 //! use metadol::{parse_file, validator::{validate_with_options, ValidationOptions}};
 //!
 //! let source = r#"
-//! gene typed.example {
+//! gen typed.example {
 //!   property: string
 //! }
 //!
-//! exegesis {
+//! docs {
 //!   A typed example gene.
 //! }
 //! "#;

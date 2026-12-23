@@ -35,10 +35,10 @@ mod coincident_keyframes {
     #[test]
     fn test_keyframes_same_time() {
         let source = r#"
-gene CoincidentKeyframes {
+gen CoincidentKeyframes {
     keyframes: Vec
 
-    fun evaluate_at_coincident(t: Float64) -> Float64 {
+    fun evaluate_at_coincident(t: f64) -> f64 {
         // Two keyframes at t=0.5, which value wins?
         let prev = 0.5
         let next = 0.5
@@ -52,7 +52,7 @@ gene CoincidentKeyframes {
 
 }
 
-exegesis {
+docs {
     Tests keyframes at exactly the same time.
     Duration = 0 causes division by zero in interpolation.
     BUG DISCOVERED: Division by zero when computing local_t.
@@ -75,10 +75,10 @@ exegesis {
     #[test]
     fn test_multiple_coincident_keyframes() {
         let source = r#"
-gene MultipleCoincident {
+gen MultipleCoincident {
     keyframes: Vec
 
-    fun evaluate_triple_coincident(t: Float64) -> Float64 {
+    fun evaluate_triple_coincident(t: f64) -> f64 {
         // Three keyframes all at t=0.5
         // Which one is the "current" value?
         let time_a = 0.5
@@ -89,13 +89,13 @@ gene MultipleCoincident {
         return this.keyframes[2].value
     }
 
-    fun insert_sorted(kf: Tuple) -> Bool {
+    fun insert_sorted(kf: Tuple) -> bool {
         // When inserting, equal times go after existing
         return true
     }
 }
 
-exegesis {
+docs {
     Tests multiple (3+) keyframes at the same time.
     Array order determines which value is used.
     Last keyframe at that time takes precedence.
@@ -111,7 +111,7 @@ exegesis {
     #[test]
     fn test_instant_transition() {
         let source = r#"
-gene InstantTransition {
+gen InstantTransition {
     keyframes: Vec
 
     fun create_step_function() -> Vec {
@@ -124,13 +124,13 @@ gene InstantTransition {
         ]
     }
 
-    fun is_step_easing() -> Bool {
+    fun is_step_easing() -> bool {
         // Detect when easing is "Step" (no interpolation)
         return true
     }
 }
 
-exegesis {
+docs {
     Tests creating step functions via coincident keyframes.
     Two keyframes at same time with different values = instant jump.
     Useful for on/off states, visibility toggles.
@@ -152,20 +152,20 @@ mod time_deltas {
     #[test]
     fn test_very_small_time_delta() {
         let source = r#"
-gene SmallTimeDelta {
+gen SmallTimeDelta {
     keyframes: Vec
 
-    fun microsecond_delta() -> Float64 {
+    fun microsecond_delta() -> f64 {
         // 1 microsecond = 0.000001 seconds
         return 0.000001
     }
 
-    fun nanosecond_delta() -> Float64 {
+    fun nanosecond_delta() -> f64 {
         // 1 nanosecond = 0.000000001 seconds
         return 0.000000001
     }
 
-    fun evaluate_at_tiny_delta(t: Float64) -> Float64 {
+    fun evaluate_at_tiny_delta(t: f64) -> f64 {
         // Very small deltas may cause floating point precision issues
         let prev_time = 0.5
         let next_time = 0.500000001
@@ -178,7 +178,7 @@ gene SmallTimeDelta {
 
 }
 
-exegesis {
+docs {
     Tests keyframes with very small time deltas (microseconds, nanoseconds).
     BUG POTENTIAL: Floating point precision loss in local_t calculation.
     Solution: Clamp minimum delta to reasonable threshold (1ms?).
@@ -199,26 +199,26 @@ exegesis {
     #[test]
     fn test_epsilon_time_difference() {
         let source = r#"
-gene EpsilonTime {
+gen EpsilonTime {
     keyframes: Vec
 
-    fun machine_epsilon() -> Float64 {
+    fun machine_epsilon() -> f64 {
         // f64 epsilon ≈ 2.22e-16
         return 0.00000000000000022204
     }
 
-    fun is_effectively_same_time(a: Float64, b: Float64) -> Bool {
+    fun is_effectively_same_time(a: f64, b: f64) -> bool {
         let epsilon = 0.0001  // Use practical epsilon (0.1ms)
         return abs(a - b) < epsilon
     }
 
-    fun snap_to_grid(t: Float64, grid: Float64) -> Float64 {
+    fun snap_to_grid(t: f64, grid: f64) -> f64 {
         // Snap time to grid to avoid precision issues
         return round(t / grid) * grid
     }
 }
 
-exegesis {
+docs {
     Tests time values that differ by machine epsilon.
     Such small differences should be treated as equal.
     Solution: Use practical epsilon for time comparisons.
@@ -234,25 +234,25 @@ exegesis {
     #[test]
     fn test_high_frame_rate() {
         let source = r#"
-gene HighFrameRate {
-    fps: Float64
-    duration: Float64
+gen HighFrameRate {
+    fps: f64
+    duration: f64
 
-    fun delta_at_1000_fps() -> Float64 {
+    fun delta_at_1000_fps() -> f64 {
         return 1.0 / 1000.0  // 1ms per frame
     }
 
-    fun delta_at_10000_fps() -> Float64 {
+    fun delta_at_10000_fps() -> f64 {
         return 1.0 / 10000.0  // 0.1ms per frame
     }
 
-    fun frames_in_duration() -> Int64 {
-        return (this.duration * this.fps) as Int64
+    fun frames_in_duration() -> i64 {
+        return (this.duration * this.fps) as i64
     }
 
 }
 
-exegesis {
+docs {
     Tests animation evaluation at very high frame rates.
     1000+ FPS means sub-millisecond deltas.
     Keyframes too close together won't interpolate smoothly.
@@ -269,10 +269,10 @@ exegesis {
     #[test]
     fn test_negative_time() {
         let source = r#"
-gene NegativeTime {
+gen NegativeTime {
     keyframes: Vec
 
-    fun evaluate_at_negative_time(t: Float64) -> Float64 {
+    fun evaluate_at_negative_time(t: f64) -> f64 {
         // t < 0 should return first keyframe value
         if t < 0.0 {
             return this.keyframes[0].value
@@ -280,13 +280,13 @@ gene NegativeTime {
         return this.evaluate(t)
     }
 
-    fun time_before_start() -> Float64 {
+    fun time_before_start() -> f64 {
         return -1.0  // 1 second before animation start
     }
 
 }
 
-exegesis {
+docs {
     Tests animation evaluation at negative time values.
     Before start of animation, return first keyframe value.
 
@@ -303,11 +303,11 @@ exegesis {
     #[test]
     fn test_time_past_end() {
         let source = r#"
-gene TimePastEnd {
-    duration: Float64
-    looping: Bool
+gen TimePastEnd {
+    duration: f64
+    looping: bool
 
-    fun evaluate_past_end(t: Float64) -> Float64 {
+    fun evaluate_past_end(t: f64) -> f64 {
         if t > this.duration && !this.looping {
             // Return last keyframe value
             return 1.0
@@ -319,12 +319,12 @@ gene TimePastEnd {
         return this.evaluate(t)
     }
 
-    fun far_future_time() -> Float64 {
+    fun far_future_time() -> f64 {
         return 1000.0  // Way past a 1-second animation
     }
 }
 
-exegesis {
+docs {
     Tests animation evaluation past the end of duration.
     Non-looping: hold last value.
     Looping: wrap time using modulo.
@@ -346,11 +346,11 @@ mod infinite_loop_detection {
     #[test]
     fn test_loop_at_boundary() {
         let source = r#"
-gene LoopBoundary {
-    duration: Float64
-    looping: Bool
+gen LoopBoundary {
+    duration: f64
+    looping: bool
 
-    fun time_at_exact_duration() -> Float64 {
+    fun time_at_exact_duration() -> f64 {
         // t exactly equals duration in looping animation
         // Should this be t=0 or t=duration?
         let t = this.duration
@@ -360,12 +360,12 @@ gene LoopBoundary {
         return t
     }
 
-    fun is_at_loop_point(t: Float64) -> Bool {
+    fun is_at_loop_point(t: f64) -> bool {
         return t % this.duration == 0.0 && t > 0.0
     }
 }
 
-exegesis {
+docs {
     Tests looping animation when time exactly equals duration.
     t % duration = 0 at exact loop boundary.
     Animation should restart seamlessly.
@@ -378,11 +378,11 @@ exegesis {
     #[test]
     fn test_zero_duration_loop() {
         let source = r#"
-gene ZeroDurationLoop {
-    duration: Float64
-    looping: Bool
+gen ZeroDurationLoop {
+    duration: f64
+    looping: bool
 
-    fun evaluate_zero_duration(t: Float64) -> Float64 {
+    fun evaluate_zero_duration(t: f64) -> f64 {
         if this.duration <= 0.0 && this.looping {
             // t % 0 is undefined - infinite loop or NaN
             // Should detect and handle this case
@@ -393,7 +393,7 @@ gene ZeroDurationLoop {
 
 }
 
-exegesis {
+docs {
     Tests looping animation with zero duration.
     BUG DISCOVERED: t % 0 causes division by zero / undefined behavior.
     Solution: Require positive duration, return 0 if duration <= 0.
@@ -411,11 +411,11 @@ exegesis {
     #[test]
     fn test_tiny_duration_loop() {
         let source = r#"
-gene TinyDurationLoop {
-    duration: Float64
-    looping: Bool
+gen TinyDurationLoop {
+    duration: f64
+    looping: bool
 
-    fun evaluate_tiny_duration(t: Float64) -> Float64 {
+    fun evaluate_tiny_duration(t: f64) -> f64 {
         // Duration of 1 microsecond
         // At 60fps, each frame advances 16.67ms
         // Animation loops 16,670 times per frame!
@@ -424,13 +424,13 @@ gene TinyDurationLoop {
         return t - loops * duration
     }
 
-    fun loops_per_second(fps: Float64) -> Float64 {
+    fun loops_per_second(fps: f64) -> f64 {
         return fps / this.duration
     }
 
 }
 
-exegesis {
+docs {
     Tests looping animation with very small duration.
     May cause excessive loop iterations per frame.
     BUG POTENTIAL: Performance issues with micro-duration loops.
@@ -448,11 +448,11 @@ exegesis {
     #[test]
     fn test_pingpong_loop() {
         let source = r#"
-gene PingPongLoop {
-    duration: Float64
-    pingpong: Bool
+gen PingPongLoop {
+    duration: f64
+    pingpong: bool
 
-    fun evaluate_pingpong(t: Float64) -> Float64 {
+    fun evaluate_pingpong(t: f64) -> f64 {
         if !this.pingpong {
             return t % this.duration
         }
@@ -469,13 +469,13 @@ gene PingPongLoop {
         return this.duration - (cycle_t - this.duration)
     }
 
-    fun is_at_turnaround(t: Float64) -> Bool {
+    fun is_at_turnaround(t: f64) -> bool {
         let cycle_t = t % (this.duration * 2.0)
         return cycle_t == this.duration || cycle_t == 0.0
     }
 }
 
-exegesis {
+docs {
     Tests ping-pong (yoyo) looping animation.
     Plays forward then backward seamlessly.
     Turnaround points at t=0 and t=duration.
@@ -488,12 +488,12 @@ exegesis {
     #[test]
     fn test_loop_count_limit() {
         let source = r#"
-gene LoopCountLimit {
-    duration: Float64
-    max_loops: Int64
+gen LoopCountLimit {
+    duration: f64
+    max_loops: i64
 
-    fun evaluate_with_limit(t: Float64) -> Float64 {
-        let current_loop = floor(t / this.duration) as Int64
+    fun evaluate_with_limit(t: f64) -> f64 {
+        let current_loop = floor(t / this.duration) as i64
 
         if current_loop >= this.max_loops {
             // Animation has completed all loops
@@ -504,14 +504,14 @@ gene LoopCountLimit {
         return t % this.duration
     }
 
-    fun is_completed(t: Float64) -> Bool {
-        let current_loop = floor(t / this.duration) as Int64
+    fun is_completed(t: f64) -> bool {
+        let current_loop = floor(t / this.duration) as i64
         return current_loop >= this.max_loops
     }
 
 }
 
-exegesis {
+docs {
     Tests animation with limited loop count.
     Prevents infinite looping by capping iterations.
 
@@ -536,29 +536,29 @@ mod easing_boundaries {
     #[test]
     fn test_easing_at_zero() {
         let source = r#"
-gene EasingAtZero {
-    type: String
+gen EasingAtZero {
+    type: string
 
-    fun linear_at_zero() -> Float64 {
+    fun linear_at_zero() -> f64 {
         return 0.0  // Linear: f(0) = 0
     }
 
-    fun ease_in_quad_at_zero() -> Float64 {
+    fun ease_in_quad_at_zero() -> f64 {
         return 0.0 * 0.0  // t^2 at t=0 = 0
     }
 
-    fun ease_out_quad_at_zero() -> Float64 {
+    fun ease_out_quad_at_zero() -> f64 {
         return 0.0 * (2.0 - 0.0)  // t(2-t) at t=0 = 0
     }
 
-    fun bounce_at_zero() -> Float64 {
+    fun bounce_at_zero() -> f64 {
         // Bounce should also return 0 at t=0
         return 0.0
     }
 
 }
 
-exegesis {
+docs {
     Tests all easing functions return 0 at t=0.
     This is a fundamental requirement for animation continuity.
     All easing functions must satisfy f(0) = 0.
@@ -576,29 +576,29 @@ exegesis {
     #[test]
     fn test_easing_at_one() {
         let source = r#"
-gene EasingAtOne {
-    type: String
+gen EasingAtOne {
+    type: string
 
-    fun linear_at_one() -> Float64 {
+    fun linear_at_one() -> f64 {
         return 1.0  // Linear: f(1) = 1
     }
 
-    fun ease_in_quad_at_one() -> Float64 {
+    fun ease_in_quad_at_one() -> f64 {
         return 1.0 * 1.0  // t^2 at t=1 = 1
     }
 
-    fun ease_out_quad_at_one() -> Float64 {
+    fun ease_out_quad_at_one() -> f64 {
         return 1.0 * (2.0 - 1.0)  // t(2-t) at t=1 = 1
     }
 
-    fun bounce_at_one() -> Float64 {
+    fun bounce_at_one() -> f64 {
         // Bounce should return 1 at t=1
         return 1.0
     }
 
 }
 
-exegesis {
+docs {
     Tests all easing functions return 1 at t=1.
     This is a fundamental requirement for reaching target value.
     All easing functions must satisfy f(1) = 1.
@@ -616,29 +616,29 @@ exegesis {
     #[test]
     fn test_easing_at_midpoint() {
         let source = r#"
-gene EasingMidpoint {
-    type: String
+gen EasingMidpoint {
+    type: string
 
-    fun linear_at_half() -> Float64 {
+    fun linear_at_half() -> f64 {
         return 0.5  // Linear: f(0.5) = 0.5
     }
 
-    fun ease_in_quad_at_half() -> Float64 {
+    fun ease_in_quad_at_half() -> f64 {
         return 0.5 * 0.5  // 0.25
     }
 
-    fun ease_out_quad_at_half() -> Float64 {
+    fun ease_out_quad_at_half() -> f64 {
         return 0.5 * (2.0 - 0.5)  // 0.75
     }
 
-    fun ease_in_out_quad_at_half() -> Float64 {
+    fun ease_in_out_quad_at_half() -> f64 {
         // ease-in-out should be at 0.5 at t=0.5 (symmetric)
         return 0.5
     }
 
 }
 
-exegesis {
+docs {
     Tests easing functions at midpoint t=0.5.
     Linear is 0.5, ease-in is < 0.5, ease-out is > 0.5.
     Symmetric ease-in-out should be exactly 0.5.
@@ -656,29 +656,29 @@ exegesis {
     #[test]
     fn test_elastic_overshoot() {
         let source = r#"
-gene ElasticOvershoot {
-    type: String
+gen ElasticOvershoot {
+    type: string
 
-    fun elastic_out_overshoot() -> Bool {
+    fun elastic_out_overshoot() -> bool {
         // Elastic out overshoots to > 1.0 before settling
         // This is intentional oscillation
         return true
     }
 
-    fun elastic_max_overshoot() -> Float64 {
+    fun elastic_max_overshoot() -> f64 {
         // Maximum overshoot depends on amplitude/period
         // Typically around 1.1 for default settings
         return 1.1
     }
 
-    fun elastic_undershoot() -> Bool {
+    fun elastic_undershoot() -> bool {
         // Elastic in undershoots to < 0 before rising
         return true
     }
 
 }
 
-exegesis {
+docs {
     Tests elastic easing overshoot behavior.
     Elastic functions intentionally exceed [0,1] range.
     BUG POTENTIAL: Interpolated values may be < 0 or > 1.
@@ -697,21 +697,21 @@ exegesis {
     #[test]
     fn test_back_easing_negative() {
         let source = r#"
-gene BackEasingNegative {
-    type: String
+gen BackEasingNegative {
+    type: string
 
-    fun ease_in_back_negative() -> Bool {
+    fun ease_in_back_negative() -> bool {
         // ease-in-back goes negative before rising
         // At t ≈ 0.1, value ≈ -0.1
         return true
     }
 
-    fun ease_out_back_exceeds_one() -> Bool {
+    fun ease_out_back_exceeds_one() -> bool {
         // ease-out-back exceeds 1.0 before settling
         return true
     }
 
-    fun back_overshoot_constant() -> Float64 {
+    fun back_overshoot_constant() -> f64 {
         // Standard overshoot constant s ≈ 1.70158
         // Produces 10% overshoot
         return 1.70158
@@ -719,7 +719,7 @@ gene BackEasingNegative {
 
 }
 
-exegesis {
+docs {
     Tests back easing negative value behavior.
     ease-in-back produces negative values early in animation.
     BUG POTENTIAL: Interpolated properties may become invalid.
@@ -742,10 +742,10 @@ exegesis {
     #[test]
     fn test_bounce_easing_special() {
         let source = r#"
-gene BounceSpecial {
-    type: String
+gen BounceSpecial {
+    type: string
 
-    fun bounce_out(t: Float64) -> Float64 {
+    fun bounce_out(t: f64) -> f64 {
         let n1 = 7.5625
         let d1 = 2.75
 
@@ -762,18 +762,18 @@ gene BounceSpecial {
         return n1 * t1 * t1 + 0.984375
     }
 
-    fun bounce_at_boundaries() -> Bool {
+    fun bounce_at_boundaries() -> bool {
         // Verify bounce is continuous at segment boundaries
         return true
     }
 
-    fun bounce_in_from_out() -> Float64 {
+    fun bounce_in_from_out() -> f64 {
         // ease-in-bounce = 1 - ease-out-bounce(1-t)
         return 1.0 - this.bounce_out(1.0 - 0.5)
     }
 }
 
-exegesis {
+docs {
     Tests bounce easing piecewise function.
     Bounce has 4 segments with different coefficients.
     Must be continuous at segment boundaries.
@@ -789,7 +789,7 @@ exegesis {
     #[test]
     fn test_cubic_bezier_edges() {
         let source = r#"
-gene CubicBezierEdges {
+gen CubicBezierEdges {
     p1: Tuple
     p2: Tuple
 
@@ -810,7 +810,7 @@ gene CubicBezierEdges {
         return ((-0.5, 0.5), (1.5, 0.5))
     }
 
-    fun newton_raphson_convergence() -> Bool {
+    fun newton_raphson_convergence() -> bool {
         // Bezier easing uses Newton-Raphson to find t for x
         // May not converge for extreme control points
         return true
@@ -818,7 +818,7 @@ gene CubicBezierEdges {
 
 }
 
-exegesis {
+docs {
     Tests cubic bezier easing edge cases.
     Uses Newton-Raphson to solve for bezier parameter.
     BUG POTENTIAL: Newton-Raphson may not converge for extreme control points.
@@ -838,10 +838,10 @@ exegesis {
     #[test]
     fn test_easing_outside_range() {
         let source = r#"
-gene EasingOutsideRange {
-    type: String
+gen EasingOutsideRange {
+    type: string
 
-    fun easing_at_negative(t: Float64) -> Float64 {
+    fun easing_at_negative(t: f64) -> f64 {
         // What happens when t < 0?
         // Should clamp to t=0 or extrapolate?
         if t < 0.0 {
@@ -850,7 +850,7 @@ gene EasingOutsideRange {
         return t * t  // example ease-in-quad
     }
 
-    fun easing_past_one(t: Float64) -> Float64 {
+    fun easing_past_one(t: f64) -> f64 {
         // What happens when t > 1?
         // Should clamp to t=1 or extrapolate?
         if t > 1.0 {
@@ -859,7 +859,7 @@ gene EasingOutsideRange {
         return t * t  // example ease-in-quad
     }
 
-    fun extrapolate(t: Float64) -> Float64 {
+    fun extrapolate(t: f64) -> f64 {
         // Extrapolation: apply formula to t even if outside [0,1]
         // Can produce unexpected values
         return t * t  // At t=2, returns 4
@@ -867,7 +867,7 @@ gene EasingOutsideRange {
 
 }
 
-exegesis {
+docs {
     Tests easing behavior with t outside valid [0,1] range.
     Extrapolation can produce extreme values.
     Solution: Clamp t before applying easing function.
@@ -897,11 +897,11 @@ mod empty_tracks {
     #[test]
     fn test_zero_keyframes() {
         let source = r#"
-gene ZeroKeyframes {
+gen ZeroKeyframes {
     keyframes: Vec
-    name: String
+    name: string
 
-    fun evaluate_empty(t: Float64) -> Float64 {
+    fun evaluate_empty(t: f64) -> f64 {
         if this.keyframes.length == 0 {
             // No keyframes - what to return?
             return 0.0  // Default value
@@ -909,7 +909,7 @@ gene ZeroKeyframes {
         return this.keyframes[0].value
     }
 
-    fun duration_empty() -> Float64 {
+    fun duration_empty() -> f64 {
         if this.keyframes.length == 0 {
             return 0.0
         }
@@ -918,7 +918,7 @@ gene ZeroKeyframes {
 
 }
 
-exegesis {
+docs {
     Tests animation track with no keyframes.
     BUG POTENTIAL: Array access on empty keyframes vec.
     Solution: Return default value (0.0) for empty tracks.
@@ -936,11 +936,11 @@ exegesis {
     #[test]
     fn test_single_keyframe() {
         let source = r#"
-gene SingleKeyframe {
+gen SingleKeyframe {
     keyframes: Vec
-    name: String
+    name: string
 
-    fun evaluate_single(t: Float64) -> Float64 {
+    fun evaluate_single(t: f64) -> f64 {
         // Single keyframe = constant value
         if this.keyframes.length == 1 {
             return this.keyframes[0].value
@@ -948,17 +948,17 @@ gene SingleKeyframe {
         return 0.0
     }
 
-    fun duration_single() -> Float64 {
+    fun duration_single() -> f64 {
         // Duration with one keyframe is 0
         return 0.0
     }
 
-    fun is_constant() -> Bool {
+    fun is_constant() -> bool {
         return this.keyframes.length <= 1
     }
 }
 
-exegesis {
+docs {
     Tests animation track with exactly one keyframe.
     Single keyframe means constant value (no interpolation).
     Duration is 0 since there's no range.
@@ -971,27 +971,27 @@ exegesis {
     #[test]
     fn test_no_tracks() {
         let source = r#"
-gene NoTracks {
+gen NoTracks {
     tracks: Vec
-    duration: Float64
+    duration: f64
 
-    fun evaluate_no_tracks(t: Float64) -> Vec {
+    fun evaluate_no_tracks(t: f64) -> Vec {
         if this.tracks.length == 0 {
             return vec![]  // Empty results
         }
         return this.evaluate_all(t)
     }
 
-    fun is_empty_animation() -> Bool {
+    fun is_empty_animation() -> bool {
         return this.tracks.length == 0
     }
 
-    fun add_first_track(track: Tuple) -> Bool {
+    fun add_first_track(track: Tuple) -> bool {
         return true
     }
 }
 
-exegesis {
+docs {
     Tests animation with zero tracks.
     Empty animation should return empty results, not error.
 }
@@ -1003,10 +1003,10 @@ exegesis {
     #[test]
     fn test_track_not_found() {
         let source = r#"
-gene TrackNotFound {
+gen TrackNotFound {
     tracks: Vec
 
-    fun get_track_by_name(name: String) -> Option {
+    fun get_track_by_name(name: string) -> Option {
         for track in this.tracks {
             if track.name == name {
                 return Some(track)
@@ -1015,7 +1015,7 @@ gene TrackNotFound {
         return None
     }
 
-    fun get_or_default(name: String, default: Float64) -> Float64 {
+    fun get_or_default(name: string, default: f64) -> f64 {
         match this.get_track_by_name(name) {
             Some(track) { return track.evaluate(0.0) }
             None { return default }
@@ -1023,7 +1023,7 @@ gene TrackNotFound {
     }
 }
 
-exegesis {
+docs {
     Tests accessing animation track by name when it doesn't exist.
     Should return None/default, not error or crash.
 }
@@ -1044,22 +1044,22 @@ mod animation_state {
     #[test]
     fn test_state_at_boundaries() {
         let source = r#"
-gene StateBoundaries {
-    time: Float64
-    playing: Bool
-    speed: Float64
-    direction: Int8
+gen StateBoundaries {
+    time: f64
+    playing: bool
+    speed: f64
+    direction: i8
 
-    fun at_start() -> Bool {
+    fun at_start() -> bool {
         return this.time == 0.0
     }
 
-    fun at_end(duration: Float64) -> Bool {
+    fun at_end(duration: f64) -> bool {
         return this.time >= duration
     }
 
-    fun advance_to_exactly_end(dt: Float64, duration: Float64) -> Tuple {
-        let new_time = this.time + dt * this.speed * this.direction as Float64
+    fun advance_to_exactly_end(dt: f64, duration: f64) -> Tuple {
+        let new_time = this.time + dt * this.speed * this.direction as f64
         if new_time >= duration {
             return (duration, false)  // Stop at end
         }
@@ -1067,7 +1067,7 @@ gene StateBoundaries {
     }
 }
 
-exegesis {
+docs {
     Tests animation state at start (t=0) and end (t=duration).
     State should handle reaching exact end gracefully.
 }
@@ -1082,26 +1082,26 @@ exegesis {
     #[test]
     fn test_negative_speed() {
         let source = r#"
-gene NegativeSpeed {
-    time: Float64
-    playing: Bool
-    speed: Float64
-    direction: Int8
+gen NegativeSpeed {
+    time: f64
+    playing: bool
+    speed: f64
+    direction: i8
 
-    fun is_valid_speed() -> Bool {
+    fun is_valid_speed() -> bool {
         // Speed should typically be >= 0
         // Negative direction handles reverse playback
         return this.speed >= 0.0
     }
 
-    fun advance_reverse(dt: Float64) -> Float64 {
+    fun advance_reverse(dt: f64) -> f64 {
         // direction = -1 for reverse
-        return this.time + dt * this.speed * this.direction as Float64
+        return this.time + dt * this.speed * this.direction as f64
     }
 
 }
 
-exegesis {
+docs {
     Tests animation with negative speed.
     Negative speed should be handled via direction, not speed.
     Speed is magnitude, direction is sign.
@@ -1118,22 +1118,22 @@ exegesis {
     #[test]
     fn test_zero_speed() {
         let source = r#"
-gene ZeroSpeed {
-    time: Float64
-    playing: Bool
-    speed: Float64
+gen ZeroSpeed {
+    time: f64
+    playing: bool
+    speed: f64
 
-    fun is_effectively_paused() -> Bool {
+    fun is_effectively_paused() -> bool {
         return this.speed == 0.0 || !this.playing
     }
 
-    fun advance_at_zero_speed(dt: Float64) -> Float64 {
+    fun advance_at_zero_speed(dt: f64) -> f64 {
         // time + dt * 0 = time (no change)
         return this.time + dt * this.speed
     }
 }
 
-exegesis {
+docs {
     Tests animation at speed=0 (effectively paused).
     Advancing time has no effect when speed is 0.
 }
@@ -1145,23 +1145,23 @@ exegesis {
     #[test]
     fn test_high_speed() {
         let source = r#"
-gene HighSpeed {
-    time: Float64
-    speed: Float64
+gen HighSpeed {
+    time: f64
+    speed: f64
 
-    fun advance_at_10x(dt: Float64) -> Float64 {
+    fun advance_at_10x(dt: f64) -> f64 {
         // 10x speed - animation plays 10 times faster
         return this.time + dt * 10.0
     }
 
-    fun frames_to_complete(duration: Float64, fps: Float64) -> Float64 {
+    fun frames_to_complete(duration: f64, fps: f64) -> f64 {
         // At 10x speed, completes in 1/10 the time
         return duration / this.speed * fps
     }
 
 }
 
-exegesis {
+docs {
     Tests animation at very high playback speed (10x+).
     May skip keyframes if dt*speed exceeds keyframe gaps.
 
@@ -1178,20 +1178,20 @@ exegesis {
     #[test]
     fn test_seek_to_keyframe() {
         let source = r#"
-gene SeekToKeyframe {
-    time: Float64
+gen SeekToKeyframe {
+    time: f64
     keyframes: Vec
-    duration: Float64
+    duration: f64
 
-    fun seek_to_first_keyframe() -> Float64 {
+    fun seek_to_first_keyframe() -> f64 {
         return this.animation.keyframes[0].time
     }
 
-    fun seek_to_last_keyframe() -> Float64 {
+    fun seek_to_last_keyframe() -> f64 {
         return this.animation.keyframes.last().time
     }
 
-    fun is_at_keyframe(t: Float64, epsilon: Float64) -> Bool {
+    fun is_at_keyframe(t: f64, epsilon: f64) -> bool {
         // Check if time is within epsilon of any keyframe
         // Simplified: check first and last keyframes
         let first_dist = abs(t - this.animation.keyframes[0].time)
@@ -1199,7 +1199,7 @@ gene SeekToKeyframe {
         return first_dist < epsilon || last_dist < epsilon
     }
 
-    fun clamp_to_duration(t: Float64) -> Float64 {
+    fun clamp_to_duration(t: f64) -> f64 {
         if t < 0.0 {
             return 0.0
         }
@@ -1210,7 +1210,7 @@ gene SeekToKeyframe {
     }
 }
 
-exegesis {
+docs {
     Tests seeking animation to exact keyframe times.
     Snapping to keyframes helps precise editing.
 }
@@ -1231,22 +1231,22 @@ mod interpolation_edges {
     #[test]
     fn test_interpolate_same_values() {
         let source = r#"
-gene InterpolateSame {
+gen InterpolateSame {
     keyframes: Vec
 
-    fun lerp_same(a: Float64, b: Float64, t: Float64) -> Float64 {
+    fun lerp_same(a: f64, b: f64, t: f64) -> f64 {
         // When a == b, result is always a (or b)
         return a + (b - a) * t  // = a + 0 * t = a
     }
 
-    fun test_constant_animation() -> Bool {
+    fun test_constant_animation() -> bool {
         // All keyframes have same value = constant
         let value = 5.0
         return this.lerp_same(value, value, 0.5) == value
     }
 }
 
-exegesis {
+docs {
     Tests interpolation when start and end values are identical.
     Result should be that constant value for any t.
 }
@@ -1261,10 +1261,10 @@ exegesis {
     #[test]
     fn test_interpolate_large_values() {
         let source = r#"
-gene InterpolateLarge {
+gen InterpolateLarge {
     keyframes: Vec
 
-    fun lerp_large() -> Float64 {
+    fun lerp_large() -> f64 {
         // Large values may have precision issues
         let a = 1000000000.0
         let b = 1000000001.0
@@ -1272,14 +1272,14 @@ gene InterpolateLarge {
         return a + (b - a) * t
     }
 
-    fun precision_loss() -> Bool {
+    fun precision_loss() -> bool {
         // Difference of 1 between billion-scale numbers
         // May lose precision in f64
         return true
     }
 }
 
-exegesis {
+docs {
     Tests interpolation with very large numbers.
     BUG POTENTIAL: Floating point precision loss with large magnitudes.
 }
@@ -1294,23 +1294,23 @@ exegesis {
     #[test]
     fn test_interpolate_across_zero() {
         let source = r#"
-gene InterpolateAcrossZero {
+gen InterpolateAcrossZero {
     keyframes: Vec
 
-    fun lerp_negative_to_positive(t: Float64) -> Float64 {
+    fun lerp_negative_to_positive(t: f64) -> f64 {
         let a = -10.0
         let b = 10.0
         return a + (b - a) * t
     }
 
-    fun zero_crossing_time() -> Float64 {
+    fun zero_crossing_time() -> f64 {
         // When does value cross 0?
         // 0 = -10 + 20 * t => t = 0.5
         return 0.5
     }
 }
 
-exegesis {
+docs {
     Tests interpolation from negative to positive values.
     Value crosses zero at midpoint.
 }

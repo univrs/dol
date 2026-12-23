@@ -8,25 +8,25 @@ fn test_complex_gen_reflection() {
     let source = r#"
 gen user.account {
   @crdt(immutable)
-  id: String
+  id: string
 
-  username: String = "anonymous"
+  username: string = "anonymous"
 
   @crdt(lww)
-  email: String
+  email: string
 
   @personal
   @crdt(lww)
-  phone: Option<String>
+  phone: Option<string>
 
   @crdt(pn_counter)
-  login_count: Int32 = 0
+  login_count: i32 = 0
 
   @crdt(or_set)
-  roles: Set<String>
+  roles: Set<string>
 }
 
-exegesis {
+docs {
   A user account with CRDT-backed fields for distributed systems.
   The account supports eventual consistency through various CRDT strategies.
 }
@@ -73,25 +73,25 @@ exegesis {
 fn test_multiple_gen_loading() {
     let source = r#"
 gen container.exists {
-  identity: String
-  status: String
+  identity: string
+  status: string
 }
 
-exegesis { Container exists }
+docs { Container exists }
 
 gen container.runtime {
-  pid: Int32
-  memory: Int64
+  pid: i32
+  memory: i64
 }
 
-exegesis { Container runtime }
+docs { Container runtime }
 
 gen network.endpoint {
-  address: String
-  port: Int32
+  address: string
+  port: i32
 }
 
-exegesis { Network endpoint }
+docs { Network endpoint }
 "#;
 
     let mut registry = SchemaRegistry::new();
@@ -114,16 +114,16 @@ exegesis { Network endpoint }
 fn test_trait_with_dependencies() {
     let source = r#"
 gen container.exists {
-  identity: String
+  identity: string
 }
 
-exegesis { Container }
+docs { Container }
 
 gen identity.cryptographic {
-  public_key: String
+  public_key: string
 }
 
-exegesis { Identity }
+docs { Identity }
 
 trait container.lifecycle {
   uses container.exists
@@ -135,7 +135,7 @@ trait container.lifecycle {
 
 }
 
-exegesis {
+docs {
   Container lifecycle trait with dependencies.
 }
 "#;
@@ -168,7 +168,7 @@ system univrs.orchestrator @ 1.0.0 {
   uses operation.authentication
 }
 
-exegesis {
+docs {
   The Univrs orchestrator system with version requirements.
 }
 "#;
@@ -203,7 +203,7 @@ evo container.lifecycle @ 0.0.2 > 0.0.1 {
   because "workload migration requires state preservation"
 }
 
-exegesis {
+docs {
   Version 0.0.2 extends the lifecycle for migration support.
 }
 "#;
@@ -226,18 +226,18 @@ exegesis {
 fn test_gen_inheritance() {
     let source = r#"
 gen base.entity {
-  id: String
-  created_at: String
+  id: string
+  created_at: string
 }
 
-exegesis { Base entity }
+docs { Base entity }
 
 gen user.profile extends base.entity {
-  name: String
-  email: String
+  name: string
+  email: string
 }
 
-exegesis { User profile extends entity }
+docs { User profile extends entity }
 "#;
 
     let mut registry = SchemaRegistry::new();
@@ -264,10 +264,10 @@ fn test_empty_registry() {
 fn test_registry_clear() {
     let source = r#"
 gen test.gen {
-  field: String
+  field: string
 }
 
-exegesis { Test }
+docs { Test }
 "#;
 
     let mut registry = SchemaRegistry::new();
@@ -283,17 +283,17 @@ exegesis { Test }
 fn test_query_gens_with_crdt() {
     let source = r#"
 gen normal.gen {
-  field: String
+  field: string
 }
 
-exegesis { Normal }
+docs { Normal }
 
 gen crdt.gen {
   @crdt(lww)
-  field: String
+  field: string
 }
 
-exegesis { CRDT }
+docs { CRDT }
 "#;
 
     let mut registry = SchemaRegistry::new();
@@ -308,19 +308,19 @@ exegesis { CRDT }
 fn test_query_gens_with_personal_data() {
     let source = r#"
 gen public.gen {
-  field: String
+  field: string
 }
 
-exegesis { Public }
+docs { Public }
 
 gen private.gen {
   @personal
-  ssn: String
+  ssn: string
 
-  name: String
+  name: string
 }
 
-exegesis { Private }
+docs { Private }
 "#;
 
     let mut registry = SchemaRegistry::new();
@@ -341,12 +341,12 @@ fn test_performance_large_schema() {
         source.push_str(&format!(
             r#"
 gen test.gen{} {{
-  field1: String
-  field2: Int32
-  field3: Bool
+  field1: string
+  field2: i32
+  field3: bool
 }}
 
-exegesis {{ Test gen {} }}
+docs {{ Test gen {} }}
 
 "#,
             i, i

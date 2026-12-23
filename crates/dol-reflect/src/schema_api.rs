@@ -669,11 +669,11 @@ mod tests {
     fn test_load_simple_gen() {
         let source = r#"
 gen container.exists {
-  identity: String
-  status: String
+  identity: string
+  status: string
 }
 
-exegesis {
+docs {
   A container is the fundamental unit.
 }
 "#;
@@ -690,11 +690,11 @@ exegesis {
     fn test_gen_field_lookup() {
         let source = r#"
 gen user.profile {
-  name: String
-  age: Int32 = 0
+  name: string
+  age: i32 = 0
 }
 
-exegesis { User profile }
+docs { User profile }
 "#;
 
         let mut registry = SchemaRegistry::new();
@@ -715,13 +715,13 @@ exegesis { User profile }
         let source = r#"
 gen chat.message {
   @crdt(immutable)
-  id: String
+  id: string
 
   @crdt(peritext)
-  content: String
+  content: string
 }
 
-exegesis { Chat message }
+docs { Chat message }
 "#;
 
         let mut registry = SchemaRegistry::new();
@@ -744,7 +744,7 @@ trait container.lifecycle {
   fun is_started() -> bool
 }
 
-exegesis { Container lifecycle }
+docs { Container lifecycle }
 "#;
 
         let mut registry = SchemaRegistry::new();
@@ -764,7 +764,7 @@ system univrs.orchestrator @ 0.1.0 {
   requires node.discovery >= 0.0.1
 }
 
-exegesis { Univrs orchestrator }
+docs { Univrs orchestrator }
 "#;
 
         let mut registry = SchemaRegistry::new();
@@ -779,12 +779,12 @@ exegesis { Univrs orchestrator }
     fn test_performance_target() {
         let source = r#"
 gen example.gen {
-  field1: String
-  field2: Int32
-  field3: Bool
+  field1: string
+  field2: i32
+  field3: bool
 }
 
-exegesis { Test }
+docs { Test }
 "#;
 
         let mut registry = SchemaRegistry::new();

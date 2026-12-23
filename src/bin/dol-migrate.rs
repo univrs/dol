@@ -72,7 +72,8 @@ enum Commands {
         modernize: bool,
     },
 
-    /// Migrate from v0.8.x to v0.9: fields without `has`, prose into docs
+    /// Migrate from v0.8.x to v0.9: fields without `has`, prose into docs,
+    /// and the 0.8 spellings (`gene`, `exegesis`, `Int64`, …) renamed
     #[command(name = "0.8-to-0.9")]
     V08ToV09 {
         /// Path to file or directory to migrate
@@ -485,6 +486,7 @@ fn migrate_v08_to_v09(source: &str) -> (String, Vec<String>) {
     let fields = count("removed `has` before a field");
     let states = count("in a trait, write the state query");
     let prose = count("compiles to nothing") + count("removed prose `has`");
+    let renamed = count("`: write `");
     if fields > 0 {
         changes.push(format!("has name: type → name: type ({fields} field(s))"));
     }
@@ -493,6 +495,11 @@ fn migrate_v08_to_v09(source: &str) -> (String, Vec<String>) {
     }
     if prose > 0 {
         changes.push(format!("prose → docs ({prose} line(s))"));
+    }
+    if renamed > 0 {
+        changes.push(format!(
+            "0.8 spellings → 0.9 (gene → gen, exegesis → docs, Int64 → i64, …: {renamed})"
+        ));
     }
     (migrated, changes)
 }
@@ -741,6 +748,30 @@ mod tests {
         if let Err(e) = metadol::Parser::new(src).parse_file() {
             panic!("migrated source does not parse in 0.9: {e}\n{src}");
         }
+    }
+
+    #[test]
+    fn test_v09_renames_the_08_spellings() {
+        let src = "gene g.a {\n    n: Int64\n    m: UInt8\n    f: Float64\n    b: Bool\n    s: String\n    l: List<Int32>\n    o: Optional<UInt64>\n    fun v() -> Void {\n    }\n}\n\nexegesis {\n    A gene with every 0.8 type name.\n}\n\nconstraint g.c {\n    holds { true }\n}\n\nexegesis {\n    A rule.\n}\n\nevolves g.a @ 0.0.2 > 0.0.1 {\n    adds k: Int16\n}\n\nexegesis {\n    Adds k.\n}\n";
+        let (out, changes) = migrate_v08_to_v09(src);
+        assert_eq!(
+            out,
+            "gen g.a {\n    n: i64\n    m: u8\n    f: f64\n    b: bool\n    s: string\n    l: Vec<i32>\n    o: Option<u64>\n    fun v() -> () {\n    }\n}\n\ndocs {\n    A gene with every 0.8 type name.\n}\n\nrule g.c {\n    holds { true }\n}\n\ndocs {\n    A rule.\n}\n\nevo g.a @ 0.0.2 > 0.0.1 {\n    adds k: i16\n}\n\ndocs {\n    Adds k.\n}\n"
+        );
+        assert_eq!(changes.len(), 1, "{changes:?}");
+        assert!(changes[0].starts_with("0.8 spellings → 0.9"), "{changes:?}");
+        assert!(changes[0].ends_with(": 17)"), "{changes:?}");
+        parses_in_0_9(&out);
+    }
+
+    /// Negative oracle: the words inside docs, strings and comments are
+    /// never renamed, and neither is a field named `exegesis`.
+    #[test]
+    fn test_v09_renames_only_code() {
+        let src = "gen g.a {\n    exegesis: i64\n    label: string = \"a gene of String\"\n}\n\n// a gene, Int64\ndocs {\n    A gene with an exegesis field; String and Int64 are words here.\n}\n";
+        let (out, changes) = migrate_v08_to_v09(src);
+        assert_eq!(out, src);
+        assert!(changes.is_empty(), "{changes:?}");
     }
 
     #[test]

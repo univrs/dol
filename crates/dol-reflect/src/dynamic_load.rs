@@ -346,10 +346,10 @@ mod tests {
 
         let content = r#"
 gen test.gen {
-  field: String
+  field: string
 }
 
-exegesis { Test gen }
+docs { Test gen }
 "#;
 
         tokio::fs::write(&file_path, content).await.unwrap();
@@ -369,11 +369,11 @@ exegesis { Test gen }
         let files = vec![
             (
                 "schema1.dol",
-                "gen test1.gen { field: String } exegesis { Test }",
+                "gen test1.gen { field: string } docs { Test }",
             ),
             (
                 "schema2.dol",
-                "gen test2.gen { field: String } exegesis { Test }",
+                "gen test2.gen { field: string } docs { Test }",
             ),
         ];
 
@@ -400,10 +400,10 @@ exegesis { Test gen }
 
         let content_v1 = r#"
 gen test.gen {
-  field1: String
+  field1: string
 }
 
-exegesis { Version 1 }
+docs { Version 1 }
 "#;
 
         tokio::fs::write(&file_path, content_v1).await.unwrap();
@@ -416,11 +416,11 @@ exegesis { Version 1 }
 
         let content_v2 = r#"
 gen test.gen {
-  field1: String
-  field2: Int32
+  field1: string
+  field2: i32
 }
 
-exegesis { Version 2 }
+docs { Version 2 }
 "#;
 
         tokio::fs::write(&file_path, content_v2).await.unwrap();
@@ -440,10 +440,10 @@ exegesis { Version 2 }
 
         let content = r#"
 gen test.gen {
-  field: String
+  field: string
 }
 
-exegesis { Test }
+docs { Test }
 "#;
 
         tokio::fs::write(&file_path, content).await.unwrap();

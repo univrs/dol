@@ -430,7 +430,7 @@ impl McpServer {
   edited_at: Option<Timestamp>
 }
 
-exegesis {
+docs {
   A collaborative chat message with immutable identity,
   real-time text editing (Peritext), and add-wins reactions.
 }"#
@@ -441,7 +441,7 @@ exegesis {
   id: Uuid
 
   @crdt(lww)
-  title: String
+  title: string
 
   @crdt(peritext, formatting="markdown")
   description: RichText
@@ -459,7 +459,7 @@ exegesis {
   due_date: Option<Timestamp>
 }
 
-exegesis {
+docs {
   A collaborative task item with LWW metadata,
   Peritext descriptions, and OR-Set assignees.
 }"#
@@ -470,22 +470,22 @@ exegesis {
   id: Uuid
 
   @crdt(lww)
-  display_name: String
+  display_name: string
 
   @crdt(lww)
-  avatar_url: String
+  avatar_url: string
 
   @crdt(peritext, formatting="markdown", max_length=10000)
   bio: RichText
 
   @crdt(or_set)
-  interests: Set<String>
+  interests: Set<string>
 
   @crdt(pn_counter, min_value=0)
   follower_count: Int
 }
 
-exegesis {
+docs {
   A user profile with LWW simple fields,
   collaborative bio, and CRDT counters.
 }"#
@@ -496,7 +496,7 @@ exegesis {
   id: Uuid
 
   @crdt(lww)
-  content: String
+  content: string
 
   @crdt(pn_counter, min_value=0)
   likes: Int
@@ -508,7 +508,7 @@ exegesis {
   view_count: Int
 }
 
-exegesis {
+docs {
   A social media post with PN-Counter metrics
   for distributed like/view tracking.
 }"#
@@ -989,12 +989,12 @@ mod tests {
         args_map.insert(
             "source".to_string(),
             serde_json::Value::String(
-                r#"gene container.exists {
+                r#"gen container.exists {
   identity: string
   status: string
 }
 
-exegesis {
+docs {
   A container is the fundamental unit of workload isolation.
 }"#
                 .to_string(),

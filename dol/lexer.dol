@@ -112,7 +112,7 @@ fun make_token(self: Lexer, kind: TokenKind, start: u64) -> Token {
       start: start,
       end: self.pos,
       line: self.line,
-      column: self.column - (self.pos - start) as UInt32
+      column: self.column - (self.pos - start) as u32
     }
   }
 }

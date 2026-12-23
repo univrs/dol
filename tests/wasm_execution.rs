@@ -191,10 +191,10 @@ fn test_wasm_call_nonexistent_function() {
 #[test]
 fn test_wasm_compiler_error_message() {
     let source = r#"
-gene Counter {
-    value: Int64
+gen Counter {
+    value: i64
 }
-exegesis { A counter. }
+docs { A counter. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -216,10 +216,10 @@ exegesis { A counter. }
 #[test]
 fn test_wasm_compiler_with_optimization() {
     let source = r#"
-fun add(a: Int32, b: Int32) -> Int32 {
+fun add(a: i32, b: i32) -> i32 {
     return a + b
 }
-exegesis { Adds two integers. }
+docs { Adds two integers. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -284,7 +284,7 @@ fn test_compile_and_execute_simple_function() {
 fun add(a: i64, b: i64) -> i64 {
     return a + b
 }
-exegesis { Adds two integers. }
+docs { Adds two integers. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -322,7 +322,7 @@ fun div_mul(a: i64, b: i64, c: i64) -> i64 {
 fun div_chain(a: i64, b: i64, c: i64) -> i64 {
     return a / b / c
 }
-exegesis { Left-associative arithmetic. }
+docs { Left-associative arithmetic. }
 "#;
     let runtime = WasmRuntime::new().expect("Failed to create runtime");
 
@@ -360,14 +360,14 @@ exegesis { Left-associative arithmetic. }
 #[test]
 fn test_compile_and_execute_gene_method_with_field_access() {
     let source = r#"
-gene Counter {
-    value: Int64
+gen Counter {
+    value: i64
 
-    fun increment() -> Int64 {
+    fun increment() -> i64 {
         return value + 1
     }
 }
-exegesis { A counter with increment method. }
+docs { A counter with increment method. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -395,7 +395,7 @@ exegesis { A counter with increment method. }
 fn test_compile_and_execute_gene_method_simple() {
     // Test gene method that doesn't require field access
     let source = r#"
-gene Math {
+gen Math {
     fun add(a: i64, b: i64) -> i64 {
         return a + b
     }
@@ -404,7 +404,7 @@ gene Math {
         return x * y
     }
 }
-exegesis { Simple math operations. }
+docs { Simple math operations. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -438,7 +438,7 @@ fun max(a: i64, b: i64) -> i64 {
     }
     return b
 }
-exegesis { Returns the maximum of two integers. }
+docs { Returns the maximum of two integers. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -471,7 +471,7 @@ fun classify(x: i64) -> i64 {
         _ => 300,
     }
 }
-exegesis { Classifies an integer. }
+docs { Classifies an integer. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -535,7 +535,7 @@ fun test_while_sum(n: i64) -> i64 {
     }
     return total
 }
-exegesis { Sums integers from 0 to n-1 using a while loop. }
+docs { Sums integers from 0 to n-1 using a while loop. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -575,7 +575,7 @@ fun test_for_sum(n: i64) -> i64 {
     }
     return total
 }
-exegesis { Sums integers from 0 to n-1 using a for loop. }
+docs { Sums integers from 0 to n-1 using a for loop. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -606,7 +606,7 @@ fun test_loop_break(target: i64) -> i64 {
     }
     return counter
 }
-exegesis { Counts up until reaching target using loop with break. }
+docs { Counts up until reaching target using loop with break. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -633,7 +633,7 @@ fun test_reassign(x: i64) -> i64 {
     a = a * 2
     return a
 }
-exegesis { Tests variable reassignment. }
+docs { Tests variable reassignment. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -661,7 +661,7 @@ fun factorial(n: i64) -> i64 {
     }
     return result
 }
-exegesis { Computes factorial of n-1 using for loop. }
+docs { Computes factorial of n-1 using for loop. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -696,7 +696,7 @@ fn test_compile_gene_inheritance_layout() {
     let source = r#"
 module inheritance_test @ 0.1.0
 
-gene Animal {
+gen Animal {
     age: i64
 
     fun get_age() -> i64 {
@@ -704,7 +704,7 @@ gene Animal {
     }
 }
 
-gene Dog extends Animal {
+gen Dog extends Animal {
     breed_id: i64
 
     fun bark_count() -> i64 {
@@ -745,11 +745,11 @@ fn test_compile_gene_inheritance_child_access_parent_field() {
     let source = r#"
 module inheritance_test @ 0.1.0
 
-gene Animal {
+gen Animal {
     age: i64
 }
 
-gene Dog extends Animal {
+gen Dog extends Animal {
     breed_id: i64
 
     fun bark_count() -> i64 {
@@ -786,7 +786,7 @@ fn test_compile_gene_inheritance_reverse_order() {
     let source = r#"
 module inheritance_test @ 0.1.0
 
-gene Dog extends Animal {
+gen Dog extends Animal {
     breed_id: i64
 
     fun get_breed() -> i64 {
@@ -794,7 +794,7 @@ gene Dog extends Animal {
     }
 }
 
-gene Animal {
+gen Animal {
     age: i64
 
     fun get_age() -> i64 {
@@ -823,20 +823,20 @@ fn test_wasm_compilation_performance() {
     use std::time::Instant;
 
     let source = r#"
-gene LargeGene {
-    field1: Int64
-    field2: Int64
-    field3: Int64
-    field4: Int64
-    field5: Int64
+gen LargeGene {
+    field1: i64
+    field2: i64
+    field3: i64
+    field4: i64
+    field5: i64
 
-    fun method1() -> Int64 { return field1 }
-    fun method2() -> Int64 { return field2 }
-    fun method3() -> Int64 { return field3 }
-    fun method4() -> Int64 { return field4 }
-    fun method5() -> Int64 { return field5 }
+    fun method1() -> i64 { return field1 }
+    fun method2() -> i64 { return field2 }
+    fun method3() -> i64 { return field3 }
+    fun method4() -> i64 { return field4 }
+    fun method5() -> i64 { return field5 }
 }
-exegesis { A large gene for performance testing. }
+docs { A large gen for performance testing. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -866,7 +866,7 @@ fn test_enum_variant_access() {
 fun get_node() -> AccountType {
     return AccountType.Node
 }
-exegesis { Function returning enum variant discriminant. }
+docs { Function returning enum variant discriminant. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -903,7 +903,7 @@ fn test_enum_variant_revival_pool() {
 fun get_revival_pool() -> AccountType {
     return AccountType.RevivalPool
 }
-exegesis { Function returning RevivalPool variant. }
+docs { Function returning RevivalPool variant. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -938,7 +938,7 @@ fn test_enum_variant_treasury() {
 fun get_treasury() -> AccountType {
     return AccountType.Treasury
 }
-exegesis { Function returning Treasury variant. }
+docs { Function returning Treasury variant. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -974,7 +974,7 @@ fun compare_account_type(a: AccountType, b: AccountType) -> i32 {
     }
     return 0
 }
-exegesis { Compare two account types. }
+docs { Compare two account types. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -1025,17 +1025,17 @@ fn test_multiple_enums() {
 fun get_cpu_resource() -> ResourceType {
     return ResourceType.Cpu
 }
-exegesis { Gets CPU resource type. }
+docs { Gets CPU resource type. }
 
 fun get_storage_resource() -> ResourceType {
     return ResourceType.Storage
 }
-exegesis { Gets storage resource type. }
+docs { Gets storage resource type. }
 
 fun get_admin_role() -> Role {
     return Role.Admin
 }
-exegesis { Gets admin role. }
+docs { Gets admin role. }
 "#;
     let file = parse_dol_file(source).expect("Failed to parse");
 
@@ -1144,10 +1144,10 @@ fn test_enum_registry_api() {
 fn test_compile_string_literal_returns_pointer() {
     // Test that string literals compile to return an i32 pointer
     let source = r#"
-fun get_greeting() -> String {
+fun get_greeting() -> string {
     return "Hello, World!"
 }
-exegesis { Returns a greeting string. }
+docs { Returns a greeting string. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -1156,7 +1156,7 @@ exegesis { Returns a greeting string. }
 
     assert!(
         result.is_ok(),
-        "String literal compilation failed: {:?}",
+        "string literal compilation failed: {:?}",
         result.err()
     );
 
@@ -1187,10 +1187,10 @@ exegesis { Returns a greeting string. }
 fn test_string_literal_in_data_section() {
     // Test that string data is properly stored in the WASM data section
     let source = r#"
-fun get_message() -> String {
+fun get_message() -> string {
     return "Test"
 }
-exegesis { Returns a test string. }
+docs { Returns a test string. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -1218,20 +1218,20 @@ exegesis { Returns a test string. }
 fn test_multiple_string_literals() {
     // Test that multiple string literals are properly stored and deduplicated
     let source = r#"
-fun get_hello() -> String {
+fun get_hello() -> string {
     return "hello"
 }
-exegesis { Returns hello. }
+docs { Returns hello. }
 
-fun get_world() -> String {
+fun get_world() -> string {
     return "world"
 }
-exegesis { Returns world. }
+docs { Returns world. }
 
-fun get_hello_again() -> String {
+fun get_hello_again() -> string {
     return "hello"
 }
-exegesis { Returns hello again. }
+docs { Returns hello again. }
 "#;
     let file = parse_dol_file(source).expect("Failed to parse");
 
@@ -1280,10 +1280,10 @@ exegesis { Returns hello again. }
 fn test_string_type_in_function_parameter() {
     // Test that String type is accepted as a function parameter
     let source = r#"
-fun identity(s: String) -> String {
+fun identity(s: string) -> string {
     return s
 }
-exegesis { Returns the input string. }
+docs { Returns the input string. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -1292,7 +1292,7 @@ exegesis { Returns the input string. }
 
     assert!(
         result.is_ok(),
-        "String parameter compilation failed: {:?}",
+        "string parameter compilation failed: {:?}",
         result.err()
     );
 }
@@ -1302,10 +1302,10 @@ exegesis { Returns the input string. }
 fn test_empty_string_literal() {
     // Test that empty string literals work correctly
     let source = r#"
-fun get_empty() -> String {
+fun get_empty() -> string {
     return ""
 }
-exegesis { Returns an empty string. }
+docs { Returns an empty string. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -1342,7 +1342,7 @@ fn test_hello_world_spirit_e2e() {
 fun spirit_main(input: i64) -> i64 {
     return input * 2
 }
-exegesis { Spirit main entry point - doubles input. }
+docs { Spirit main entry point - doubles input. }
 "#;
 
     let module = parse_file(source).expect("Failed to parse Hello Spirit");
@@ -1393,7 +1393,7 @@ fun fibonacci(n: i64) -> i64 {
     }
     return b
 }
-exegesis { Computes nth Fibonacci number iteratively. }
+docs { Computes nth Fibonacci number iteratively. }
 "#;
 
     let module = parse_file(source).expect("Failed to parse");
@@ -1424,7 +1424,7 @@ fn test_spirit_enr_entropy() {
 fun calculate_entropy_cost(hops: i64, base_cost: i64) -> i64 {
     return hops * base_cost
 }
-exegesis { Calculate entropy cost based on hop count. }
+docs { Calculate entropy cost based on hop count. }
 "#;
 
     let module = parse_file(source).expect("Failed to parse");
@@ -1470,7 +1470,7 @@ fun process_request(request_type: i64, value: i64) -> i64 {
         },
     }
 }
-exegesis { Process different request types. }
+docs { Process different request types. }
 "#;
 
     let module = parse_file(source).expect("Failed to parse");
@@ -1520,7 +1520,7 @@ fun get_temperature() -> f64 {
     let sensor = Sensor { temperature: 98.6, humidity: 0.65 }
     return sensor.temperature
 }
-exegesis { Gets the temperature from a sensor. }
+docs { Gets the temperature from a sensor. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -1569,7 +1569,7 @@ fun get_humidity() -> f64 {
     let sensor = Sensor { temperature: 72.5, humidity: 0.45 }
     return sensor.humidity
 }
-exegesis { Gets humidity from a sensor. }
+docs { Gets humidity from a sensor. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -1616,7 +1616,7 @@ fun get_average_temp() -> f64 {
     let reading = WeatherReading { timestamp: 1704312000, temperature: 72.5, pressure: 1013.25 }
     return reading.pressure
 }
-exegesis { Gets pressure from a weather reading with mixed field types. }
+docs { Gets pressure from a weather reading with mixed field types. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -1667,7 +1667,7 @@ fn test_unary_negation() {
 fun negate(x: i64) -> i64 {
     return -x
 }
-exegesis { Negates an integer. }
+docs { Negates an integer. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -1703,7 +1703,7 @@ fn test_unary_negation_in_expression() {
 fun subtract_via_negation(a: i64, b: i64) -> i64 {
     return a + -b
 }
-exegesis { Subtracts b from a using negation. }
+docs { Subtracts b from a using negation. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -1730,7 +1730,7 @@ fun invert(x: i64) -> i64 {
     }
     return 0
 }
-exegesis { Returns 1 if x is falsy (0), 0 otherwise. }
+docs { Returns 1 if x is falsy (0), 0 otherwise. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -1774,7 +1774,7 @@ fun sum_coordinates() -> i64 {
     let p2 = Point { x: 5, y: 15 }
     return p1.x + p2.y
 }
-exegesis { Sums x from one point and y from another. }
+docs { Sums x from one point and y from another. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -1817,7 +1817,7 @@ fun distance_squared() -> i64 {
     let dy = end.y - start.y
     return dx * dx + dy * dy
 }
-exegesis { Calculates squared distance between two points. }
+docs { Calculates squared distance between two points. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -1862,7 +1862,7 @@ fun is_origin() -> i64 {
     }
     return 0
 }
-exegesis { Checks if point is at origin. }
+docs { Checks if point is at origin. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -1897,7 +1897,7 @@ fn test_double_negation() {
 fun double_negate(x: i64) -> i64 {
     return -(-x)
 }
-exegesis { Double negates a number (returns original). }
+docs { Double negates a number (returns original). }
 "#;
     let module = parse_file(source).expect("Failed to parse");
 
@@ -2395,7 +2395,7 @@ fn test_wasm_module_instance() {
 fun get_value() -> i64 {
     return 42
 }
-exegesis { Returns 42. }
+docs { Returns 42. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
     let mut compiler = WasmCompiler::new();
@@ -2423,7 +2423,7 @@ fn test_wasm_module_store_mut() {
 fun add(a: i64, b: i64) -> i64 {
     return a + b
 }
-exegesis { Adds two numbers. }
+docs { Adds two numbers. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
     let mut compiler = WasmCompiler::new();
@@ -2466,7 +2466,7 @@ fn test_wasm_runtime_load_file() {
 fun double(x: i64) -> i64 {
     return x * 2
 }
-exegesis { Doubles a number. }
+docs { Doubles a number. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
     let mut compiler = WasmCompiler::new();
@@ -2509,7 +2509,7 @@ fun get_true() -> i64 {
     }
     return 0
 }
-exegesis { Returns 1. }
+docs { Returns 1. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
     let mut compiler = WasmCompiler::new();
@@ -2532,7 +2532,7 @@ fun get_false() -> i64 {
     }
     return 0
 }
-exegesis { Returns 0. }
+docs { Returns 0. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
     let mut compiler = WasmCompiler::new();
@@ -2556,7 +2556,7 @@ fun classify(x: i64) -> i64 {
         _ => 999,
     }
 }
-exegesis { Classifies value. }
+docs { Classifies value. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
     let mut compiler = WasmCompiler::new();
@@ -2596,7 +2596,7 @@ fun sign(x: i64) -> i64 {
     }
     return 0
 }
-exegesis { Returns sign of number. }
+docs { Returns sign of number. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
     let mut compiler = WasmCompiler::new();
@@ -2634,7 +2634,7 @@ fun sum_to(n: i64) -> i64 {
     }
     return result
 }
-exegesis { Sum of 0 to n. }
+docs { Sum of 0 to n. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
     let mut compiler = WasmCompiler::new();
@@ -2661,7 +2661,7 @@ fun sum_five() -> i64 {
     }
     return total
 }
-exegesis { Sum 0 to 4. }
+docs { Sum 0 to 4. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
     let mut compiler = WasmCompiler::new();
@@ -2685,7 +2685,7 @@ fun is_even(x: i64) -> i64 {
     }
     return 0
 }
-exegesis { Returns 1 if even. }
+docs { Returns 1 if even. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
     let mut compiler = WasmCompiler::new();
@@ -2712,7 +2712,7 @@ fn test_division_operator() {
 fun divide(a: i64, b: i64) -> i64 {
     return a / b
 }
-exegesis { Divides a by b. }
+docs { Divides a by b. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
     let mut compiler = WasmCompiler::new();
@@ -2737,7 +2737,7 @@ fun both_positive(a: i64, b: i64) -> i64 {
     }
     return 0
 }
-exegesis { Returns 1 if both positive. }
+docs { Returns 1 if both positive. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
     let mut compiler = WasmCompiler::new();
@@ -2767,7 +2767,7 @@ fun either_positive(a: i64, b: i64) -> i64 {
     }
     return 0
 }
-exegesis { Returns 1 if either positive. }
+docs { Returns 1 if either positive. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
     let mut compiler = WasmCompiler::new();
@@ -2797,7 +2797,7 @@ fun is_lte(a: i64, b: i64) -> i64 {
     }
     return 0
 }
-exegesis { Returns 1 if a <= b. }
+docs { Returns 1 if a <= b. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
     let mut compiler = WasmCompiler::new();
@@ -2832,7 +2832,7 @@ fun is_gte(a: i64, b: i64) -> i64 {
     }
     return 0
 }
-exegesis { Returns 1 if a >= b. }
+docs { Returns 1 if a >= b. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
     let mut compiler = WasmCompiler::new();
@@ -2867,7 +2867,7 @@ fun is_ne(a: i64, b: i64) -> i64 {
     }
     return 0
 }
-exegesis { Returns 1 if a != b. }
+docs { Returns 1 if a != b. }
 "#;
     let module = parse_file(source).expect("Failed to parse");
     let mut compiler = WasmCompiler::new();
@@ -2895,14 +2895,14 @@ exegesis { Returns 1 if a != b. }
 #[test]
 fn test_gene_constructor_export() {
     let source = r#"
-        /// A 2D point gene
-        gene Point {
-            x: Int64
-            y: Int64
+        /// A 2D point gen
+        gen Point {
+            x: i64
+            y: i64
         }
 
         /// Function that uses a Point
-        pub fun get_point_sum() -> Int64 {
+        pub fun get_point_sum() -> i64 {
             let p = Point { x: 10, y: 20 }
             p.x + p.y
         }
@@ -2939,13 +2939,13 @@ fn test_gene_constructor_export() {
 fn test_gene_constructor_with_floats() {
     let source = r#"
         /// A 2D vector with float components
-        gene Vector2D {
-            dx: Float64
-            dy: Float64
+        gen Vector2D {
+            dx: f64
+            dy: f64
         }
 
         /// Create and use a vector
-        pub fun test_vector() -> Float64 {
+        pub fun test_vector() -> f64 {
             let v = Vector2D { dx: 3.0, dy: 4.0 }
             v.dx + v.dy
         }
@@ -2987,20 +2987,20 @@ fn test_gene_constructor_with_floats() {
 fn test_multiple_gene_constructors() {
     let source = r#"
         /// A 2D point
-        gene Point {
-            x: Int64
-            y: Int64
+        gen Point {
+            x: i64
+            y: i64
         }
 
         /// A 3D point
-        gene Point3D {
-            x: Int64
-            y: Int64
-            z: Int64
+        gen Point3D {
+            x: i64
+            y: i64
+            z: i64
         }
 
         /// Sum coordinates of both points
-        pub fun test_both() -> Int64 {
+        pub fun test_both() -> i64 {
             let p2 = Point { x: 1, y: 2 }
             let p3 = Point3D { x: 10, y: 20, z: 30 }
             p2.x + p2.y + p3.x + p3.y + p3.z
@@ -3055,7 +3055,7 @@ mod spirit_pipeline {
         let source = r#"
 module math @ 1.0.0
 
-fun add(a: Int64, b: Int64) -> Int64 {
+fun add(a: i64, b: i64) -> i64 {
     return a + b
 }
 "#;
@@ -3076,7 +3076,7 @@ fun add(a: Int64, b: Int64) -> Int64 {
         let source = r#"
 module ident @ 1.0.0
 
-fun id(x: Int64) -> Int64 {
+fun id(x: i64) -> i64 {
     return x
 }
 "#;
@@ -3093,8 +3093,8 @@ fun id(x: Int64) -> Int64 {
         let source = r#"
 module loops @ 1.0.0
 
-fun sum_to(n: Int64) -> Int64 {
-    let total: Int64 = 0
+fun sum_to(n: i64) -> i64 {
+    let total: i64 = 0
     for i in 0..n {
         total = total + i
     }
@@ -3142,7 +3142,7 @@ gen Counter {
         let source = r#"
 module lambdas @ 1.0.0
 
-fun make() -> Int64 {
+fun make() -> i64 {
     let f = |x| x + 1
     return 0
 }

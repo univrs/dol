@@ -47,11 +47,11 @@ mod tests {
     #[test]
     fn test_lower_simple_gene() {
         let source = r#"
-gene test.simple {
+gen test.simple {
     identity: string
 }
 
-exegesis {
+docs {
     A simple test gene.
 }
 "#;
@@ -67,11 +67,11 @@ exegesis {
         let source = r#"
 module my.test.module
 
-gene test.gene {
+gen test.gene {
     property: string
 }
 
-exegesis {
+docs {
     A test gene in a module.
 }
 "#;
@@ -90,7 +90,7 @@ trait test.lifecycle {
     fun is_created() -> bool
 }
 
-exegesis {
+docs {
     A test trait.
 }
 "#;
@@ -141,13 +141,13 @@ exegesis {
     fn test_lower_gene_has_statements() {
         // Verify that gene statements are actually lowered
         let source = r#"
-gene container.exists {
+gen container.exists {
     identity: string
     state: string
     boundaries: string
 }
 
-exegesis {
+docs {
     A container is the fundamental unit.
 }
 "#;
@@ -187,7 +187,7 @@ trait test.lifecycle {
     fun is_started() -> bool
 }
 
-exegesis {
+docs {
     Lifecycle trait.
 }
 "#;

@@ -172,9 +172,9 @@ DOL needs fifteen additions, and the first three are about making what it alread
       - Rust and TypeScript no longer emit a fake validator that always returns `true`.
       - `dol-migrate 0.8-to-0.9` (`Parser::legacy`) rewrites fields, trait states and prose into docs, and lists what needs a person.
       - Kept on purpose: trait `law` (Lean proves it) and `uses`. learn and vudo hide them until 0.9 ships.
+      - The 0.8 spellings (`gene`, `constraint`, `evolves`, `exegesis`, `Int64`, `String`, `List<T>`, …) are errors naming the replacement; the migrator renames them. A law's `exegesis { }` clause is gone.
     - Done when: every `.dol` file in the repo either parses under 0.9 or is listed below; all CI jobs are green; learn and vudo teach only 0.9 syntax.
     - Next candidates, not started (each needs its own decision):
-      - The deprecated spellings `gene`, `constraint`, `evolves`, `exegesis` and the legacy type names (`Int64`, `String`, …): make them errors and let the migrator rewrite them.
       - `#[test]` before a `fun` silently skips the function and produces a placeholder gen: parse it, or make it an error.
       - 30 `.dol` files in the repo that do not parse even as 0.8 (biology examples among them): fix, or delete them.
       - The 56 ontology declarations in `dol/` that have no real docs: write them, since missing docs are now an error.

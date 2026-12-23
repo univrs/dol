@@ -232,11 +232,11 @@ pub use lsp::{
 /// use metadol::parse_file;
 ///
 /// let source = r#"
-/// gene example.thing {
+/// gen example.thing {
 ///   property: string
 /// }
 ///
-/// exegesis {
+/// docs {
 ///   Example gene for documentation.
 /// }
 /// "#;
@@ -273,11 +273,11 @@ pub fn parse_file(source: &str) -> Result<Declaration, ParseError> {
 /// use metadol::parse_file_all;
 ///
 /// let source = r#"
-/// gene Container.exists {
+/// gen Container.exists {
 ///   ports: string
 /// }
 ///
-/// fun helper() -> Int32 { 42 }
+/// fun helper() -> i32 { 42 }
 /// "#;
 ///
 /// let result = parse_file_all(source);
@@ -331,11 +331,11 @@ pub fn parse_dol_file(source: &str) -> Result<ast::DolFile, ParseError> {
 /// use metadol::parse_and_validate;
 ///
 /// let source = r#"
-/// gene example.thing {
+/// gen example.thing {
 ///   property: string
 /// }
 ///
-/// exegesis {
+/// docs {
 ///   Example gene for documentation.
 /// }
 /// "#;
@@ -357,11 +357,11 @@ mod tests {
     #[test]
     fn test_parse_simple_gene() {
         let source = r#"
-gene container.exists {
+gen container.exists {
   identity: string
 }
 
-exegesis {
+docs {
   A container is the fundamental unit.
 }
 "#;
@@ -373,7 +373,7 @@ exegesis {
     fn test_parse_missing_exegesis() {
         // DOL 2.0 tolerant: missing exegesis defaults to empty string
         let source = r#"
-gene container.exists {
+gen container.exists {
   identity: string
 }
 "#;

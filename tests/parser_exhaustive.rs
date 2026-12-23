@@ -229,7 +229,7 @@ mod expr {
 
     #[test]
     fn lambda_typed() {
-        let _result = Parser::new("|x: Int64| -> Int64 { x * 2 }").parse_expr(0);
+        let _result = Parser::new("|x: i64| -> i64 { x * 2 }").parse_expr(0);
     }
 
     // If expressions
@@ -306,7 +306,7 @@ mod stmt {
 
     #[test]
     fn let_typed() {
-        let _result = Parser::new("let x: Int64 = 1").parse_stmt();
+        let _result = Parser::new("let x: i64 = 1").parse_stmt();
     }
 
     #[test]
@@ -355,40 +355,40 @@ mod decl {
     // Gene declarations
     #[test]
     fn gene_empty() {
-        let _result = Parser::new("gene Empty { }").parse_file();
+        let _result = Parser::new("gen Empty { }").parse_file();
     }
 
     #[test]
     fn gene_with_type() {
-        let _result = Parser::new("gene Counter { type: Int64 }").parse_file();
+        let _result = Parser::new("gen Counter { type: i64 }").parse_file();
     }
 
     #[test]
     fn gene_with_fields() {
-        let input = r#"gene Container {
-            id: UInt64
-            name: String
+        let input = r#"gen Container {
+            id: u64
+            name: string
         }"#;
         let _result = Parser::new(input).parse_file();
     }
 
     #[test]
     fn gene_with_constraint() {
-        let input = r#"gene Positive {
-            type: Int64
+        let input = r#"gen Positive {
+            type: i64
         }
 
 docs {
-  constraint positive { this.value > 0 }
+  rule positive { this.value > 0 }
 }"#;
         let _result = Parser::new(input).parse_file();
     }
 
     #[test]
     fn gene_with_exegesis() {
-        let input = r#"gene Documented {
-            type: Int64
-            exegesis { This is documentation. }
+        let input = r#"gen Documented {
+            type: i64
+            docs { This is documentation. }
         }"#;
         let _result = Parser::new(input).parse_file();
     }
@@ -402,7 +402,7 @@ docs {
     #[test]
     fn trait_with_method() {
         let input = r#"trait Runnable {
-            is run() -> Void
+            is run() -> ()
         }"#;
         let _result = Parser::new(input).parse_file();
     }
@@ -410,7 +410,7 @@ docs {
     #[test]
     fn trait_with_requires() {
         let input = r#"trait Schedulable {
-            requires priority: Function<Self, Int32>
+            requires priority: Function<Self, i32>
         }"#;
         let _result = Parser::new(input).parse_file();
     }
@@ -423,8 +423,7 @@ docs {
 
     #[test]
     fn function_with_params() {
-        let _result =
-            Parser::new("fun add(a: Int64, b: Int64) -> Int64 { return a + b }").parse_file();
+        let _result = Parser::new("fun add(a: i64, b: i64) -> i64 { return a + b }").parse_file();
     }
 
     #[test]
@@ -704,11 +703,11 @@ mod decl_extended {
 
     #[test]
     fn gene_with_multiple_fields() {
-        let input = r#"gene MultiField {
-            a: Int64
-            b: String
-            c: Bool
-            d: Float64
+        let input = r#"gen MultiField {
+            a: i64
+            b: string
+            c: bool
+            d: f64
         }"#;
         let _result = Parser::new(input).parse_file();
     }
@@ -716,9 +715,9 @@ mod decl_extended {
     #[test]
     fn trait_multiple_methods() {
         let input = r#"trait MultiMethod {
-            is method_a() -> Void
-            is method_b(x: Int64) -> Int64
-            is method_c(a: Int64, b: String) -> Bool
+            is method_a() -> ()
+            is method_b(x: i64) -> i64
+            is method_c(a: i64, b: string) -> bool
         }"#;
         let _result = Parser::new(input).parse_file();
     }
@@ -731,9 +730,9 @@ mod decl_extended {
 
     #[test]
     fn gene_with_default_values() {
-        let input = r#"gene WithDefaults {
-            count: Int64 = 0
-            name: String = "default"
+        let input = r#"gen WithDefaults {
+            count: i64 = 0
+            name: string = "default"
         }"#;
         let _result = Parser::new(input).parse_file();
     }
@@ -749,12 +748,12 @@ mod decl_extended {
 
     #[test]
     fn constraint_with_complex_body() {
-        let input = r#"gene Positive {
-            type: Int64
+        let input = r#"gen Positive {
+            type: i64
         }
 
 docs {
-  constraint positive {
+  rule positive {
   this.value > 0 && this.value < 100
   }
 }"#;
@@ -773,15 +772,15 @@ docs {
 
     #[test]
     fn evolution_declaration() {
-        let input = r#"evolves MyGene @ 1.0.0 -> 2.0.0 {
-            adds new_field: String because "new feature"
+        let input = r#"evo MyGene @ 1.0.0 -> 2.0.0 {
+            adds new_field: string because "new feature"
         }"#;
         let _result = Parser::new(input).parse_file();
     }
 
     #[test]
     fn pub_gene() {
-        let _result = Parser::new("pub gene PublicGene { }").parse_file();
+        let _result = Parser::new("pub gen PublicGene { }").parse_file();
     }
 }
 
@@ -794,31 +793,31 @@ mod type_expr {
 
     #[test]
     fn simple_type() {
-        let result = Parser::new("fun f(x: Int64) { }").parse_file();
+        let result = Parser::new("fun f(x: i64) { }").parse_file();
         assert!(result.is_ok());
     }
 
     #[test]
     fn generic_type() {
-        let result = Parser::new("fun f(x: List<Int64>) { }").parse_file();
+        let result = Parser::new("fun f(x: Vec<i64>) { }").parse_file();
         assert!(result.is_ok());
     }
 
     #[test]
     fn nested_generic() {
-        let result = Parser::new("fun f(x: Map<String, List<Int64>>) { }").parse_file();
+        let result = Parser::new("fun f(x: Map<string, Vec<i64>>) { }").parse_file();
         assert!(result.is_ok());
     }
 
     #[test]
     fn option_type() {
-        let result = Parser::new("fun f(x: Option<String>) { }").parse_file();
+        let result = Parser::new("fun f(x: Option<string>) { }").parse_file();
         assert!(result.is_ok());
     }
 
     #[test]
     fn function_type() {
-        let result = Parser::new("fun f(callback: Function<Int64, String>) { }").parse_file();
+        let result = Parser::new("fun f(callback: Function<i64, string>) { }").parse_file();
         assert!(result.is_ok());
     }
 
@@ -829,7 +828,7 @@ mod type_expr {
 
     #[test]
     fn tuple_type() {
-        let _result = Parser::new("fun f() -> (Int64, String) { }").parse_file();
+        let _result = Parser::new("fun f() -> (i64, string) { }").parse_file();
     }
 }
 

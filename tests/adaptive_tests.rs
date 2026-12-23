@@ -485,22 +485,22 @@ mod parser_declarations {
     // Gene declarations
     #[test]
     fn decl_gene_empty() {
-        assert!(parses_decl("gene Empty { }"));
+        assert!(parses_decl("gen Empty { }"));
     }
 
     #[test]
     fn decl_gene_with_type() {
-        assert!(parses_decl("gene Counter { type: Int64 }"));
+        assert!(parses_decl("gen Counter { type: i64 }"));
     }
 
     #[test]
     fn decl_gene_with_has() {
-        assert!(parses_decl("gene Container { id: UInt64 }"));
+        assert!(parses_decl("gen Container { id: u64 }"));
     }
 
     #[test]
     fn decl_gene_multi_fields() {
-        assert!(parses_decl("gene Point { x: Float64 y: Float64 }"));
+        assert!(parses_decl("gen Point { x: f64 y: f64 }"));
     }
 
     // Function declarations
@@ -511,13 +511,13 @@ mod parser_declarations {
 
     #[test]
     fn decl_fun_with_return() {
-        assert!(parses_decl("fun get() -> Int64 { return 42 }"));
+        assert!(parses_decl("fun get() -> i64 { return 42 }"));
     }
 
     #[test]
     fn decl_fun_with_params() {
         assert!(parses_decl(
-            "fun add(a: Int64, b: Int64) -> Int64 { return a + b }"
+            "fun add(a: i64, b: i64) -> i64 { return a + b }"
         ));
     }
 
@@ -637,18 +637,18 @@ mod codegen_smoke {
 
     #[test]
     fn codegen_simple_gene() {
-        assert!(generates_code("gene Counter { type: Int64 }"));
+        assert!(generates_code("gen Counter { type: i64 }"));
     }
 
     #[test]
     fn codegen_gene_with_fields() {
-        assert!(generates_code("gene Point { x: Float64 y: Float64 }"));
+        assert!(generates_code("gen Point { x: f64 y: f64 }"));
     }
 
     #[test]
     fn codegen_function() {
         assert!(generates_code(
-            "fun add(a: Int64, b: Int64) -> Int64 { return a + b }"
+            "fun add(a: i64, b: i64) -> i64 { return a + b }"
         ));
     }
 }

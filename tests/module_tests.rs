@@ -75,7 +75,7 @@ use container
 gen Point {  }
 
 docs {
-  point has x
+  x: string
 }
 "#;
     let mut parser = Parser::new(input);
@@ -97,7 +97,7 @@ use container.state.Running
 gen Point {  }
 
 docs {
-  point has x
+  x: string
 }
 "#;
     let mut parser = Parser::new(input);
@@ -117,7 +117,7 @@ use container.*
 gen Point {  }
 
 docs {
-  point has x
+  x: string
 }
 "#;
     let mut parser = Parser::new(input);
@@ -136,7 +136,7 @@ use container.{Container, State, Config}
 gen Point {  }
 
 docs {
-  point has x
+  x: string
 }
 "#;
     let mut parser = Parser::new(input);
@@ -162,7 +162,7 @@ use container.{Container as C, State as S}
 gen Point {  }
 
 docs {
-  point has x
+  x: string
 }
 "#;
     let mut parser = Parser::new(input);
@@ -189,7 +189,7 @@ use container.state as st
 gen Point {  }
 
 docs {
-  point has x
+  x: string
 }
 "#;
     let mut parser = Parser::new(input);
@@ -212,7 +212,7 @@ pub use container.Container
 gen Point {  }
 
 docs {
-  point has x
+  x: string
 }
 "#;
     let mut parser = Parser::new(input);
@@ -231,7 +231,7 @@ pub use container.{Container, State}
 gen Point {  }
 
 docs {
-  point has x
+  x: string
 }
 "#;
     let mut parser = Parser::new(input);
@@ -259,7 +259,7 @@ use @univrs/std
 gen Point {  }
 
 docs {
-  point has x
+  x: string
 }
 "#;
     let mut parser = Parser::new(input);
@@ -289,7 +289,7 @@ use @univrs/std.io.println
 gen Point {  }
 
 docs {
-  point has x
+  x: string
 }
 "#;
     let mut parser = Parser::new(input);
@@ -315,7 +315,7 @@ use @univrs/http.{Request, Response}
 gen Point {  }
 
 docs {
-  point has x
+  x: string
 }
 "#;
     let mut parser = Parser::new(input);
@@ -352,7 +352,7 @@ pub use @univrs/std.io
 gen Point {  }
 
 docs {
-  point has x
+  x: string
 }
 "#;
     let mut parser = Parser::new(input);
@@ -438,7 +438,7 @@ use container::state::Running
 gen Point {  }
 
 docs {
-  point has x
+  x: string
 }
 "#;
     let mut parser = Parser::new(input);
@@ -457,7 +457,7 @@ use container.state::config
 gen Point {  }
 
 docs {
-  point has x
+  x: string
 }
 "#;
     let mut parser = Parser::new(input);

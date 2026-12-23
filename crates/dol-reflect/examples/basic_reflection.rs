@@ -10,19 +10,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let schema = r#"
 gen user.profile {
   @crdt(immutable)
-  id: String
+  id: string
 
-  username: String = "anonymous"
+  username: string = "anonymous"
 
   @personal
   @crdt(lww)
-  email: String
+  email: string
 
   @crdt(pn_counter)
-  login_count: Int32 = 0
+  login_count: i32 = 0
 }
 
-exegesis {
+docs {
   A user profile with CRDT-backed fields for distributed systems.
 }
 
@@ -33,7 +33,7 @@ trait user.authentication {
   fun is_authorized() -> bool
 }
 
-exegesis {
+docs {
   User authentication trait.
 }
 "#;

@@ -10,7 +10,7 @@ use metadol::parser::Parser;
 
 #[test]
 fn gene_has_name() {
-    let file = Parser::new("gene MyGene { }").parse_file().unwrap();
+    let file = Parser::new("gen MyGene { }").parse_file().unwrap();
     if let Some(Declaration::Gene(gene)) = file.declarations.first() {
         assert_eq!(gene.name, "MyGene");
     }
@@ -18,7 +18,7 @@ fn gene_has_name() {
 
 #[test]
 fn gene_has_span() {
-    let file = Parser::new("gene Test { }").parse_file().unwrap();
+    let file = Parser::new("gen Test { }").parse_file().unwrap();
     if let Some(Declaration::Gene(gene)) = file.declarations.first() {
         assert!(gene.span.start < gene.span.end);
     }
@@ -34,7 +34,7 @@ fn gene_has_statements() {
 
 #[test]
 fn gene_empty_has_no_statements() {
-    let file = Parser::new("gene Empty { }").parse_file().unwrap();
+    let file = Parser::new("gen Empty { }").parse_file().unwrap();
     if let Some(Declaration::Gene(gene)) = file.declarations.first() {
         assert!(gene.statements.is_empty());
     }
@@ -136,7 +136,7 @@ fn function_has_span() {
 
 #[test]
 fn function_has_params() {
-    let file = Parser::new("fun test(x: Int64) { }").parse_file().unwrap();
+    let file = Parser::new("fun test(x: i64) { }").parse_file().unwrap();
     if let Some(Declaration::Function(func)) = file.declarations.first() {
         assert!(!func.params.is_empty());
     }
@@ -186,7 +186,7 @@ fn system_has_statements() {
 
 #[test]
 fn declaration_is_gene() {
-    let file = Parser::new("gene Test { }").parse_file().unwrap();
+    let file = Parser::new("gen Test { }").parse_file().unwrap();
     assert!(matches!(
         file.declarations.first(),
         Some(Declaration::Gene(_))
@@ -244,7 +244,7 @@ fn statement_untyped_has_is_rejected() {
 #[test]
 fn statement_has_field() {
     // Typed has field
-    let file = Parser::new("gene Test { x: Int64 }").parse_file().unwrap();
+    let file = Parser::new("gen Test { x: i64 }").parse_file().unwrap();
     if let Some(Declaration::Gene(gene)) = file.declarations.first() {
         assert!(!gene.statements.is_empty());
     }
@@ -368,7 +368,7 @@ fn expr_compose_is_binary() {
 
 #[test]
 fn span_has_line() {
-    let file = Parser::new("gene Test { }").parse_file().unwrap();
+    let file = Parser::new("gen Test { }").parse_file().unwrap();
     if let Some(Declaration::Gene(gene)) = file.declarations.first() {
         assert!(gene.span.line >= 1);
     }
@@ -376,7 +376,7 @@ fn span_has_line() {
 
 #[test]
 fn span_has_column() {
-    let file = Parser::new("gene Test { }").parse_file().unwrap();
+    let file = Parser::new("gen Test { }").parse_file().unwrap();
     if let Some(Declaration::Gene(gene)) = file.declarations.first() {
         assert!(gene.span.column >= 1);
     }
@@ -384,7 +384,7 @@ fn span_has_column() {
 
 #[test]
 fn span_start_less_than_end() {
-    let file = Parser::new("gene Test { }").parse_file().unwrap();
+    let file = Parser::new("gen Test { }").parse_file().unwrap();
     if let Some(Declaration::Gene(gene)) = file.declarations.first() {
         assert!(gene.span.start < gene.span.end);
     }
@@ -396,7 +396,7 @@ fn span_start_less_than_end() {
 
 #[test]
 fn file_has_declarations() {
-    let file = Parser::new("gene A { } gene B { }").parse_file().unwrap();
+    let file = Parser::new("gen A { } gen B { }").parse_file().unwrap();
     assert_eq!(file.declarations.len(), 2);
 }
 
@@ -408,7 +408,7 @@ fn file_empty_has_no_declarations() {
 
 #[test]
 fn file_preserves_order() {
-    let file = Parser::new("gene A { } gene B { } gene C { }")
+    let file = Parser::new("gen A { } gen B { } gen C { }")
         .parse_file()
         .unwrap();
     if let Some(Declaration::Gene(gene)) = file.declarations.first() {
@@ -428,7 +428,7 @@ fn file_preserves_order() {
 
 #[test]
 fn typed_field_statement() {
-    let file = Parser::new("gene Test { x: Int64 }").parse_file().unwrap();
+    let file = Parser::new("gen Test { x: i64 }").parse_file().unwrap();
     if let Some(Declaration::Gene(gene)) = file.declarations.first() {
         // Typed fields may be HasField or Has depending on implementation
         assert!(!gene.statements.is_empty());
@@ -437,7 +437,7 @@ fn typed_field_statement() {
 
 #[test]
 fn typed_field_string() {
-    let file = Parser::new("gene Test { x: String }").parse_file().unwrap();
+    let file = Parser::new("gen Test { x: string }").parse_file().unwrap();
     if let Some(Declaration::Gene(gene)) = file.declarations.first() {
         assert!(!gene.statements.is_empty());
     }
@@ -445,7 +445,7 @@ fn typed_field_string() {
 
 #[test]
 fn typed_field_bool() {
-    let file = Parser::new("gene Test { x: Bool }").parse_file().unwrap();
+    let file = Parser::new("gen Test { x: bool }").parse_file().unwrap();
     if let Some(Declaration::Gene(gene)) = file.declarations.first() {
         assert!(!gene.statements.is_empty());
     }
@@ -457,7 +457,7 @@ fn typed_field_bool() {
 
 #[test]
 fn param_has_name() {
-    let file = Parser::new("fun test(x: Int64) { }").parse_file().unwrap();
+    let file = Parser::new("fun test(x: i64) { }").parse_file().unwrap();
     if let Some(Declaration::Function(func)) = file.declarations.first() {
         if let Some(param) = func.params.first() {
             assert_eq!(param.name, "x");

@@ -2,7 +2,7 @@
 // Expected: Should warn - docs should not be empty
 
 pub gen EmptyExegesis {
-    id: UInt64
+    id: u64
 }
 
 docs {

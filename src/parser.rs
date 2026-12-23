@@ -10,11 +10,11 @@
 //! use metadol::ast::Declaration;
 //!
 //! let input = r#"
-//! gene container.exists {
+//! gen container.exists {
 //!   identity: string
 //! }
 //!
-//! exegesis {
+//! docs {
 //!   A container is the fundamental unit.
 //! }
 //! "#;
@@ -191,6 +191,25 @@ impl<'a> Parser<'a> {
             message: format!("{message}{hint}"),
             span,
         })
+    }
+
+    /// An 0.8 spelling that 0.9 removed: an error naming the new one in
+    /// strict mode, a rename the migrator applies in legacy mode.
+    fn renamed(&mut self, span: Span, old: &str, new: &str) -> Result<(), ParseError> {
+        self.old_syntax(
+            span,
+            format!("DOL 0.9 removed `{old}`: write `{new}`"),
+            vec![(span.start..span.end, new.to_string())],
+        )
+    }
+
+    /// Consumes `docs`, or the 0.8 spelling `exegesis` (an error in 0.9).
+    fn docs_keyword(&mut self) -> Result<(), ParseError> {
+        if self.current.kind == TokenKind::Exegesis {
+            self.renamed(self.current.span, "exegesis", "docs")?;
+        }
+        self.advance();
+        Ok(())
     }
 
     /// The bytes to delete to remove `span`: its whole line when nothing
@@ -484,7 +503,7 @@ impl<'a> Parser<'a> {
         {
             return Ok(false);
         }
-        self.advance(); // docs / exegesis
+        self.docs_keyword()?;
         self.advance(); // {
         self.read_raw_braced_text()?;
         Ok(true)
@@ -774,7 +793,7 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Exegesis | TokenKind::Docs => {
                 // Skip file-level exegesis/docs block
-                self.advance(); // consume 'exegesis'/'docs'
+                self.docs_keyword()?;
                 self.expect(TokenKind::LeftBrace)?;
                 self.read_raw_braced_text()?;
                 // Try to parse next declaration, or return placeholder if EOF
@@ -1147,8 +1166,7 @@ impl<'a> Parser<'a> {
         if self.current.kind == TokenKind::Gen {
             self.advance();
         } else if self.current.kind == TokenKind::Gene {
-            eprintln!("warning: 'gene' keyword is deprecated in v0.8.0, use 'gen' instead at line {}, column {}",
-                self.current.span.line, self.current.span.column);
+            self.renamed(self.current.span, "gene", "gen")?;
             self.advance();
         } else {
             return Err(ParseError::UnexpectedToken {
@@ -1320,8 +1338,7 @@ impl<'a> Parser<'a> {
         if self.current.kind == TokenKind::Rule {
             self.advance();
         } else if self.current.kind == TokenKind::Constraint {
-            eprintln!("warning: 'constraint' keyword is deprecated in v0.8.0, use 'rule' instead at line {}, column {}",
-                self.current.span.line, self.current.span.column);
+            self.renamed(self.current.span, "constraint", "rule")?;
             self.advance();
         } else {
             return Err(ParseError::UnexpectedToken {
@@ -1480,8 +1497,7 @@ impl<'a> Parser<'a> {
         if self.current.kind == TokenKind::Evo {
             self.advance();
         } else if self.current.kind == TokenKind::Evolves {
-            eprintln!("warning: 'evolves' keyword is deprecated in v0.8.0, use 'evo' instead at line {}, column {}",
-                self.current.span.line, self.current.span.column);
+            self.renamed(self.current.span, "evolves", "evo")?;
             self.advance();
         } else {
             return Err(ParseError::UnexpectedToken {
@@ -2316,8 +2332,7 @@ impl<'a> Parser<'a> {
         if self.current.kind == TokenKind::Docs {
             self.advance(); // consume 'docs'
         } else if self.current.kind == TokenKind::Exegesis {
-            eprintln!("warning: 'exegesis' keyword is deprecated in v0.8.0, use 'docs' instead at line {}, column {}",
-                self.current.span.line, self.current.span.column);
+            self.renamed(self.current.span, "exegesis", "docs")?;
             self.advance(); // consume 'exegesis'
         } else {
             return Err(ParseError::MissingExegesis {
@@ -2341,7 +2356,7 @@ impl<'a> Parser<'a> {
             return Ok(None);
         }
 
-        self.advance(); // consume 'exegesis' or 'docs'
+        self.docs_keyword()?;
         self.expect(TokenKind::LeftBrace)?;
 
         let content = self.read_raw_braced_text()?;
@@ -3894,80 +3909,67 @@ impl<'a> Parser<'a> {
 
             // DEPRECATED type keywords (uppercase) - emit warnings
             TokenKind::Int8 => {
-                eprintln!("warning: 'Int8' type is deprecated in v0.8.0, use 'i8' instead at line {}, column {}",
-                    self.current.span.line, self.current.span.column);
+                self.renamed(self.current.span, "Int8", "i8")?;
                 self.advance();
                 TypeExpr::Named("i8".to_string())
             }
             TokenKind::Int16 => {
-                eprintln!("warning: 'Int16' type is deprecated in v0.8.0, use 'i16' instead at line {}, column {}",
-                    self.current.span.line, self.current.span.column);
+                self.renamed(self.current.span, "Int16", "i16")?;
                 self.advance();
                 TypeExpr::Named("i16".to_string())
             }
             TokenKind::Int32 => {
-                eprintln!("warning: 'Int32' type is deprecated in v0.8.0, use 'i32' instead at line {}, column {}",
-                    self.current.span.line, self.current.span.column);
+                self.renamed(self.current.span, "Int32", "i32")?;
                 self.advance();
                 TypeExpr::Named("i32".to_string())
             }
             TokenKind::Int64 => {
-                eprintln!("warning: 'Int64' type is deprecated in v0.8.0, use 'i64' instead at line {}, column {}",
-                    self.current.span.line, self.current.span.column);
+                self.renamed(self.current.span, "Int64", "i64")?;
                 self.advance();
                 TypeExpr::Named("i64".to_string())
             }
             TokenKind::UInt8 => {
-                eprintln!("warning: 'UInt8' type is deprecated in v0.8.0, use 'u8' instead at line {}, column {}",
-                    self.current.span.line, self.current.span.column);
+                self.renamed(self.current.span, "UInt8", "u8")?;
                 self.advance();
                 TypeExpr::Named("u8".to_string())
             }
             TokenKind::UInt16 => {
-                eprintln!("warning: 'UInt16' type is deprecated in v0.8.0, use 'u16' instead at line {}, column {}",
-                    self.current.span.line, self.current.span.column);
+                self.renamed(self.current.span, "UInt16", "u16")?;
                 self.advance();
                 TypeExpr::Named("u16".to_string())
             }
             TokenKind::UInt32 => {
-                eprintln!("warning: 'UInt32' type is deprecated in v0.8.0, use 'u32' instead at line {}, column {}",
-                    self.current.span.line, self.current.span.column);
+                self.renamed(self.current.span, "UInt32", "u32")?;
                 self.advance();
                 TypeExpr::Named("u32".to_string())
             }
             TokenKind::UInt64 => {
-                eprintln!("warning: 'UInt64' type is deprecated in v0.8.0, use 'u64' instead at line {}, column {}",
-                    self.current.span.line, self.current.span.column);
+                self.renamed(self.current.span, "UInt64", "u64")?;
                 self.advance();
                 TypeExpr::Named("u64".to_string())
             }
             TokenKind::Float32 => {
-                eprintln!("warning: 'Float32' type is deprecated in v0.8.0, use 'f32' instead at line {}, column {}",
-                    self.current.span.line, self.current.span.column);
+                self.renamed(self.current.span, "Float32", "f32")?;
                 self.advance();
                 TypeExpr::Named("f32".to_string())
             }
             TokenKind::Float64 => {
-                eprintln!("warning: 'Float64' type is deprecated in v0.8.0, use 'f64' instead at line {}, column {}",
-                    self.current.span.line, self.current.span.column);
+                self.renamed(self.current.span, "Float64", "f64")?;
                 self.advance();
                 TypeExpr::Named("f64".to_string())
             }
             TokenKind::BoolType => {
-                eprintln!("warning: 'Bool' type is deprecated in v0.8.0, use 'bool' instead at line {}, column {}",
-                    self.current.span.line, self.current.span.column);
+                self.renamed(self.current.span, "Bool", "bool")?;
                 self.advance();
                 TypeExpr::Named("bool".to_string())
             }
             TokenKind::StringType => {
-                eprintln!("warning: 'String' type is deprecated in v0.8.0, use 'string' instead at line {}, column {}",
-                    self.current.span.line, self.current.span.column);
+                self.renamed(self.current.span, "String", "string")?;
                 self.advance();
                 TypeExpr::Named("string".to_string())
             }
             TokenKind::VoidType => {
-                eprintln!("warning: 'Void' type is deprecated in v0.8.0, use unit type '()' instead at line {}, column {}",
-                    self.current.span.line, self.current.span.column);
+                self.renamed(self.current.span, "Void", "()")?;
                 self.advance();
                 TypeExpr::Tuple(Vec::new()) // Void maps to unit type
             }
@@ -4055,11 +4057,9 @@ impl<'a> Parser<'a> {
                 } else if self.current.kind == TokenKind::Lt {
                     // v0.8.0: Emit deprecation warnings for List and Optional
                     if name == "List" {
-                        eprintln!("warning: 'List<T>' is deprecated in v0.8.0, use 'Vec<T>' instead at line {}, column {}",
-                            self.previous.span.line, self.previous.span.column);
+                        self.renamed(self.previous.span, "List", "Vec")?;
                     } else if name == "Optional" {
-                        eprintln!("warning: 'Optional<T>' is deprecated in v0.8.0, use 'Option<T>' instead at line {}, column {}",
-                            self.previous.span.line, self.previous.span.column);
+                        self.renamed(self.previous.span, "Optional", "Option")?;
                     }
 
                     self.advance();
@@ -4248,11 +4248,20 @@ impl<'a> Parser<'a> {
         self.expect(TokenKind::RightBrace)?;
 
         // Parse optional exegesis
-        let exegesis = if self.current.kind == TokenKind::Exegesis {
-            Some(self.parse_exegesis()?)
-        } else {
-            None
-        };
+        // 0.8 allowed `exegesis { }` after a law. 0.9 removed it: a `docs`
+        // block there would be ambiguous with the trait's own docs.
+        if self.current.kind == TokenKind::Exegesis && self.peek().kind == TokenKind::LeftBrace {
+            let span = self.current.span;
+            self.old_syntax(
+                span,
+                "DOL 0.9 removed a law's `exegesis { }` clause: put the sentence in the trait's docs block".to_string(),
+                Vec::new(),
+            )?;
+            self.advance();
+            self.advance();
+            self.read_raw_braced_text()?;
+        }
+        let exegesis: Option<String> = None;
 
         Ok(LawDecl {
             name,
@@ -4712,12 +4721,12 @@ mod tests {
     #[test]
     fn test_parse_gene() {
         let input = r#"
-gene container.exists {
+gen container.exists {
   identity: string
   status: string
 }
 
-exegesis {
+docs {
   A container is fundamental.
 }
 "#;
@@ -4741,7 +4750,7 @@ trait container.lifecycle {
   fun is_created() -> bool
 }
 
-exegesis {
+docs {
   Lifecycle management.
 }
 "#;
@@ -4754,7 +4763,7 @@ exegesis {
     fn test_missing_exegesis() {
         // DOL 2.0 tolerant: missing exegesis defaults to empty string
         let input = r#"
-gene container.exists {
+gen container.exists {
   identity: string
 }
 "#;

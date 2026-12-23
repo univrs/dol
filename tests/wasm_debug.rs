@@ -228,7 +228,7 @@ fn debug_gene_inheritance_wasm() {
     let source = r#"
 module inheritance_test @ 0.1.0
 
-gene Animal {
+gen Animal {
     age: i64
 
     fun get_age() -> i64 {
@@ -236,7 +236,7 @@ gene Animal {
     }
 }
 
-gene Dog extends Animal {
+gen Dog extends Animal {
     breed_id: i64
 
     fun bark_count() -> i64 {

@@ -10,7 +10,7 @@ use metadol::parser::Parser;
 
 #[test]
 fn codegen_gene_empty() {
-    let input = "gene Empty { }";
+    let input = "gen Empty { }";
     let file = Parser::new(input).parse_file().unwrap();
 
     for decl in &file.declarations {
@@ -21,7 +21,7 @@ fn codegen_gene_empty() {
 
 #[test]
 fn codegen_gene_single_field() {
-    let input = "gene Counter { count: Int64 }";
+    let input = "gen Counter { count: i64 }";
     let file = Parser::new(input).parse_file().unwrap();
 
     for decl in &file.declarations {
@@ -33,9 +33,9 @@ fn codegen_gene_single_field() {
 
 #[test]
 fn codegen_gene_multiple_fields() {
-    let input = r#"gene Container {
-        id: UInt64
-        name: String
+    let input = r#"gen Container {
+        id: u64
+        name: string
     }"#;
     let file = Parser::new(input).parse_file().unwrap();
 
@@ -49,7 +49,7 @@ fn codegen_gene_multiple_fields() {
 
 #[test]
 fn codegen_gene_with_type() {
-    let input = "gene Value { type: Int64 }";
+    let input = "gen Value { type: i64 }";
     let file = Parser::new(input).parse_file().unwrap();
 
     for decl in &file.declarations {
@@ -60,7 +60,7 @@ fn codegen_gene_with_type() {
 
 #[test]
 fn codegen_gene_bool_field() {
-    let input = "gene Flag { enabled: Bool }";
+    let input = "gen Flag { enabled: bool }";
     let file = Parser::new(input).parse_file().unwrap();
 
     for decl in &file.declarations {
@@ -72,7 +72,7 @@ fn codegen_gene_bool_field() {
 
 #[test]
 fn codegen_gene_float_field() {
-    let input = "gene Metric { value: Float64 }";
+    let input = "gen Metric { value: f64 }";
     let file = Parser::new(input).parse_file().unwrap();
 
     for decl in &file.declarations {
@@ -98,7 +98,7 @@ fn codegen_function_empty() {
 
 #[test]
 fn codegen_function_with_param() {
-    let input = "fun identity(x: Int64) { return x }";
+    let input = "fun identity(x: i64) { return x }";
     let file = Parser::new(input).parse_file().unwrap();
 
     for decl in &file.declarations {
@@ -109,7 +109,7 @@ fn codegen_function_with_param() {
 
 #[test]
 fn codegen_function_with_return_type() {
-    let input = "fun answer() -> Int64 { return 42 }";
+    let input = "fun answer() -> i64 { return 42 }";
     let file = Parser::new(input).parse_file();
     if let Ok(file) = file {
         for decl in &file.declarations {
@@ -121,7 +121,7 @@ fn codegen_function_with_return_type() {
 
 #[test]
 fn codegen_function_multiple_params() {
-    let input = "fun add(a: Int64, b: Int64) { return a + b }";
+    let input = "fun add(a: i64, b: i64) { return a + b }";
     let file = Parser::new(input).parse_file().unwrap();
 
     for decl in &file.declarations {
@@ -225,7 +225,7 @@ fn codegen_system_with_predicates() {
 
 #[test]
 fn type_mapping_int64() {
-    let input = "gene Test { x: Int64 }";
+    let input = "gen Test { x: i64 }";
     let file = Parser::new(input).parse_file().unwrap();
 
     for decl in &file.declarations {
@@ -237,7 +237,7 @@ fn type_mapping_int64() {
 
 #[test]
 fn type_mapping_uint64() {
-    let input = "gene Test { x: UInt64 }";
+    let input = "gen Test { x: u64 }";
     let file = Parser::new(input).parse_file().unwrap();
 
     for decl in &file.declarations {
@@ -249,7 +249,7 @@ fn type_mapping_uint64() {
 
 #[test]
 fn type_mapping_string() {
-    let input = "gene Test { x: String }";
+    let input = "gen Test { x: string }";
     let file = Parser::new(input).parse_file().unwrap();
 
     for decl in &file.declarations {
@@ -260,7 +260,7 @@ fn type_mapping_string() {
 
 #[test]
 fn type_mapping_bool() {
-    let input = "gene Test { x: Bool }";
+    let input = "gen Test { x: bool }";
     let file = Parser::new(input).parse_file().unwrap();
 
     for decl in &file.declarations {
@@ -275,7 +275,7 @@ fn type_mapping_bool() {
 
 #[test]
 fn derive_debug() {
-    let input = "gene Test { }";
+    let input = "gen Test { }";
     let file = Parser::new(input).parse_file().unwrap();
 
     for decl in &file.declarations {
@@ -286,7 +286,7 @@ fn derive_debug() {
 
 #[test]
 fn derive_clone() {
-    let input = "gene Test { }";
+    let input = "gen Test { }";
     let file = Parser::new(input).parse_file().unwrap();
 
     for decl in &file.declarations {
@@ -301,7 +301,7 @@ fn derive_clone() {
 
 #[test]
 fn impl_new_generated() {
-    let input = "gene Test { value: Int64 }";
+    let input = "gen Test { value: i64 }";
     let file = Parser::new(input).parse_file().unwrap();
 
     for decl in &file.declarations {
@@ -313,7 +313,7 @@ fn impl_new_generated() {
 
 #[test]
 fn impl_self_return() {
-    let input = "gene Test { value: Int64 }";
+    let input = "gen Test { value: i64 }";
     let file = Parser::new(input).parse_file().unwrap();
 
     for decl in &file.declarations {
@@ -328,7 +328,7 @@ fn impl_self_return() {
 
 #[test]
 fn pub_struct() {
-    let input = "gene Test { value: Int64 }";
+    let input = "gen Test { value: i64 }";
     let file = Parser::new(input).parse_file().unwrap();
 
     for decl in &file.declarations {
@@ -339,7 +339,7 @@ fn pub_struct() {
 
 #[test]
 fn pub_field() {
-    let input = "gene Test { value: Int64 }";
+    let input = "gen Test { value: i64 }";
     let file = Parser::new(input).parse_file().unwrap();
 
     for decl in &file.declarations {
@@ -355,8 +355,8 @@ fn pub_field() {
 #[test]
 fn multiple_genes() {
     let input = r#"
-gene A { x: Int64 }
-gene B { y: String }
+gen A { x: i64 }
+gen B { y: string }
     "#;
     let file = Parser::new(input).parse_file().unwrap();
 
@@ -377,7 +377,7 @@ gene B { y: String }
 #[test]
 fn codegen_reserved_word_field() {
     // If field name is Rust keyword, should be handled
-    let input = "gene Test { value: Int64 }";
+    let input = "gen Test { value: i64 }";
     let file = Parser::new(input).parse_file().unwrap();
 
     for decl in &file.declarations {
@@ -389,7 +389,7 @@ fn codegen_reserved_word_field() {
 
 #[test]
 fn codegen_long_name() {
-    let input = "gene VeryLongGeneNameThatIsStillValid { }";
+    let input = "gen VeryLongGeneNameThatIsStillValid { }";
     let file = Parser::new(input).parse_file().unwrap();
 
     for decl in &file.declarations {
@@ -404,7 +404,7 @@ fn codegen_long_name() {
 
 #[test]
 fn output_is_valid_rust_syntax() {
-    let input = "gene Test { value: Int64 }";
+    let input = "gen Test { value: i64 }";
     let file = Parser::new(input).parse_file().unwrap();
 
     for decl in &file.declarations {
@@ -418,7 +418,7 @@ fn output_is_valid_rust_syntax() {
 
 #[test]
 fn output_has_no_trailing_whitespace_issues() {
-    let input = "gene Test { }";
+    let input = "gen Test { }";
     let file = Parser::new(input).parse_file().unwrap();
 
     for decl in &file.declarations {

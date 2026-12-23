@@ -79,11 +79,11 @@ fn test_parse_mycelium_network() {
 #[test]
 fn test_nutrient_constraint() {
     let source = r#"
-        gene TestNutrient {
-            carbon: Float64 = 70.0
-            nitrogen: Float64 = 10.0
-            phosphorus: Float64 = 1.0
-            water: Float64 = 20.0
+        gen TestNutrient {
+            carbon: f64 = 70.0
+            nitrogen: f64 = 10.0
+            phosphorus: f64 = 1.0
+            water: f64 = 20.0
 
         }
 
@@ -102,8 +102,8 @@ docs {
 fn test_ecosystem_constraints() {
     let source = r#"
         system TestEcosystem {
-            state population: UInt64
-            state carrying_capacity: UInt64
+            state population: u64
+            state carrying_capacity: u64
 
         }
 

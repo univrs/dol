@@ -1005,7 +1005,7 @@ system production @ 1.0.0 {
 
 }
 
-exegesis {
+docs {
     Production system composition.
 
   all operations is logged
