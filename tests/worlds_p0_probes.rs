@@ -144,13 +144,14 @@ const HEAP_END: usize = 65536;
 // Item 1: pinned version
 // ---------------------------------------------------------------------------
 
-/// The report was written against 0.8.3; the probes keep running on every
-/// 0.8.x. 0.9.0 has breaking changes, so they need another look then.
+/// The report was written against 0.8.3. Re-checked for 0.9.0, whose
+/// breaking changes are in the source language: every other probe here
+/// still passes unchanged. Look again at the next minor version.
 #[test]
-fn p0_01_crate_is_dol_0_8() {
+fn p0_01_crate_is_dol_0_9() {
     assert_eq!(env!("CARGO_PKG_NAME"), "dol");
     assert_eq!(env!("CARGO_PKG_VERSION_MAJOR"), "0");
-    assert_eq!(env!("CARGO_PKG_VERSION_MINOR"), "8");
+    assert_eq!(env!("CARGO_PKG_VERSION_MINOR"), "9");
 }
 
 // ---------------------------------------------------------------------------

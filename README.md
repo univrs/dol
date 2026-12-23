@@ -10,11 +10,24 @@
 
 DOL is a declarative DSL for ontology-first development. You declare what a system *is* — genes (data shapes), traits (behaviours), rules (invariants), systems (compositions) and evolutions (version lineage), each with a `docs` block — and the toolchain parses, validates and generates code from it. The language also has functions, pattern matching, effects (`sex`) and meta-programming.
 
-This README describes **crate `dol` v0.8.5** (library name `metadol`). The syntax era is v0.8 "Clarity". For the current release notes see [CHANGELOG.md](CHANGELOG.md); for a line-by-line audit see [docs/DOL-STATUS-2026-11.md](docs/DOL-STATUS-2026-11.md) (a dated 2026-11-20 snapshot, partly reconciled 2026-11-26, before 0.8.3).
+This README describes **crate `dol` v0.9.0** (library name `metadol`). For the current release notes see [CHANGELOG.md](CHANGELOG.md); for a line-by-line audit see [docs/DOL-STATUS-2026-11.md](docs/DOL-STATUS-2026-11.md) (a dated 2026-11-20 snapshot, partly reconciled 2026-11-26, before 0.8.3).
 
 > **About "DOL 2.0".** Older docs call the language "DOL 2.0". That is a historical name for the generation of the language that added expressions (functions, `match`, lambdas, pipes, quote/eval, `sex` effects) on top of the original declarative DOL 1.x. It is not a version number and there is no separate DOL 2.0 specification. The only enforced version is the crate version.
 
 ---
+
+## What's new in 0.9.0: a cleaner language (breaking)
+
+0.9 removes what never did anything and what was spelled two ways. Run `dol-migrate 0.8-to-0.9 <path>` first: it rewrites what it can and lists what needs a person.
+
+- **Fields are `name: type`**, without `has`.
+- **Prose statements are errors** (`x has y`, `x is s`, `derives from`, `requires`, `each`, `all`, …). They compiled to nothing; the migrator moves their text into the `docs` block, and turns a trait's `x is s` into `fun is_s() -> bool`.
+- **A rule needs `holds` checks**: one without would compile to nothing.
+- **A `docs` block is required** on a gen, trait, rule, system and evo (by the validator; the WASM compiler does not require it).
+- **The 0.8 spellings are errors**: `gene`, `constraint`, `evolves`, `exegesis`, and `Int64`, `String`, `Bool`, `Void`, `List<T>`, `Optional<T>`, … Each error names the replacement.
+- **Lean 4**: `dol-check --verify` translates a file to Lean and checks that every law is proved.
+
+Details: [changelog](CHANGELOG.md#090---2026-12-23).
 
 ## What's new in 0.8.5
 
@@ -90,8 +103,8 @@ To use DOL as a library:
 
 ```toml
 [dependencies]
-dol = "0.8.5"                                          # parser, validator, codegen, transforms
-# dol = { version = "0.8.5", features = ["wasm-compile"] }  # + direct WASM compiler
+dol = "0.9.0"                                          # parser, validator, codegen, transforms
+# dol = { version = "0.9.0", features = ["wasm-compile"] }  # + direct WASM compiler
 ```
 
 The library is imported as `metadol`, not `dol`.
@@ -180,7 +193,7 @@ Use `parse_file_all` (or `metadol::parse_dol_file`, which also returns `module`/
 
 ---
 
-## The language (v0.9, unreleased)
+## The language (v0.9)
 
 ### Keywords
 
@@ -375,7 +388,7 @@ let optimized = pipeline.run_all(decls)?;
 
 ---
 
-## Component status (v0.8.5)
+## Component status (v0.9.0)
 
 | Component | Status | Notes |
 |-----------|--------|-------|
@@ -418,7 +431,7 @@ cargo test                             # default features
 cargo test --features cli,serde,wasm   # CLI and WASM, including doctests
 ```
 
-For 0.8.5, `cargo test --features cli,serde,wasm` ran 2,779 tests (including doctests) with 0 failures. These counts cover the root crate only. The crates under `crates/`, `apps/`, `llvm-backend/` and `benchmarks/` are not part of a Cargo workspace and are not built in CI.
+For 0.9.0, `cargo test --features cli,serde,wasm` ran 2,856 tests (including doctests) with 0 failures. These counts cover the root crate only. The crates under `crates/`, `apps/`, `llvm-backend/` and `benchmarks/` are not part of a Cargo workspace and are not built in CI.
 
 ---
 
@@ -426,7 +439,6 @@ For 0.8.5, `cargo test --features cli,serde,wasm` ran 2,779 tests (including doc
 
 None of the following exists yet:
 
-- v0.9: legacy keywords and type names become errors.
 - Type errors failing validation by default.
 - `Some`/`None`, `Ok`/`Err` and `?` in WASM; sized integers, `as` casts and imports between files (planned for 0.8.5).
 - Fixed arrays, records in every function, and joining strings in WASM.

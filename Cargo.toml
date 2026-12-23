@@ -1,6 +1,6 @@
 [package]
 name = "dol"
-version = "0.8.5"
+version = "0.9.0"
 edition = "2021"
 rust-version = "1.84"
 authors = ["Univrs <ardeshir.org@gmail.com>"]
