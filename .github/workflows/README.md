@@ -51,7 +51,7 @@ Comprehensive CI/CD pipeline for local-first WASM artifacts with performance bud
 Standard Rust CI pipeline with:
 - Code formatting (`cargo fmt`)
 - Linting (`cargo clippy`)
-- Cross-platform tests (Ubuntu, macOS, Windows)
+- Cross-platform tests (Ubuntu, Windows; macOS too on pushes to main and tags, not on pull requests)
 - Documentation build
 - Code coverage (Codecov)
 

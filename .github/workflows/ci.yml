@@ -119,7 +119,9 @@ jobs:
 
       matrix:
 
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macOS runs on pushes to main and tags, not on pull requests: hosted
+        # macOS arm64 runners often never pick a job up (see runner-retry.yml).
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
 
         rust: [stable, 1.84.0]
 
@@ -303,7 +305,8 @@ jobs:
 
       matrix:
 
-        os: [ubuntu-latest, macos-latest]
+        # macOS on pushes to main and tags only, as in `test` above.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
 
     steps:
 
