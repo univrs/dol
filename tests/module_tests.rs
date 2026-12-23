@@ -16,7 +16,7 @@ fn module_simple() {
 module container
 
 gen Point {
-    point has x: i64
+    x: i64
 }
 "#;
     let mut parser = Parser::new(input);
@@ -33,7 +33,7 @@ fn module_qualified_path() {
 module univrs.container.state
 
 gen State {
-    state has value
+    value: string
 }
 "#;
     let mut parser = Parser::new(input);
@@ -49,7 +49,7 @@ fn module_with_version() {
 module container @ 1.2.3
 
 gen Container {
-    container has id
+    id: string
 }
 "#;
     let mut parser = Parser::new(input);
@@ -72,7 +72,11 @@ fn use_local_simple() {
     let input = r#"
 use container
 
-gen Point { point has x }
+gen Point {  }
+
+docs {
+  point has x
+}
 "#;
     let mut parser = Parser::new(input);
     let file = parser.parse_file().expect("should parse");
@@ -90,7 +94,11 @@ fn use_local_qualified() {
     let input = r#"
 use container.state.Running
 
-gen Point { point has x }
+gen Point {  }
+
+docs {
+  point has x
+}
 "#;
     let mut parser = Parser::new(input);
     let file = parser.parse_file().expect("should parse");
@@ -106,7 +114,11 @@ fn use_local_glob() {
     let input = r#"
 use container.*
 
-gen Point { point has x }
+gen Point {  }
+
+docs {
+  point has x
+}
 "#;
     let mut parser = Parser::new(input);
     let file = parser.parse_file().expect("should parse");
@@ -121,7 +133,11 @@ fn use_local_named_items() {
     let input = r#"
 use container.{Container, State, Config}
 
-gen Point { point has x }
+gen Point {  }
+
+docs {
+  point has x
+}
 "#;
     let mut parser = Parser::new(input);
     let file = parser.parse_file().expect("should parse");
@@ -143,7 +159,11 @@ fn use_local_with_alias() {
     let input = r#"
 use container.{Container as C, State as S}
 
-gen Point { point has x }
+gen Point {  }
+
+docs {
+  point has x
+}
 "#;
     let mut parser = Parser::new(input);
     let file = parser.parse_file().expect("should parse");
@@ -166,7 +186,11 @@ fn use_module_alias() {
     let input = r#"
 use container.state as st
 
-gen Point { point has x }
+gen Point {  }
+
+docs {
+  point has x
+}
 "#;
     let mut parser = Parser::new(input);
     let file = parser.parse_file().expect("should parse");
@@ -185,7 +209,11 @@ fn pub_use_simple() {
     let input = r#"
 pub use container.Container
 
-gen Point { point has x }
+gen Point {  }
+
+docs {
+  point has x
+}
 "#;
     let mut parser = Parser::new(input);
     let file = parser.parse_file().expect("should parse");
@@ -200,7 +228,11 @@ fn pub_use_named() {
     let input = r#"
 pub use container.{Container, State}
 
-gen Point { point has x }
+gen Point {  }
+
+docs {
+  point has x
+}
 "#;
     let mut parser = Parser::new(input);
     let file = parser.parse_file().expect("should parse");
@@ -224,7 +256,11 @@ fn use_registry_simple() {
     let input = r#"
 use @univrs/std
 
-gen Point { point has x }
+gen Point {  }
+
+docs {
+  point has x
+}
 "#;
     let mut parser = Parser::new(input);
     let file = parser.parse_file().expect("should parse");
@@ -250,7 +286,11 @@ fn use_registry_with_subpath() {
     let input = r#"
 use @univrs/std.io.println
 
-gen Point { point has x }
+gen Point {  }
+
+docs {
+  point has x
+}
 "#;
     let mut parser = Parser::new(input);
     let file = parser.parse_file().expect("should parse");
@@ -272,7 +312,11 @@ fn use_registry_with_named_items() {
     let input = r#"
 use @univrs/http.{Request, Response}
 
-gen Point { point has x }
+gen Point {  }
+
+docs {
+  point has x
+}
 "#;
     let mut parser = Parser::new(input);
     let file = parser.parse_file().expect("should parse");
@@ -305,7 +349,11 @@ use container
 use lifecycle
 pub use @univrs/std.io
 
-gen Point { point has x }
+gen Point {  }
+
+docs {
+  point has x
+}
 "#;
     let mut parser = Parser::new(input);
     let file = parser.parse_file().expect("should parse");
@@ -346,8 +394,8 @@ use internal.helpers
 pub use state.{ContainerState, Running, Stopped}
 
 gen Container {
-    container has id: u64
-    container has name: string
+    id: u64
+    name: string
 }
 
 fun create(name: string) -> Container {
@@ -387,7 +435,11 @@ fn use_with_double_colon_separator() {
     let input = r#"
 use container::state::Running
 
-gen Point { point has x }
+gen Point {  }
+
+docs {
+  point has x
+}
 "#;
     let mut parser = Parser::new(input);
     let file = parser.parse_file().expect("should parse");
@@ -402,7 +454,11 @@ fn use_mixed_separators() {
     let input = r#"
 use container.state::config
 
-gen Point { point has x }
+gen Point {  }
+
+docs {
+  point has x
+}
 "#;
     let mut parser = Parser::new(input);
     let file = parser.parse_file().expect("should parse");

@@ -107,10 +107,7 @@ impl UsedImports {
     }
 
     /// Filter host functions to only those that are used
-    pub fn filter_used<'a>(
-        &self,
-        host_functions: &'a [HostFunction],
-    ) -> Vec<&'a HostFunction> {
+    pub fn filter_used<'a>(&self, host_functions: &'a [HostFunction]) -> Vec<&'a HostFunction> {
         host_functions
             .iter()
             .filter(|f| self.is_used(&f.name) || self.is_used(&f.import_name()))

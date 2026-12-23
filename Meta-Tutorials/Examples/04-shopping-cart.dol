@@ -33,6 +33,12 @@ gen ShoppingCart {
     }
 }
 
+docs {
+    A shopping cart that stays consistent across devices: items are an
+    add-wins set, so an item added on one device and removed on another
+    concurrently is kept.
+}
+
 gen CartItem {
     product_id: string
     quantity: i32 where quantity > 0

@@ -22,7 +22,7 @@ fn test_parse_crdt_immutable() {
     let input = r#"
 gen Message {
   @crdt(immutable)
-  has id: String
+  id: String
 }
 
 docs {
@@ -53,7 +53,7 @@ fn test_parse_crdt_lww() {
     let input = r#"
 gen Profile {
   @crdt(lww)
-  has display_name: String
+  display_name: String
 }
 
 docs {
@@ -79,7 +79,7 @@ fn test_parse_crdt_or_set() {
     let input = r#"
 gen Document {
   @crdt(or_set)
-  has tags: Set<String>
+  tags: Set<String>
 }
 
 docs {
@@ -105,7 +105,7 @@ fn test_parse_crdt_pn_counter() {
     let input = r#"
 gen Post {
   @crdt(pn_counter)
-  has likes: Int
+  likes: Int
 }
 
 docs {
@@ -131,7 +131,7 @@ fn test_parse_crdt_peritext() {
     let input = r#"
 gen RichDocument {
   @crdt(peritext)
-  has content: String
+  content: String
 }
 
 docs {
@@ -157,7 +157,7 @@ fn test_parse_crdt_rga() {
     let input = r#"
 gen TaskBoard {
   @crdt(rga)
-  has task_order: List<String>
+  task_order: List<String>
 }
 
 docs {
@@ -183,7 +183,7 @@ fn test_parse_crdt_mv_register() {
     let input = r#"
 gen Config {
   @crdt(mv_register)
-  has theme: String
+  theme: String
 }
 
 docs {
@@ -213,7 +213,7 @@ fn test_parse_crdt_with_single_option() {
     let input = r#"
 gen Profile {
   @crdt(lww, tie_break="actor_id")
-  has bio: String
+  bio: String
 }
 
 docs {
@@ -240,7 +240,7 @@ fn test_parse_crdt_with_multiple_options() {
     let input = r#"
 gen Counter {
   @crdt(pn_counter, min_value=0, max_value=100)
-  has count: Int
+  count: Int
 }
 
 docs {
@@ -268,7 +268,7 @@ fn test_parse_crdt_peritext_with_options() {
     let input = r#"
 gen Document {
   @crdt(peritext, formatting="full", max_length=1000000)
-  has content: String
+  content: String
 }
 
 docs {
@@ -300,16 +300,16 @@ fn test_parse_multiple_crdt_fields() {
     let input = r#"
 gen ChatMessage {
   @crdt(immutable)
-  has id: String
+  id: String
 
   @crdt(lww)
-  has author: String
+  author: String
 
   @crdt(peritext)
-  has content: String
+  content: String
 
   @crdt(or_set)
-  has reactions: Set<String>
+  reactions: Set<String>
 }
 
 docs {
@@ -378,7 +378,7 @@ docs {
 fn test_parse_field_without_crdt() {
     let input = r#"
 gen User {
-  has username: String
+  username: String
 }
 
 docs {
@@ -403,12 +403,12 @@ fn test_parse_mixed_crdt_and_non_crdt_fields() {
     let input = r#"
 gen Account {
   @crdt(immutable)
-  has id: String
+  id: String
 
-  has email: String
+  email: String
 
   @crdt(pn_counter)
-  has balance: Int
+  balance: Int
 }
 
 docs {
@@ -505,7 +505,7 @@ fn test_parse_crdt_with_whitespace() {
     let input = r#"
 gen Message {
   @crdt( immutable )
-  has id: String
+  id: String
 }
 
 docs {
@@ -531,7 +531,7 @@ gen Message {
     peritext,
     formatting="full"
   )
-  has content: String
+  content: String
 }
 
 docs {
@@ -559,22 +559,22 @@ fn test_parse_rfc001_chat_message_example() {
     let input = r#"
 gen message.chat {
   @crdt(immutable)
-  has id: Uuid
+  id: Uuid
 
   @crdt(immutable)
-  has created_at: Timestamp
+  created_at: Timestamp
 
   @crdt(lww)
-  has author: Identity
+  author: Identity
 
   @crdt(peritext, formatting="full", max_length=100000)
-  has content: RichText
+  content: RichText
 
   @crdt(or_set)
-  has reactions: Set<Reaction>
+  reactions: Set<Reaction>
 
   @crdt(lww)
-  has edited_at: Option<Timestamp>
+  edited_at: Option<Timestamp>
 }
 
 docs {
@@ -603,25 +603,25 @@ fn test_parse_rfc001_mutual_credit_example() {
     let input = r#"
 gen account.mutual_credit {
   @crdt(immutable)
-  has id: Uuid
+  id: Uuid
 
   @crdt(immutable)
-  has owner: Identity
+  owner: Identity
 
   @crdt(pn_counter, min_value=0)
-  has confirmed_balance: Int
+  confirmed_balance: Int
 
   @crdt(lww, min_value=0)
-  has local_escrow: Int
+  local_escrow: Int
 
   @crdt(pn_counter)
-  has pending_credits: Int
+  pending_credits: Int
 
   @crdt(or_set)
-  has transaction_history: Set<TransactionRef>
+  transaction_history: Set<TransactionRef>
 
   @crdt(lww)
-  has reputation_tier: ReputationTier
+  reputation_tier: ReputationTier
 }
 
 docs {

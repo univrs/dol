@@ -3,8 +3,6 @@ system bounded.counter @0.1.0 {
   requires counter.countable >= 0.0.1
   requires counter.bounds_valid >= 0.0.1
 
-  counter has persistence.strategy
-  counter has overflow.policy
 }
 
 docs {
@@ -21,4 +19,7 @@ docs {
   - overflow.policy: what happens at bounds (saturate, wrap, error)
 
   The @ version (0.1.0) follows semver: major.minor.patch.
+
+  counter has persistence.strategy
+  counter has overflow.policy
 }

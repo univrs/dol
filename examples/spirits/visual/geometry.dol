@@ -20,8 +20,8 @@ pub const SQRT3: f64 = 1.73205080756887729353
 // ============================================================================
 
 pub gen Point2D {
-    has x: f64
-    has y: f64
+    x: f64
+    y: f64
 
     fun distance_to(other: Point2D) -> f64 {
         let dx = other.x - this.x
@@ -54,8 +54,8 @@ pub gen Point2D {
 }
 
 pub gen Vector2D {
-    has x: f64
-    has y: f64
+    x: f64
+    y: f64
 
     fun length() -> f64 {
         return sqrt(this.x * this.x + this.y * this.y)
@@ -122,8 +122,8 @@ pub gen Vector2D {
 }
 
 pub gen Line2D {
-    has start: Point2D
-    has end: Point2D
+    start: Point2D
+    end: Point2D
 
     fun length() -> f64 {
         return this.start.distance_to(this.end)
@@ -154,12 +154,9 @@ pub gen Line2D {
 }
 
 pub gen Ray2D {
-    has origin: Point2D
-    has direction: Vector2D
+    origin: Point2D
+    direction: Vector2D
 
-    rule normalized_direction {
-        abs(this.direction.length() - 1.0) < 0.0001
-    }
 
     fun point_at(t: f64) -> Point2D {
         return Point2D {
@@ -171,12 +168,16 @@ pub gen Ray2D {
     docs {
         A ray with origin point and direction.
         Direction should be normalized.
+
+  rule normalized_direction {
+  abs(this.direction.length() - 1.0) < 0.0001
+  }
     }
 }
 
 pub gen Segment2D {
-    has p1: Point2D
-    has p2: Point2D
+    p1: Point2D
+    p2: Point2D
 
     fun to_line() -> Line2D {
         return Line2D { start: this.p1, end: this.p2 }
@@ -192,12 +193,9 @@ pub gen Segment2D {
 }
 
 pub gen Circle {
-    has center: Point2D
-    has radius: f64
+    center: Point2D
+    radius: f64
 
-    rule positive_radius {
-        this.radius > 0.0
-    }
 
     fun area() -> f64 {
         return PI * this.radius * this.radius
@@ -227,18 +225,19 @@ pub gen Circle {
 
     docs {
         A circle defined by center and radius.
+
+  rule positive_radius {
+  this.radius > 0.0
+  }
     }
 }
 
 pub gen Ellipse {
-    has center: Point2D
-    has radius_x: f64
-    has radius_y: f64
-    has rotation: f64
+    center: Point2D
+    radius_x: f64
+    radius_y: f64
+    rotation: f64
 
-    rule positive_radii {
-        this.radius_x > 0.0 && this.radius_y > 0.0
-    }
 
     fun area() -> f64 {
         return PI * this.radius_x * this.radius_y
@@ -266,18 +265,19 @@ pub gen Ellipse {
 
     docs {
         An ellipse with independent x/y radii and rotation.
+
+  rule positive_radii {
+  this.radius_x > 0.0 && this.radius_y > 0.0
+  }
     }
 }
 
 pub gen Arc {
-    has center: Point2D
-    has radius: f64
-    has start_angle: f64
-    has end_angle: f64
+    center: Point2D
+    radius: f64
+    start_angle: f64
+    end_angle: f64
 
-    rule positive_radius {
-        this.radius > 0.0
-    }
 
     fun angle_span() -> f64 {
         return this.end_angle - this.start_angle
@@ -297,13 +297,17 @@ pub gen Arc {
 
     docs {
         An arc of a circle defined by angle range.
+
+  rule positive_radius {
+  this.radius > 0.0
+  }
     }
 }
 
 pub gen Triangle {
-    has a: Point2D
-    has b: Point2D
-    has c: Point2D
+    a: Point2D
+    b: Point2D
+    c: Point2D
 
     fun area() -> f64 {
         // Shoelace formula

@@ -150,13 +150,10 @@ pub gen EasingFn {
 // ============================================================================
 
 pub gen Keyframe<T> {
-    has time: f64      // Time in seconds
-    has value: T       // Value at this keyframe
-    has easing: EasingFn  // Easing function to next keyframe
+    time: f64      // Time in seconds
+    value: T       // Value at this keyframe
+    easing: EasingFn  // Easing function to next keyframe
 
-    rule non_negative_time {
-        this.time >= 0.0
-    }
 
     docs {
         A single keyframe in an animation track.
@@ -167,6 +164,10 @@ pub gen Keyframe<T> {
         - easing: How to interpolate to the next keyframe
 
         Generic over T, which must implement Interpolatable.
+
+  rule non_negative_time {
+  this.time >= 0.0
+  }
     }
 }
 

@@ -5,8 +5,8 @@
 // (module `vudo`, `host_*`) is tracked by Spirit Hosting Plan H0.
 #![allow(deprecated)]
 
-use dol_codegen_wasm::{ImportEmitter, ImportTracker, UsedImports};
 use dol_abi::{standard_host_functions, HostFunctionCategory, IMPORT_MODULE};
+use dol_codegen_wasm::{ImportEmitter, ImportTracker, UsedImports};
 use walrus::Module;
 
 #[test]
@@ -23,10 +23,7 @@ fn test_full_import_pipeline() {
 
     // Filter to used functions
     let all_funcs = standard_host_functions();
-    let used_funcs: Vec<_> = used.filter_used(&all_funcs)
-        .into_iter()
-        .cloned()
-        .collect();
+    let used_funcs: Vec<_> = used.filter_used(&all_funcs).into_iter().cloned().collect();
     assert_eq!(used_funcs.len(), 3);
 
     // Emit imports

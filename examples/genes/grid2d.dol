@@ -5,13 +5,7 @@ gen Grid2D<T> {
   data: Array<T>
   stride: u64 = width * channels
 
-  rule valid_shape {
-    this.data.length == this.height * this.width * this.channels
-  }
 
-  rule positive_dimensions {
-    this.height > 0 && this.width > 0 && this.channels > 0
-  }
 
   fun at(row: u64, col: u64, channel: u64) -> T {
     let idx = row * this.stride + col * this.channels + channel
@@ -64,4 +58,11 @@ docs {
 
   GDL Blueprint Reference:
   Domain type in the three-pillar ontology: Domain (Omega) -> Grid -> Grid2D
+
+  rule valid_shape {
+  this.data.length == this.height * this.width * this.channels
+  }
+  rule positive_dimensions {
+  this.height > 0 && this.width > 0 && this.channels > 0
+  }
 }

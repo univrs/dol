@@ -31,7 +31,7 @@ module a @ 1.0.0
 use b.Thing
 
 gen AThing {
-    has b_ref: Thing
+    b_ref: Thing
 }
 "#;
 
@@ -41,7 +41,7 @@ module b @ 1.0.0
 use a.AThing
 
 gen Thing {
-    has a_ref: AThing
+    a_ref: AThing
 }
 "#;
 
@@ -73,7 +73,7 @@ module a @ 1.0.0
 use b.BThing
 
 gen AThing {
-    has b: BThing
+    b: BThing
 }
 "#;
 
@@ -83,7 +83,7 @@ module b @ 1.0.0
 use c.CThing
 
 gen BThing {
-    has c: CThing
+    c: CThing
 }
 "#;
 
@@ -93,7 +93,7 @@ module c @ 1.0.0
 use a.AThing
 
 gen CThing {
-    has a: AThing
+    a: AThing
 }
 "#;
 
@@ -114,7 +114,7 @@ module self_ref @ 1.0.0
 use self_ref.Thing
 
 gen Thing {
-    has value: i64
+    value: i64
 }
 "#;
 
@@ -136,7 +136,7 @@ module a @ 1.0.0
 use b.*
 
 gen AThing {
-    has data: i64
+    data: i64
 }
 "#;
 
@@ -146,7 +146,7 @@ module b @ 1.0.0
 use a.*
 
 gen BThing {
-    has data: i64
+    data: i64
 }
 "#;
 
@@ -171,7 +171,7 @@ mod diamond_deps {
 module d @ 1.0.0
 
 gen Shared {
-    has value: i64
+    value: i64
 }
 "#;
 
@@ -181,7 +181,7 @@ module b @ 1.0.0
 use d.Shared
 
 gen BType {
-    has shared: Shared
+    shared: Shared
 }
 "#;
 
@@ -191,7 +191,7 @@ module c @ 1.0.0
 use d.Shared
 
 gen CType {
-    has shared: Shared
+    shared: Shared
 }
 "#;
 
@@ -203,9 +203,9 @@ use c.CType
 use d.Shared
 
 gen AType {
-    has b: BType
-    has c: CType
-    has direct: Shared
+    b: BType
+    c: CType
+    direct: Shared
 }
 "#;
 
@@ -248,8 +248,8 @@ use b.BType
 use c.CType
 
 gen AType {
-    has b: BType
-    has c: CType
+    b: BType
+    c: CType
 }
 "#;
 
@@ -268,7 +268,7 @@ gen AType {
 module d @ 1.0.0
 
 pub gen Shared {
-    has value: i64
+    value: i64
 }
 "#;
 
@@ -278,7 +278,7 @@ module b @ 1.0.0
 pub use d.Shared
 
 gen BType {
-    has shared: Shared
+    shared: Shared
 }
 "#;
 
@@ -288,7 +288,7 @@ module c @ 1.0.0
 use b.Shared
 
 gen CType {
-    has shared: Shared
+    shared: Shared
 }
 "#;
 
@@ -381,12 +381,12 @@ module parent.child @ 1.0.0
 use parent.Thing
 
 gen Thing {
-    has local: i64
+    local: i64
 }
 
 gen Test {
-    has child_thing: Thing
-    has parent_thing: parent.Thing
+    child_thing: Thing
+    parent_thing: parent.Thing
 }
 "#;
 
@@ -483,7 +483,7 @@ pub use internal.{A as Alpha, B as Beta}
 module c @ 1.0.0
 
 pub gen Original {
-    has value: i64
+    value: i64
 }
 "#;
 
@@ -532,7 +532,7 @@ pub use internal.*
 module internal @ 1.0.0
 
 gen PrivateThing {
-    has secret: i64
+    secret: i64
 }
 "#;
 
@@ -1003,11 +1003,12 @@ system production @ 1.0.0 {
     requires physics >= 0.9.0
     requires chemistry >= 0.9.0
 
-    all operations is logged
 }
 
 exegesis {
     Production system composition.
+
+  all operations is logged
 }
 "#;
 

@@ -138,9 +138,9 @@ fn test_parse_and_validate_combined() {
 fn test_gene_declaration_structure() {
     let input = r#"
 gene container.exists {
-  container has identity
-  container has status
-  container has boundaries
+  identity: string
+  status: string
+  boundaries: string
 }
 
 exegesis {
@@ -167,11 +167,9 @@ fn test_trait_declaration_structure() {
 trait container.lifecycle {
   uses container.exists
 
-  container is created
-  container is running
-  container is stopped
-
-  each transition emits event
+  fun is_created() -> bool
+  fun is_running() -> bool
+  fun is_stopped() -> bool
 }
 
 exegesis {
@@ -194,9 +192,9 @@ exegesis {
 fn test_constraint_declaration_structure() {
     let input = r#"
 constraint container.integrity {
-  status matches declared
-  identity never changes
-  boundaries never expand
+  holds { true }
+  holds { true }
+  holds { true }
 }
 
 exegesis {
@@ -209,7 +207,7 @@ exegesis {
     match decl {
         metadol::Declaration::Constraint(constraint) => {
             assert_eq!(constraint.name, "container.integrity");
-            assert_eq!(constraint.statements.len(), 3);
+            assert_eq!(constraint.checks.len(), 3);
         }
         _ => panic!("Expected Constraint declaration"),
     }
@@ -221,8 +219,6 @@ fn test_system_declaration_structure() {
 system univrs.orchestrator @ 0.1.0 {
   requires container.lifecycle >= 0.0.2
   requires node.discovery >= 0.0.1
-
-  all operations is authenticated
 }
 
 exegesis {
@@ -246,8 +242,8 @@ exegesis {
 fn test_evolution_declaration_structure() {
     let input = r#"
 evolves container.lifecycle @ 0.0.2 > 0.0.1 {
-  adds container is paused
-  adds container is resumed
+  adds fun is_paused() -> bool
+  adds fun is_resumed() -> bool
   because "workload migration requires state preservation"
 }
 
@@ -277,7 +273,7 @@ exegesis {
 #[test]
 fn test_span_tracking() {
     let input = r#"gene test.span {
-  subject has property
+  property: string
 }
 
 exegesis {
@@ -297,8 +293,8 @@ exegesis {
 fn test_collect_identifiers() {
     let input = r#"
 gene container.exists {
-  container has identity
-  container has status
+  identity: string
+  status: string
 }
 
 exegesis {
@@ -310,7 +306,6 @@ exegesis {
     let ids = decl.collect_identifiers();
 
     assert!(ids.contains(&"container.exists".to_string()));
-    assert!(ids.contains(&"container".to_string()));
     assert!(ids.contains(&"identity".to_string()));
 }
 
@@ -339,7 +334,7 @@ exegesis { Error test. }
 fn test_validation_error_on_empty_exegesis() {
     let input = r#"
 gene test.empty {
-  subject has property
+  property: string
 }
 
 exegesis {
@@ -349,9 +344,8 @@ exegesis {
     let decl = parse_file(input).expect("Failed to parse");
     let result = validate(&decl);
 
-    // Empty exegesis should produce an error
-    assert!(result.is_valid());
-    assert!(result.has_warnings());
+    // An empty docs block is a missing one: an error from 0.9.
+    assert!(!result.is_valid());
 }
 
 // ============================================
@@ -366,12 +360,9 @@ trait container.full {
   uses identity.cryptographic
   uses network.core
 
-  container has runtime
-  container is initialized
-  container is active
-
-  each status change emits event
-  all operations is logged
+  runtime: string
+  fun is_initialized() -> bool
+  fun is_active() -> bool
 }
 
 exegesis {
@@ -394,9 +385,7 @@ system univrs.platform @ 1.0.0 {
   requires node.discovery >= 0.0.1
   requires cluster.membership >= 0.1.0
   requires auth.service >= 1.0.0
-
-  all requests is authenticated
-  all responses is encrypted
+  uses platform.audit
 }
 
 exegesis {
@@ -426,7 +415,7 @@ fn test_parse_with_extra_whitespace() {
 
 gene   container.exists   {
 
-  container    has    identity
+  identity    :    string
 
 }
 
@@ -459,9 +448,9 @@ fn test_parse_with_many_comments() {
 
 gene container.exists {
   // Property comment
-  container has identity // inline comment
+  identity: string // inline comment
   // Another comment
-  container has status
+  status: string
 }
 
 // Pre-exegesis comment
@@ -484,7 +473,7 @@ fn test_regression_qualified_identifier_parsing() {
     // Ensure deeply qualified identifiers parse correctly
     let input = r#"
 gene a.b.c.d.e {
-  subject has property
+  property: string
 }
 
 exegesis {
@@ -519,7 +508,7 @@ exegesis {
 fn test_regression_multiline_exegesis_preservation() {
     let input = r#"
 gene test.multiline {
-  subject has property
+  property: string
 }
 
 exegesis {

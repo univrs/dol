@@ -2,9 +2,6 @@
 // evolutions/identity.cryptographic.v0.0.2.dol
 
 evo identity.cryptographic @ 0.0.2 > 0.0.1 {
-  adds identity has rotation
-  adds identity is rotatable
-  deprecates identity is permanent
   because "security best practices require key rotation capabilities"
 }
 
@@ -29,4 +26,8 @@ docs {
   1. Add rotation capability to identity store
   2. Mark identities as rotatable with appropriate policies
   3. Remove "permanent" state references in application code
+
+  adds identity has rotation
+  adds identity is rotatable
+  deprecates identity is permanent
 }

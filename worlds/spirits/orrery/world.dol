@@ -4,8 +4,9 @@
 // build.rs reads this file with metadol and generates the Rust consts in
 // $OUT_DIR/world_dol.rs (module `orrery_spirit::world_dol`). Each `gen` whose
 // fields all have values becomes one Rust module of consts; a `gen` without
-// values is a shape (a component or record). Rules and the system are
-// descriptive. See worlds/spirits/world-dol for the rules.
+// values is a shape (a component or record). The system is
+// descriptive, and its laws are in its docs. See worlds/spirits/world-dol
+// for the rules that map this file to Rust.
 //
 // The genesis algorithm (hierarchy, seeded phases, asteroid placement) is
 // Rust in src/world.rs; it reads every number it uses from here. Changing a
@@ -270,29 +271,6 @@ docs {
   light; a weak cream directional fill light keeps the night side visible.
 }
 
-// ---- Laws -----------------------------------------------------------------
-
-rule orrery.genesis {
-  genesis requires tick
-  hierarchy never changes
-}
-
-docs {
-  The whole system is spawned on tick 1 by orrery.presim.genesis, from the
-  world RNG and the tables above, one fuel per entity. Afterwards only
-  spins and the avatar move: the hierarchy never changes.
-}
-
-rule orrery.deterministic {
-  state_hash matches replay
-}
-
-docs {
-  Integer only: the same genesis and movement run in orrery.wasm and in
-  headless replay, so the logged session reproduces its state hash bit for
-  bit. The camera never reaches authoritative state.
-}
-
 // ---- System ---------------------------------------------------------------
 
 system spirit.orrery @ 0.1.0 {
@@ -305,4 +283,16 @@ docs {
   hierarchy across sectors, a walking avatar and a God's-eye camera.
   Track A: the behaviour is Rust (worlds/spirits/orrery/src) on the shared
   Spirit runtime.
+
+  Laws. The behaviour is Rust, so DOL has no world state here to check
+  them with `holds`; the Rust code and its tests keep them:
+
+  orrery.genesis: the whole system is spawned on tick 1 by
+  orrery.presim.genesis, from the world RNG and the tables above, one fuel
+  per entity. Afterwards only spins and the avatar move: the hierarchy
+  never changes.
+
+  orrery.deterministic: integer only, so the same genesis and movement run
+  in orrery.wasm and in headless replay, and the logged session reproduces
+  its state hash bit for bit. The camera never reaches authoritative state.
 }

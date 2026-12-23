@@ -19,7 +19,7 @@
 //! let engine = SuggestionEngine::new();
 //! let dol_source = r#"
 //! gen user.profile {
-//!   user has name: String @crdt(lww)
+//!   @crdt(lww) name: String
 //! }
 //! "#;
 //!
@@ -188,7 +188,7 @@ impl SuggestionEngine {
                 title: "Add unique identifier field".to_string(),
                 description: "Every entity should have a unique identifier for referencing and deduplication".to_string(),
                 rationale: "Unique IDs enable entity references, deduplication, and distributed coordination".to_string(),
-                code_example: format!("  {} has id: String @crdt(immutable)", gen.name.split('.').next().unwrap_or("entity")),
+                code_example: "  @crdt(immutable) id: String".to_string(),
                 impact: "Enables proper entity management and referencing".to_string(),
             });
         }
@@ -197,7 +197,6 @@ impl SuggestionEngine {
     /// Suggests audit fields (created_at, updated_at).
     fn suggest_audit_fields(&self, gen: &Gen, suggestions: &mut Vec<Suggestion>) {
         let field_names: Vec<String> = self.extract_field_names(gen);
-        let entity = gen.name.split('.').next().unwrap_or("entity");
 
         let has_created = field_names.iter().any(|f| f.contains("created"));
         let has_updated = field_names.iter().any(|f| f.contains("updated"));
@@ -209,7 +208,7 @@ impl SuggestionEngine {
                 title: "Add creation timestamp".to_string(),
                 description: "Track when entities are created for audit and debugging".to_string(),
                 rationale: "Creation timestamps are essential for audit trails, debugging, and temporal queries".to_string(),
-                code_example: format!("  {} has created_at: i64 @crdt(immutable)", entity),
+                code_example: "  @crdt(immutable) created_at: i64".to_string(),
                 impact: "Enables temporal tracking and audit capabilities".to_string(),
             });
         }
@@ -223,7 +222,7 @@ impl SuggestionEngine {
                 rationale:
                     "Update timestamps help with cache invalidation, sync, and change tracking"
                         .to_string(),
-                code_example: format!("  {} has updated_at: i64 @crdt(lww)", entity),
+                code_example: "  @crdt(lww) updated_at: i64".to_string(),
                 impact: "Enables change tracking and cache management".to_string(),
             });
         }
@@ -231,8 +230,6 @@ impl SuggestionEngine {
 
     /// Suggests CRDT strategy improvements.
     fn suggest_crdt_improvements(&self, gen: &Gen, suggestions: &mut Vec<Suggestion>) {
-        let entity = gen.name.split('.').next().unwrap_or("entity");
-
         for stmt in &gen.statements {
             if let Statement::HasField(has_field) = stmt {
                 let property = &has_field.name;
@@ -254,7 +251,7 @@ impl SuggestionEngine {
                                 title: format!("Consider peritext for '{}' field", property),
                                 description: "Text fields benefit from character-level CRDTs for collaborative editing".to_string(),
                                 rationale: "Peritext preserves concurrent character-level edits, preventing last-write-wins overwrites".to_string(),
-                                code_example: format!("  {} has {}: String @crdt(peritext)", entity, property),
+                                code_example: format!("  @crdt(peritext) {}: String", property),
                                 impact: "Enables real-time collaborative editing without conflicts".to_string(),
                             });
                     }
@@ -273,7 +270,7 @@ impl SuggestionEngine {
                             title: format!("Use element-level CRDT for '{}' field", property),
                             description: "Collection fields should use element-level CRDTs instead of LWW".to_string(),
                             rationale: format!("LWW replaces entire collections, losing concurrent additions. {} tracks individual elements.", suggested_strategy),
-                            code_example: format!("  {} has {}: {} @crdt({})", entity, property, type_str, suggested_strategy),
+                            code_example: format!("  @crdt({}) {}: {}", suggested_strategy, property, type_str),
                             impact: "Preserves concurrent additions/removals to the collection".to_string(),
                         });
                     }
@@ -322,7 +319,6 @@ impl SuggestionEngine {
         suggestions: &mut Vec<Suggestion>,
     ) {
         let field_names: Vec<String> = self.extract_field_names(gen);
-        let entity = gen.name.split('.').next().unwrap_or("entity");
 
         if let Some(use_case) = &context.use_case {
             match use_case.as_str() {
@@ -334,7 +330,7 @@ impl SuggestionEngine {
                             title: "Add email field for user profile".to_string(),
                             description: "User profiles typically need email for authentication and communication".to_string(),
                             rationale: "Email is a standard field for user identification and contact".to_string(),
-                            code_example: format!("  {} has email: String @crdt(lww)", entity),
+                            code_example: "  @crdt(lww) email: String".to_string(),
                             impact: "Enables user authentication and communication".to_string(),
                         });
                     }
@@ -347,7 +343,7 @@ impl SuggestionEngine {
                         description: "Document editing benefits from version tracking".to_string(),
                         rationale: "Version numbers help with document history and rollback"
                             .to_string(),
-                        code_example: format!("  {} has version: i32 @crdt(pn_counter)", entity),
+                        code_example: "  @crdt(pn_counter) version: i32".to_string(),
                         impact: "Enables version history and change tracking".to_string(),
                     });
                 }
@@ -367,7 +363,7 @@ impl SuggestionEngine {
                 description: "Track entity ownership for access control".to_string(),
                 rationale: "Owner tracking is essential for authorization and access control"
                     .to_string(),
-                code_example: format!("  {} has owner_id: String @crdt(immutable)", entity),
+                code_example: "  @crdt(immutable) owner_id: String".to_string(),
                 impact: "Enables ownership-based access control".to_string(),
             });
         }
@@ -378,7 +374,6 @@ impl SuggestionEngine {
         gen.statements
             .iter()
             .filter_map(|stmt| match stmt {
-                Statement::Has { property, .. } => Some(property.clone()),
                 Statement::HasField(has_field) => Some(has_field.name.clone()),
                 _ => None,
             })
@@ -503,7 +498,7 @@ mod tests {
         let engine = SuggestionEngine::new();
         let source = r#"
 gen user.profile {
-  user has name: String @crdt(lww)
+  @crdt(lww) name: String
 }
 
 exegesis {
@@ -525,8 +520,8 @@ exegesis {
         let engine = SuggestionEngine::new();
         let source = r#"
 gen document.schema {
-  document has id: String @crdt(immutable)
-  document has content: String @crdt(peritext)
+  @crdt(immutable) id: String
+  @crdt(peritext) content: String
 }
 
 exegesis {
@@ -551,10 +546,10 @@ exegesis {
         // Good schema
         let good_source = r#"
 gen document.schema {
-  document has id: String @crdt(immutable)
-  document has content: String @crdt(peritext)
-  document has created_at: i64 @crdt(immutable)
-  document has updated_at: i64 @crdt(lww)
+  @crdt(immutable) id: String
+  @crdt(peritext) content: String
+  @crdt(immutable) created_at: i64
+  @crdt(lww) updated_at: i64
 }
 
 exegesis {
@@ -569,7 +564,7 @@ exegesis {
         // Poor schema
         let poor_source = r#"
 gen document.schema {
-  document has content: String @crdt(lww)
+  @crdt(lww) content: String
 }
 "#;
 

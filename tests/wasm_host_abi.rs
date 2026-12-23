@@ -429,9 +429,9 @@ sex fun bad() -> i64 {
 
 const MESSAGE_SOURCE: &str = r#"
 gen Message {
-    has body: string
-    has sent_at: u64
-    has id: u64
+    body: string
+    sent_at: u64
+    id: u64
 }
 
 docs { A broadcast message with a timestamp and id. }
@@ -614,8 +614,8 @@ sex fun spend(r: u64) -> i64 {
 fn gene_method_passes_own_string_field_to_host() {
     let source = r#"
 gen Note {
-    has text: string
-    has seq: u64
+    text: string
+    seq: u64
 
     sex fun publish() -> i64 {
         return host_network_broadcast(text)

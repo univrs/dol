@@ -389,11 +389,7 @@ impl DeclarativeMacro {
     /// Expands the macro with the given input.
     ///
     /// Tries each rule in order until one matches, then expands using that rule.
-    pub fn expand(
-        &self,
-        input: &[Expr],
-        hygiene: &mut HygieneContext,
-    ) -> MacroResult<Vec<Expr>> {
+    pub fn expand(&self, input: &[Expr], hygiene: &mut HygieneContext) -> MacroResult<Vec<Expr>> {
         hygiene.enter_expansion();
 
         for rule in &self.rules {
@@ -479,10 +475,7 @@ mod tests {
     fn test_template_metavar() {
         let template = MacroTemplate::metavar("x");
         let mut bindings = HashMap::new();
-        bindings.insert(
-            "x".to_string(),
-            MacroFragment::Ident("foo".to_string()),
-        );
+        bindings.insert("x".to_string(), MacroFragment::Ident("foo".to_string()));
 
         let mut hygiene = HygieneContext::new();
         let result = template.expand(&bindings, &mut hygiene);
@@ -541,10 +534,7 @@ mod tests {
     fn test_macro_guard() {
         let guard = MacroGuard::IsIdent("x".to_string());
         let mut bindings = HashMap::new();
-        bindings.insert(
-            "x".to_string(),
-            MacroFragment::Ident("foo".to_string()),
-        );
+        bindings.insert("x".to_string(), MacroFragment::Ident("foo".to_string()));
 
         assert!(guard.evaluate(&bindings));
     }
@@ -553,17 +543,11 @@ mod tests {
     fn test_macro_guard_equals() {
         let guard = MacroGuard::Equals("x".to_string(), "foo".to_string());
         let mut bindings = HashMap::new();
-        bindings.insert(
-            "x".to_string(),
-            MacroFragment::Ident("foo".to_string()),
-        );
+        bindings.insert("x".to_string(), MacroFragment::Ident("foo".to_string()));
 
         assert!(guard.evaluate(&bindings));
 
-        bindings.insert(
-            "x".to_string(),
-            MacroFragment::Ident("bar".to_string()),
-        );
+        bindings.insert("x".to_string(), MacroFragment::Ident("bar".to_string()));
         assert!(!guard.evaluate(&bindings));
     }
 }

@@ -2,11 +2,6 @@
 // genes/identity.cryptographic.dol
 
 gen identity.cryptographic {
-  identity has keypair
-  identity has signature
-  identity has public_key
-  identity has private_key
-  identity derives from ed25519 keypair
 }
 
 docs {
@@ -38,4 +33,10 @@ docs {
   This gen establishes the primitive from which all authentication,
   authorization, and trust relationships derive. Without cryptographic
   identity, no secure operations can occur in the Univrs platform.
+
+  identity has keypair
+  identity has signature
+  identity has public_key
+  identity has private_key
+  identity derives from ed25519 keypair
 }

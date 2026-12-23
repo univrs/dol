@@ -27,8 +27,8 @@
 //! let mut registry = SchemaRegistry::new();
 //! registry.load_schema(r#"
 //! gen user.profile {
-//!   user has name: String
-//!   user has age: Int32
+//!   name: String
+//!   age: Int32
 //! }
 //!
 //! exegesis { User profile schema }
@@ -124,8 +124,8 @@ pub mod schema_api;
 
 // Re-export commonly used types
 pub use crdt_introspection::{
-    ConflictResolution, CrdtError, CrdtFieldAnalysis, CrdtIntrospector, CrdtResult,
-    MergeSemantics, TypeCompatibility,
+    ConflictResolution, CrdtError, CrdtFieldAnalysis, CrdtIntrospector, CrdtResult, MergeSemantics,
+    TypeCompatibility,
 };
 pub use dynamic_load::{
     LoadError, LoadOptions, LoadResult, SchemaEvent, SchemaLoader, SchemaVersion,
@@ -147,21 +147,21 @@ mod integration_tests {
         let source = r#"
 gen chat.message {
   @crdt(immutable)
-  message has id: String
+  id: String
 
   @crdt(peritext)
-  message has content: String
+  content: String
 
   @crdt(or_set)
-  message has reactions: Set<String>
+  reactions: Set<String>
 }
 
 exegesis { Chat message with CRDT annotations }
 
 trait message.editable {
   uses chat.message
-  message is editable
-  message is versionable
+  fun is_editable() -> bool
+  fun is_versionable() -> bool
 }
 
 exegesis { Editable message trait }
@@ -203,7 +203,7 @@ exegesis { Editable message trait }
         let source = r#"
 gen counter {
   @crdt(pn_counter)
-  counter has value: Int32
+  value: Int32
 }
 
 exegesis { Counter }
@@ -226,13 +226,13 @@ exegesis { Counter }
     fn test_personal_data_query() {
         let source = r#"
 gen user.profile {
-  user has id: String
+  id: String
 
   @personal
-  user has email: String
+  email: String
 
   @personal
-  user has phone: String
+  phone: String
 }
 
 exegesis { User profile }

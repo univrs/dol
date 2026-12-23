@@ -194,9 +194,31 @@ fn is_copy_type(type_expr: &TypeExpr) -> bool {
     match type_expr {
         TypeExpr::Named(name) => matches!(
             name.as_str(),
-            "bool" | "Bool" | "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64"
-                | "f32" | "f64" | "Int" | "Int8" | "Int16" | "Int32" | "Int64" | "UInt"
-                | "UInt8" | "UInt16" | "UInt32" | "UInt64" | "Float" | "Float32" | "Float64"
+            "bool"
+                | "Bool"
+                | "i8"
+                | "i16"
+                | "i32"
+                | "i64"
+                | "u8"
+                | "u16"
+                | "u32"
+                | "u64"
+                | "f32"
+                | "f64"
+                | "Int"
+                | "Int8"
+                | "Int16"
+                | "Int32"
+                | "Int64"
+                | "UInt"
+                | "UInt8"
+                | "UInt16"
+                | "UInt32"
+                | "UInt64"
+                | "Float"
+                | "Float32"
+                | "Float64"
         ),
         _ => false,
     }
@@ -235,20 +257,18 @@ mod tests {
             visibility: Visibility::default(),
             name: "counter".to_string(),
             extends: None,
-            statements: vec![
-                Statement::HasField(Box::new(HasField {
-                    name: "value".to_string(),
-                    type_: TypeExpr::Named("i64".to_string()),
-                    default: None,
-                    constraint: None,
-                    crdt_annotation: Some(CrdtAnnotation {
-                        strategy: CrdtStrategy::PnCounter,
-                        options: vec![],
-                        span: Span::default(),
-                    }),
+            statements: vec![Statement::HasField(Box::new(HasField {
+                name: "value".to_string(),
+                type_: TypeExpr::Named("i64".to_string()),
+                default: None,
+                constraint: None,
+                crdt_annotation: Some(CrdtAnnotation {
+                    strategy: CrdtStrategy::PnCounter,
+                    options: vec![],
                     span: Span::default(),
-                })),
-            ],
+                }),
+                span: Span::default(),
+            }))],
             exegesis: "A counter".to_string(),
             span: Span::default(),
         };

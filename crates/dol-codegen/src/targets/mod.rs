@@ -7,11 +7,11 @@
 //! - Python
 //! - JSON Schema
 
+pub mod json_schema;
+pub mod python;
 pub mod rust;
 pub mod typescript;
 pub mod wit;
-pub mod python;
-pub mod json_schema;
 
 use crate::{CodegenContext, Result, Target};
 use dol::ast::DolFile;

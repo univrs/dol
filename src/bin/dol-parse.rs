@@ -542,9 +542,9 @@ fn print_declaration_summary(decl: &Declaration) {
         }
         Declaration::Constraint(c) => {
             println!(
-                "    {} constraint with {} rules",
+                "    {} rule with {} check(s)",
                 c.name.dimmed(),
-                c.statements.len()
+                c.checks.len()
             );
         }
         Declaration::System(s) => {

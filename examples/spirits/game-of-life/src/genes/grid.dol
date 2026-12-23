@@ -7,8 +7,9 @@ pub gen GridConfig {
   width: u32
   height: u32
   wrap_edges: bool
+  docs { Grid configuration with dimensions and edge wrapping. 
   rule valid_dims { this.width > 0 && this.height > 0 && this.width <= 1000 && this.height <= 1000 }
-  docs { Grid configuration with dimensions and edge wrapping. }
+}
 }
 
 pub gen Grid {
@@ -17,8 +18,9 @@ pub gen Grid {
   cells: Vec<Cell>
   generation: u64
   wrap_edges: bool
+  docs { The game board containing all cells. 
   rule valid_dims { this.width > 0 && this.height > 0 }
-  docs { The game board containing all cells. }
+}
 }
 
 pub fun default_config() -> GridConfig {

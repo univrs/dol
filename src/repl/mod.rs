@@ -809,51 +809,8 @@ trait StatementExt {
 impl StatementExt for crate::ast::Statement {
     fn to_dol_string(&self) -> String {
         match self {
-            crate::ast::Statement::Has {
-                subject, property, ..
-            } => {
-                format!("{} has {}", subject, property)
-            }
-            crate::ast::Statement::HasField(f) => {
-                // HasField has: name, type_, default, constraint, span
-                format!("has {}: {:?}", f.name, f.type_)
-            }
-            crate::ast::Statement::Is { subject, state, .. } => {
-                format!("{} is {}", subject, state)
-            }
-            crate::ast::Statement::DerivesFrom {
-                subject, origin, ..
-            } => {
-                format!("{} derives from {}", subject, origin)
-            }
-            crate::ast::Statement::Requires {
-                subject,
-                requirement,
-                ..
-            } => {
-                format!("{} requires {}", subject, requirement)
-            }
-            crate::ast::Statement::Uses { reference, .. } => {
-                format!("uses {}", reference)
-            }
-            crate::ast::Statement::Emits { action, event, .. } => {
-                format!("{} emits {}", action, event)
-            }
-            crate::ast::Statement::Matches {
-                subject, target, ..
-            } => {
-                format!("{} matches {}", subject, target)
-            }
-            crate::ast::Statement::Never {
-                subject, action, ..
-            } => {
-                format!("{} never {}", subject, action)
-            }
-            crate::ast::Statement::Quantified {
-                quantifier, phrase, ..
-            } => {
-                format!("{} {}", quantifier, phrase)
-            }
+            crate::ast::Statement::HasField(f) => format!("{}: {:?}", f.name, f.type_),
+            crate::ast::Statement::Uses { reference, .. } => format!("uses {}", reference),
             crate::ast::Statement::Function(_) => "// function".to_string(),
         }
     }
@@ -965,7 +922,7 @@ mod tests {
     #[test]
     fn test_repl_gene_declaration_legacy() {
         let mut repl = SpiritRepl::new();
-        let result = repl.eval("gene Point { has x: Int64\n has y: Int64 }");
+        let result = repl.eval("gene Point { x: Int64\n y: Int64 }");
         match result {
             Ok(EvalResult::Defined { name, kind, .. }) => {
                 assert_eq!(name, "Point");
@@ -979,7 +936,7 @@ mod tests {
     #[test]
     fn test_repl_gen_declaration_v080() {
         let mut repl = SpiritRepl::new();
-        let result = repl.eval("gen Point { has x: i64\n has y: i64 }");
+        let result = repl.eval("gen Point { x: i64\n y: i64 }");
         match result {
             Ok(EvalResult::Defined { name, kind, .. }) => {
                 assert_eq!(name, "Point");
@@ -993,7 +950,7 @@ mod tests {
     #[test]
     fn test_repl_gene_with_float_fields() {
         let mut repl = SpiritRepl::new();
-        let result = repl.eval("gen Vector2D { has dx: f64\n has dy: f64 }");
+        let result = repl.eval("gen Vector2D { dx: f64\n dy: f64 }");
         match result {
             Ok(EvalResult::Defined { name, kind, .. }) => {
                 assert_eq!(name, "Vector2D");
@@ -1039,7 +996,7 @@ mod tests {
         let mut repl = SpiritRepl::new();
 
         // First define a gene
-        let _ = repl.eval("gen Point { has x: i64\n has y: i64 }");
+        let _ = repl.eval("gen Point { x: i64\n y: i64 }");
 
         // Then define a function that uses the gene
         let result =
@@ -1059,7 +1016,7 @@ mod tests {
     #[test]
     fn test_repl_trait_declaration() {
         let mut repl = SpiritRepl::new();
-        let result = repl.eval("trait Addable { has value: i64 }");
+        let result = repl.eval("trait Addable { value: i64 }");
         match result {
             Ok(EvalResult::Defined { name, kind, .. }) => {
                 assert_eq!(name, "Addable");
@@ -1075,8 +1032,8 @@ mod tests {
     #[test]
     fn test_repl_list_declarations() {
         let mut repl = SpiritRepl::new();
-        repl.eval("gen Point { has x: i64 }").unwrap();
-        repl.eval("gen Circle { has radius: i64 }").unwrap();
+        repl.eval("gen Point { x: i64 }").unwrap();
+        repl.eval("gen Circle { radius: i64 }").unwrap();
 
         let result = repl.eval(":list");
         match result {
@@ -1093,11 +1050,11 @@ mod tests {
         let mut repl = SpiritRepl::new();
 
         // Define Point
-        repl.eval("gen Point { has x: i64 }").unwrap();
+        repl.eval("gen Point { x: i64 }").unwrap();
         assert_eq!(repl.declarations().len(), 1);
 
         // Redefine Point with different fields
-        let result = repl.eval("gen Point { has x: i64\n has y: i64 }");
+        let result = repl.eval("gen Point { x: i64\n y: i64 }");
         match result {
             Ok(EvalResult::Defined { message, .. }) => {
                 assert!(message.contains("Redefined"));
@@ -1113,8 +1070,8 @@ mod tests {
     #[test]
     fn test_repl_clear() {
         let mut repl = SpiritRepl::new();
-        repl.eval("gen Point { has x: i64 }").unwrap();
-        repl.eval("gen Circle { has r: i64 }").unwrap();
+        repl.eval("gen Point { x: i64 }").unwrap();
+        repl.eval("gen Circle { r: i64 }").unwrap();
         assert_eq!(repl.declarations().len(), 2);
 
         let result = repl.eval(":clear");
@@ -1125,7 +1082,7 @@ mod tests {
     #[test]
     fn test_repl_reset_alias() {
         let mut repl = SpiritRepl::new();
-        repl.eval("gen Point { has x: i64 }").unwrap();
+        repl.eval("gen Point { x: i64 }").unwrap();
 
         let result = repl.eval(":reset");
         assert!(matches!(result, Ok(EvalResult::Message(_))));
@@ -1137,7 +1094,7 @@ mod tests {
     #[test]
     fn test_repl_type_gene() {
         let mut repl = SpiritRepl::new();
-        repl.eval("gen Point { has x: i64\n has y: i64 }").unwrap();
+        repl.eval("gen Point { x: i64\n y: i64 }").unwrap();
 
         let result = repl.eval(":type Point");
         match result {
@@ -1172,7 +1129,7 @@ mod tests {
     #[test]
     fn test_repl_type_alias() {
         let mut repl = SpiritRepl::new();
-        repl.eval("gen Point { has x: i64 }").unwrap();
+        repl.eval("gen Point { x: i64 }").unwrap();
 
         let result = repl.eval(":t Point");
         assert!(matches!(result, Ok(EvalResult::TypeInfo(_))));
@@ -1197,8 +1154,8 @@ mod tests {
     #[test]
     fn test_repl_history() {
         let mut repl = SpiritRepl::new();
-        repl.eval("gen Point { has x: i64 }").unwrap();
-        repl.eval("gen Circle { has r: i64 }").unwrap();
+        repl.eval("gen Point { x: i64 }").unwrap();
+        repl.eval("gen Circle { r: i64 }").unwrap();
 
         assert_eq!(repl.history().len(), 2);
         assert!(repl.history()[0].contains("Point"));
@@ -1208,7 +1165,7 @@ mod tests {
     #[test]
     fn test_repl_history_command() {
         let mut repl = SpiritRepl::new();
-        repl.eval("gen Point { has x: i64 }").unwrap();
+        repl.eval("gen Point { x: i64 }").unwrap();
 
         let result = repl.eval(":history");
         match result {
@@ -1278,7 +1235,7 @@ mod tests {
     #[test]
     fn test_repl_shake_with_declarations() {
         let mut repl = SpiritRepl::new();
-        repl.eval("gen Point { has x: i64 }").unwrap();
+        repl.eval("gen Point { x: i64 }").unwrap();
         repl.eval("pub fun test() -> i64 { let p = Point { x: 10 }\n p.x }")
             .unwrap();
 
@@ -1331,7 +1288,7 @@ mod tests {
     #[test]
     fn test_repl_wasm_gene_constructor() {
         let mut repl = SpiritRepl::new();
-        repl.eval("gen Point { has x: i64\n has y: i64 }").unwrap();
+        repl.eval("gen Point { x: i64\n y: i64 }").unwrap();
         repl.eval("pub fun test() -> i64 { let p = Point { x: 10, y: 20 }\n p.x }")
             .unwrap();
 
@@ -1355,8 +1312,7 @@ mod tests {
     #[test]
     fn test_repl_wasm_float_operations() {
         let mut repl = SpiritRepl::new();
-        repl.eval("gen Vector2D { has dx: f64\n has dy: f64 }")
-            .unwrap();
+        repl.eval("gen Vector2D { dx: f64\n dy: f64 }").unwrap();
         repl.eval(
             "pub fun magnitude() -> f64 { let v = Vector2D { dx: 3.0, dy: 4.0 }\n v.dx + v.dy }",
         )
@@ -1446,7 +1402,7 @@ mod tests {
     #[test]
     fn test_repl_expression_with_gene_field_access() {
         let mut repl = SpiritRepl::new();
-        repl.eval("gen Point { has x: i64\n has y: i64 }").unwrap();
+        repl.eval("gen Point { x: i64\n y: i64 }").unwrap();
 
         // Define a function that creates and accesses gene field
         // (inline constructor field access requires type inference)
@@ -1468,7 +1424,7 @@ mod tests {
     #[test]
     fn test_repl_wasm_feature_disabled() {
         let mut repl = SpiritRepl::new();
-        repl.eval("gen Point { has x: i64 }").unwrap();
+        repl.eval("gen Point { x: i64 }").unwrap();
 
         let result = repl.eval(":wasm");
         assert!(matches!(result, Err(ReplError::Feature(_))));
@@ -1521,8 +1477,8 @@ mod tests {
     #[test]
     fn test_repl_declarations_accessor() {
         let mut repl = SpiritRepl::new();
-        repl.eval("gen Point { has x: i64 }").unwrap();
-        repl.eval("gen Circle { has r: i64 }").unwrap();
+        repl.eval("gen Point { x: i64 }").unwrap();
+        repl.eval("gen Circle { r: i64 }").unwrap();
 
         let decls = repl.declarations();
         assert_eq!(decls.len(), 2);
@@ -1531,7 +1487,7 @@ mod tests {
     #[test]
     fn test_repl_history_accessor() {
         let mut repl = SpiritRepl::new();
-        repl.eval("gen Point { has x: i64 }").unwrap();
+        repl.eval("gen Point { x: i64 }").unwrap();
 
         let history = repl.history();
         assert_eq!(history.len(), 1);

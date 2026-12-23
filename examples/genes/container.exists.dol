@@ -2,11 +2,6 @@
 // genes/container.exists.dol
 
 gen container.exists {
-  container has identity
-  container has status
-  container has boundaries
-  container has resources
-  container has image
 }
 
 docs {
@@ -29,4 +24,10 @@ docs {
   
   Image: The container's filesystem derives from an OCI-compliant image.
   The image is immutable; runtime changes use copy-on-write layers.
+
+  container has identity
+  container has status
+  container has boundaries
+  container has resources
+  container has image
 }

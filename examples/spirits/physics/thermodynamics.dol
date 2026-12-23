@@ -36,7 +36,7 @@ docs {
 }
 
 pub gen Phase {
-    has state: string
+    state: string
 }
 
 docs {
@@ -76,14 +76,14 @@ docs {
 }
 
 pub gen ThermodynamicState {
-    has temperature: f64
-    has pressure: f64
-    has volume: f64
-    has entropy: f64
-    has internal_energy: f64
-    has enthalpy: f64
-    has gibbs_free_energy: f64
-    has phase: Phase
+    temperature: f64
+    pressure: f64
+    volume: f64
+    entropy: f64
+    internal_energy: f64
+    enthalpy: f64
+    gibbs_free_energy: f64
+    phase: Phase
 }
 
 docs {
@@ -91,14 +91,14 @@ docs {
 }
 
 pub gen IdealGas {
-    has temperature: f64
-    has pressure: f64
-    has volume: f64
-    has moles: f64
-    has gas_constant: f64
-    has molar_mass: f64
-    has cv: f64
-    has cp: f64
+    temperature: f64
+    pressure: f64
+    volume: f64
+    moles: f64
+    gas_constant: f64
+    molar_mass: f64
+    cv: f64
+    cp: f64
 }
 
 docs {
@@ -106,10 +106,10 @@ docs {
 }
 
 pub gen PhaseTransition {
-    has initial_phase: Phase
-    has final_phase: Phase
-    has transition_temperature: f64
-    has latent_heat: f64
+    initial_phase: Phase
+    final_phase: Phase
+    transition_temperature: f64
+    latent_heat: f64
 }
 
 docs {
@@ -117,11 +117,11 @@ docs {
 }
 
 pub gen HeatTransfer {
-    has rate: f64
-    has temperature_difference: f64
-    has thermal_conductivity: f64
-    has area: f64
-    has thickness: f64
+    rate: f64
+    temperature_difference: f64
+    thermal_conductivity: f64
+    area: f64
+    thickness: f64
 }
 
 docs {
@@ -129,12 +129,12 @@ docs {
 }
 
 pub gen HeatEngine {
-    has hot_reservoir_temp: f64
-    has cold_reservoir_temp: f64
-    has heat_in: f64
-    has work_out: f64
-    has heat_out: f64
-    has efficiency: f64
+    hot_reservoir_temp: f64
+    cold_reservoir_temp: f64
+    heat_in: f64
+    work_out: f64
+    heat_out: f64
+    efficiency: f64
 }
 
 docs {
@@ -142,11 +142,11 @@ docs {
 }
 
 pub gen CarnotStep {
-    has step_type: string
-    has initial_state: ThermodynamicState
-    has final_state: ThermodynamicState
-    has heat_transferred: f64
-    has work_done: f64
+    step_type: string
+    initial_state: ThermodynamicState
+    final_state: ThermodynamicState
+    heat_transferred: f64
+    work_done: f64
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════

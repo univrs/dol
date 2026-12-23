@@ -29,6 +29,11 @@ gen CollaborativeDoc {
     }
 }
 
+docs {
+    A document several people edit at once: an immutable id, a last-writer-wins
+    title, Peritext rich-text content, and add-wins sets for collaborators.
+}
+
 gen Comment {
     author: string
     content: string

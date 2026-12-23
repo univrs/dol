@@ -495,12 +495,12 @@ mod parser_declarations {
 
     #[test]
     fn decl_gene_with_has() {
-        assert!(parses_decl("gene Container { has id: UInt64 }"));
+        assert!(parses_decl("gene Container { id: UInt64 }"));
     }
 
     #[test]
     fn decl_gene_multi_fields() {
-        assert!(parses_decl("gene Point { has x: Float64 has y: Float64 }"));
+        assert!(parses_decl("gene Point { x: Float64 y: Float64 }"));
     }
 
     // Function declarations
@@ -642,9 +642,7 @@ mod codegen_smoke {
 
     #[test]
     fn codegen_gene_with_fields() {
-        assert!(generates_code(
-            "gene Point { has x: Float64 has y: Float64 }"
-        ));
+        assert!(generates_code("gene Point { x: Float64 y: Float64 }"));
     }
 
     #[test]

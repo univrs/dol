@@ -1,17 +1,18 @@
+sex var VALUE: i64 = 0
+sex var MINIMUM: i64 = 0
+sex var MAXIMUM: i64 = 100
+
 rule counter.bounds_valid {
-  value never overflows
-  value never underflows
-  bounds never inverted
+  holds { MINIMUM <= VALUE && VALUE <= MAXIMUM }
+  holds { MINIMUM <= MAXIMUM }
 }
 
 docs {
-  The counter.bounds_valid rule ensures the counter state is
-  always valid. Three invariants must hold:
+  The counter state is always valid. Two checks run in the world after
+  every committed tick:
 
-  1. value >= minimum: can't go below the lower bound
-  2. value <= maximum: can't exceed the upper bound
-  3. minimum <= maximum: bounds must be sensible
+  1. MINIMUM <= VALUE <= MAXIMUM: the value stays inside its bounds.
+  2. MINIMUM <= MAXIMUM: the bounds make sense.
 
-  Constraints are checked after every operation. If violated, the
-  operation must be rejected or the system is in an invalid state.
+  A broken check is logged as a rule-failure event for that tick.
 }

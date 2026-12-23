@@ -26,10 +26,7 @@ impl TestHarness {
     }
 
     /// Runs fundamental property tests (commutativity, associativity, idempotency)
-    pub fn test_fundamental_properties<T>(
-        &self,
-        states: Vec<T>,
-    ) -> TestResult<TestReport>
+    pub fn test_fundamental_properties<T>(&self, states: Vec<T>) -> TestResult<TestReport>
     where
         T: Mergeable,
     {
@@ -47,9 +44,7 @@ impl TestHarness {
             for j in 0..states.len() {
                 for k in 0..states.len() {
                     let results = PropertyTestSuite::<T>::test_fundamental_properties(
-                        &states[i],
-                        &states[j],
-                        &states[k],
+                        &states[i], &states[j], &states[k],
                     );
 
                     for (property, result) in results {
@@ -79,10 +74,7 @@ impl TestHarness {
     }
 
     /// Runs convergence tests with random operations
-    pub fn test_convergence<T, Op>(
-        &self,
-        operations: Vec<Op>,
-    ) -> TestResult<TestReport>
+    pub fn test_convergence<T, Op>(&self, operations: Vec<Op>) -> TestResult<TestReport>
     where
         T: Mergeable + Operable<Op> + Default,
         Op: Clone,
@@ -124,10 +116,7 @@ impl TestHarness {
                     report.record_failure(PropertyViolation {
                         property: "convergence".to_string(),
                         strategy: "general".to_string(),
-                        details: format!(
-                            "Replicas {} and {} did not converge after merge",
-                            i, j
-                        ),
+                        details: format!("Replicas {} and {} did not converge after merge", i, j),
                         reproducer: None,
                     });
                 }
@@ -321,7 +310,9 @@ mod tests {
         let harness = TestHarness::default_config();
         let operations = vec![Inc, Inc, Inc];
 
-        let report = harness.test_convergence::<SimpleCounter, Inc>(operations).unwrap();
+        let report = harness
+            .test_convergence::<SimpleCounter, Inc>(operations)
+            .unwrap();
         assert!(report.passed > 0);
     }
 

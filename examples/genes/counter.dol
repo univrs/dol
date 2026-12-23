@@ -1,8 +1,4 @@
 gen counter.state {
-  counter has value
-  counter has minimum
-  counter has maximum
-  counter derives from initialization
 }
 
 docs {
@@ -17,4 +13,9 @@ docs {
 
   The "derives from" pattern indicates that the initial state comes from
   some configuration or initialization source.
+
+  counter has value
+  counter has minimum
+  counter has maximum
+  counter derives from initialization
 }

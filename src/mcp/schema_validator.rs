@@ -20,7 +20,7 @@
 //! let validator = SchemaValidator::new();
 //! let dol_source = r#"
 //! gen document.schema {
-//!   document has content: String @crdt(lww)
+//!   @crdt(lww) content: String
 //! }
 //! "#;
 //!
@@ -388,7 +388,6 @@ impl SchemaValidator {
             .statements
             .iter()
             .filter_map(|stmt| match stmt {
-                Statement::Has { property, .. } => Some(property.clone()),
                 Statement::HasField(has_field) => Some(has_field.name.clone()),
                 _ => None,
             })
@@ -402,7 +401,7 @@ impl SchemaValidator {
                 location: "schema".to_string(),
                 message: "Schema lacks an 'id' field for unique identification".to_string(),
                 suggestion: Some("Add an immutable 'id' field".to_string()),
-                fix_example: Some("has id: String @crdt(immutable)".to_string()),
+                fix_example: Some("@crdt(immutable) id: String".to_string()),
             });
         }
 
@@ -418,8 +417,7 @@ impl SchemaValidator {
                 message: "Schema lacks timestamp fields for audit trail".to_string(),
                 suggestion: Some("Add created_at and updated_at fields".to_string()),
                 fix_example: Some(
-                    "has created_at: i64 @crdt(immutable)\nhas updated_at: i64 @crdt(lww)"
-                        .to_string(),
+                    "@crdt(immutable) created_at: i64\n@crdt(lww) updated_at: i64".to_string(),
                 ),
             });
         }
@@ -540,7 +538,7 @@ mod tests {
         let validator = SchemaValidator::new();
         let source = r#"
 gen document.schema {
-  document has content: String @crdt(lww)
+  @crdt(lww) content: String
 }
 
 exegesis {
@@ -581,7 +579,7 @@ exegesis {
         let validator = SchemaValidator::new();
         let source = r#"
 gen user.schema {
-  user has id: String @crdt(immutable)
+  @crdt(immutable) id: String
 }
 "#;
 

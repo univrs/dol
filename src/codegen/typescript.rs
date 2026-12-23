@@ -193,7 +193,7 @@ impl TypeScriptCodegen {
             })
             .collect();
 
-        // Extract methods from "is" statements
+        // Method signatures from the trait's `fun` declarations
         let methods = self.extract_methods(&trait_decl.statements);
 
         let mut output = String::new();
@@ -215,10 +215,9 @@ impl TypeScriptCodegen {
         }
 
         // Generate method signatures
-        for (method_name, return_type) in &methods {
+        for (method_name, params, return_type) in &methods {
             let ts_method = to_camel_case(method_name);
-            output.push_str(&format!("  /** Get the {} state. */\n", method_name));
-            output.push_str(&format!("  {ts_method}(): {return_type};\n"));
+            output.push_str(&format!("  {ts_method}({params}): {return_type};\n"));
         }
 
         output.push_str("}\n");
@@ -226,43 +225,16 @@ impl TypeScriptCodegen {
         output
     }
 
-    /// Generate a TypeScript type guard from a rule declaration.
+    /// A rule as TypeScript: its docs only. Its `holds { … }` checks run
+    /// over world state inside the world, which TypeScript does not model,
+    /// so no validator is generated that could only pretend to check.
     fn generate_constraint(&self, constraint: &Rule) -> String {
-        let mut output = String::new();
-
-        // JSDoc comment from exegesis
-        output.push_str(&self.format_jsdoc(&constraint.exegesis));
-
-        // Export keyword
-        let export = if self.is_public() { "export " } else { "" };
-
-        // Type guard function
+        let mut output = self.format_jsdoc(&constraint.exegesis);
         output.push_str(&format!(
-            "{export}function validate{}<T>(value: T): boolean {{\n",
-            to_pascal_case(&constraint.name)
+            "// rule {}: {} check(s), run in the world after each tick\n",
+            constraint.name,
+            constraint.checks.len()
         ));
-
-        // Generate constraint checks from statements
-        for stmt in &constraint.statements {
-            match stmt {
-                Statement::Matches {
-                    subject, target, ..
-                } => {
-                    output.push_str(&format!("  // {subject} matches {target}\n"));
-                }
-                Statement::Never {
-                    subject, action, ..
-                } => {
-                    output.push_str(&format!("  // {subject} never {action}\n"));
-                }
-                _ => {}
-            }
-        }
-
-        output.push_str("  // Implement validation logic based on the constraint rules above\n");
-        output.push_str("  return true;\n");
-        output.push_str("}\n");
-
         output
     }
 
@@ -320,15 +292,15 @@ impl TypeScriptCodegen {
             output.push_str(" * Additions:\n");
             for addition in &evolution.additions {
                 match addition {
-                    Statement::Has {
-                        subject, property, ..
-                    } => {
-                        output.push_str(&format!(" * - {} has {}\n", subject, property));
+                    Statement::HasField(field) => {
+                        output.push_str(&format!(" * - field {}\n", field.name));
                     }
-                    Statement::Is { subject, state, .. } => {
-                        output.push_str(&format!(" * - {} is {}\n", subject, state));
+                    Statement::Function(func) => {
+                        output.push_str(&format!(" * - fun {}\n", func.name));
                     }
-                    _ => {}
+                    Statement::Uses { reference, .. } => {
+                        output.push_str(&format!(" * - uses {}\n", reference));
+                    }
                 }
             }
         }
@@ -345,15 +317,11 @@ impl TypeScriptCodegen {
         output
     }
 
-    /// Extract fields from "has" statements, in source order.
-    ///
-    /// Typed fields (`has x: T`) map their type; untyped `subject has x`
-    /// properties carry no type and become `unknown`.
+    /// Extract fields, in source order.
     fn extract_fields(&self, statements: &[Statement]) -> Vec<(String, String)> {
         statements
             .iter()
             .filter_map(|stmt| match stmt {
-                Statement::Has { property, .. } => Some((property.clone(), "unknown".to_string())),
                 Statement::HasField(field) => {
                     Some((field.name.clone(), Self::map_type_expr(&field.type_)))
                 }
@@ -362,17 +330,32 @@ impl TypeScriptCodegen {
             .collect()
     }
 
-    /// Extract methods from "is" statements.
-    fn extract_methods(&self, statements: &[Statement]) -> Vec<(String, String)> {
+    /// Method signatures from `fun` declarations: name, parameter list
+    /// and return type.
+    fn extract_methods(&self, statements: &[Statement]) -> Vec<(String, String, String)> {
         statements
             .iter()
-            .filter_map(|stmt| {
-                if let Statement::Is { state, .. } = stmt {
-                    // "is" statements map to boolean methods
-                    Some((state.clone(), "boolean".to_string()))
-                } else {
-                    None
+            .filter_map(|stmt| match stmt {
+                Statement::Function(func) => {
+                    let params = func
+                        .params
+                        .iter()
+                        .map(|p| {
+                            format!(
+                                "{}: {}",
+                                to_camel_case(&p.name),
+                                Self::map_type_expr(&p.type_ann)
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let ret = func
+                        .return_type
+                        .as_ref()
+                        .map_or_else(|| "void".to_string(), Self::map_type_expr);
+                    Some((func.name.clone(), params, ret))
                 }
+                _ => None,
             })
             .collect()
     }
@@ -574,16 +557,14 @@ mod tests {
             name: "container.exists".to_string(),
             extends: None,
             statements: vec![
-                Statement::Has {
-                    subject: "container".to_string(),
-                    property: "id".to_string(),
-                    span: Span::default(),
-                },
-                Statement::Has {
-                    subject: "container".to_string(),
-                    property: "image".to_string(),
-                    span: Span::default(),
-                },
+                Statement::HasField(Box::new(crate::ast::HasField::new(
+                    "id".to_string(),
+                    crate::ast::TypeExpr::Named("string".to_string()),
+                ))),
+                Statement::HasField(Box::new(crate::ast::HasField::new(
+                    "image".to_string(),
+                    crate::ast::TypeExpr::Named("string".to_string()),
+                ))),
             ],
             exegesis: "A container is the fundamental unit.".to_string(),
             span: Span::default(),
@@ -592,8 +573,8 @@ mod tests {
         let code = TypeScriptCodegen::generate(&Declaration::Gene(gene));
 
         assert!(code.contains("export interface ContainerExists"));
-        assert!(code.contains("id: unknown;"));
-        assert!(code.contains("image: unknown;"));
+        assert!(code.contains("id: string;"), "{code}");
+        assert!(code.contains("image: string;"), "{code}");
     }
 
     #[test]
@@ -607,11 +588,10 @@ mod tests {
                     reference: "container.exists".to_string(),
                     span: Span::default(),
                 },
-                Statement::Is {
-                    subject: "container".to_string(),
-                    state: "created".to_string(),
-                    span: Span::default(),
-                },
+                Statement::Function(Box::new(crate::ast::FunctionDecl::signature(
+                    "is_created",
+                    crate::ast::TypeExpr::Named("bool".to_string()),
+                ))),
             ],
             laws: vec![],
             exegesis: "Container lifecycle management.".to_string(),
@@ -621,7 +601,7 @@ mod tests {
         let code = TypeScriptCodegen::generate(&Declaration::Trait(trait_decl));
 
         assert!(code.contains("export interface ContainerLifecycle extends ContainerExists"));
-        assert!(code.contains("created(): boolean;"));
+        assert!(code.contains("isCreated(): boolean;"), "{code}");
     }
 
     #[test]
@@ -682,21 +662,16 @@ mod tests {
         let constraint = Rule {
             visibility: Visibility::default(),
             name: "container.integrity".to_string(),
-            statements: vec![Statement::Matches {
-                subject: "state".to_string(),
-                target: "declared_state".to_string(),
-                span: Span::default(),
-            }],
-            checks: vec![],
+            checks: vec![crate::ast::Expr::Literal(crate::ast::Literal::Bool(true))],
             exegesis: "Container integrity constraints.".to_string(),
             span: Span::default(),
         };
 
         let code = TypeScriptCodegen::generate(&Declaration::Constraint(constraint));
 
-        assert!(code.contains("export function validateContainerIntegrity"));
-        assert!(code.contains("value: T"));
-        assert!(code.contains("boolean"));
+        // No validator that could only pretend to check.
+        assert!(!code.contains("function validate"), "{code}");
+        assert!(code.contains("// rule container.integrity: 1 check(s)"));
     }
 
     #[test]

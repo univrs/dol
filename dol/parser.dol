@@ -18,11 +18,6 @@ use dol.lexer.lex
 // PRECEDENCE LEVELS (for Pratt parsing)
 // =======================================================================
 
-docs {
-    Operator precedence levels for Pratt parsing.
-    Higher values bind tighter.
-}
-
 pub gen Precedence {
     type: enum {
         None      = 0,
@@ -40,13 +35,14 @@ pub gen Precedence {
     }
 }
 
+docs {
+    Operator precedence levels for Pratt parsing.
+    Higher values bind tighter.
+}
+
 // =======================================================================
 // PARSE ERROR
 // =======================================================================
-
-docs {
-    Represents a parsing error with location information.
-}
 
 pub gen ParseError {
     message: string
@@ -57,6 +53,10 @@ pub gen ParseError {
         return this.message + " at line " + this.span.line.to_string() +
                ", column " + this.span.column.to_string()
     }
+}
+
+docs {
+    Represents a parsing error with location information.
 }
 
 pub gen ParseErrorKind {
@@ -75,13 +75,14 @@ pub gen ParseErrorKind {
     }
 }
 
+docs {
+    The kind of a parse error, so a caller can tell an unexpected token from
+    a missing brace, type or identifier without reading the message.
+}
+
 // =======================================================================
 // PARSER STATE
 // =======================================================================
-
-docs {
-    Parser state maintaining position in token stream and accumulated errors.
-}
 
 pub gen Parser {
     tokens: Vec<Token>
@@ -2695,6 +2696,10 @@ pub gen Parser {
             }
         }))
     }
+}
+
+docs {
+    Parser state maintaining position in token stream and accumulated errors.
 }
 
 // =======================================================================

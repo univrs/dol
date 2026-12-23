@@ -102,7 +102,7 @@ fn gene_exegesis(decl: &Declaration) -> String {
 fn b2_braces_inside_trailing_docs_block() {
     let src = r#"
 gen a.thing {
-  thing has id
+  id: string
 }
 
 docs {
@@ -110,7 +110,7 @@ docs {
 }
 
 gen b.thing {
-  thing has id
+  id: string
 }
 "#;
     let decls = metadol::parse_file_all(src).expect("parse");
@@ -127,14 +127,14 @@ gen b.thing {
 fn b2_braces_inside_inline_docs_block() {
     let src = r#"
 trait a.thing {
-  thing is ready
+  fun is_ready() -> bool
   docs {
     Nested { braces { two deep } } and "quotes" and it's fine.
   }
 }
 
 gen b.thing {
-  has id: i64
+  id: i64
 }
 "#;
     let decls = metadol::parse_file_all(src).expect("parse");
@@ -151,7 +151,7 @@ gen b.thing {
 
 #[test]
 fn b2_unterminated_docs_block_is_an_error() {
-    let src = "gen a.thing {\n  has id: i64\n}\ndocs {\n  never { closed\n";
+    let src = "gen a.thing {\n  id: i64\n}\ndocs {\n  never { closed\n";
     assert!(metadol::parse_file_all(src).is_err());
 }
 
@@ -176,8 +176,8 @@ fn assert_no_skip_markers(decl: &Declaration) {
 fn b5_docs_at_end_of_gen_body_with_fields_is_captured() {
     let src = r#"
 gen counter.state {
-  has value: i64
-  has label: string
+  value: i64
+  label: string
   docs {
     A counter with a label.
   }
@@ -196,11 +196,11 @@ gen counter.state {
 fn b5_docs_in_middle_of_gen_body_is_captured_and_fields_kept() {
     let src = r#"
 gen counter.state {
-  has value: i64
+  value: i64
   docs {
     Middle docs.
   }
-  has label: string
+  label: string
 }
 "#;
     let decls = metadol::parse_file_all(src).expect("parse");
@@ -215,7 +215,7 @@ gen counter.state {
 fn b5_docs_inside_rule_body_is_captured() {
     let src = r#"
 rule counter.bounded {
-  value never negative
+  holds { true }
   docs {
     Counters never go below zero.
   }
@@ -238,7 +238,7 @@ fn b3_use_before_evo_keeps_evo() {
 use container.lifecycle
 
 evo container.lifecycle @ 0.0.2 > 0.0.1 {
-  adds container is paused
+  adds fun is_paused() -> bool
 }
 "#;
     let decls = metadol::parse_file_all(src).expect("parse");
@@ -258,7 +258,7 @@ evo container.lifecycle @ 0.0.2 > 0.0.1 {
 fn b3_mid_file_use_before_const_keeps_const() {
     let src = r#"
 gen a.thing {
-  has id: i64
+  id: i64
 }
 
 use b.other
@@ -277,13 +277,13 @@ fn b3_mid_file_use_is_recorded_in_dol_file() {
 use a.first
 
 gen a.thing {
-  has id: i64
+  id: i64
 }
 
 pub use b.other.{ X, Y }
 
 evo a.thing @ 0.0.2 > 0.0.1 {
-  adds thing is ready
+  adds fun is_ready() -> bool
 }
 "#;
     let file = metadol::parse_dol_file(src).expect("parse");
@@ -303,7 +303,7 @@ pub use evo.*
 use gen.core.{ A }
 
 gen a.thing {
-  has id: i64
+  id: i64
 }
 "#;
     let file = metadol::parse_dol_file(src).expect("parse");
@@ -314,7 +314,7 @@ gen a.thing {
 #[test]
 fn b3_junk_after_use_path_is_an_error() {
     // Negative oracle: tokens after a `use` path are not silently skipped.
-    let src = "use a.b c d e\n\ngen a.thing {\n  has id: i64\n}\n";
+    let src = "use a.b c d e\n\ngen a.thing {\n  id: i64\n}\n";
     assert!(metadol::parse_file_all(src).is_err());
     assert!(metadol::parse_dol_file(src).is_err());
 }
@@ -338,12 +338,12 @@ fn b4_mod_block_as_first_item() {
     let src = r#"
 mod helpers {
   gen inner.thing {
-    has id: i64
+    id: i64
   }
 }
 
 gen a.thing {
-  has id: i64
+  id: i64
 }
 "#;
     let decls = metadol::parse_file_all(src).expect("parse_file_all");
@@ -368,7 +368,7 @@ pub mod prelude {
 }
 
 gen a.thing {
-  has id: i64
+  id: i64
 }
 
 mod empty { }
@@ -386,7 +386,7 @@ mod empty { }
 
 #[test]
 fn b4_unterminated_mod_block_is_an_error() {
-    let src = "mod helpers {\n  gen a.thing {\n    has id: i64\n  }\n";
+    let src = "mod helpers {\n  gen a.thing {\n    id: i64\n  }\n";
     assert!(metadol::parse_file_all(src).is_err());
     assert!(metadol::parse_dol_file(src).is_err());
 }
@@ -415,7 +415,7 @@ docs {
 
 #[test]
 fn b6_whole_file_rejects_trailing_garbage() {
-    let src = "gen a.thing {\n  has id: i64\n}\n\nthis is not dol }}}\n";
+    let src = "gen a.thing {\n  id: i64\n}\n\nthis is not dol }}}\n";
     assert!(metadol::parse_file_all(src).is_err());
     assert!(metadol::parse_dol_file(src).is_err());
 }
@@ -677,7 +677,7 @@ trait ordering.comparable {
   law reflexive {
     forall x: Self. x.compare(x) == 0
   }
-  comparable is ordered
+  fun is_ordered() -> bool
   law symmetric(a: Self, b: Self) {
     a.eq(b) implies b.eq(a)
   }
@@ -701,7 +701,7 @@ trait ordering.comparable {
 
 #[test]
 fn l0_4_trait_without_laws_has_empty_laws() {
-    let src = "trait a.b {\n  a is ready\n}\n";
+    let src = "trait a.b {\n  fun is_ready() -> bool\n}\n";
     assert!(trait_laws(src).is_empty());
 }
 

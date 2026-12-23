@@ -11,7 +11,7 @@
 //!
 //! let input = r#"
 //! gene container.exists {
-//!   container has identity
+//!   identity: string
 //! }
 //!
 //! exegesis {
@@ -83,28 +83,52 @@ pub struct Parser<'a> {
     /// Third peeked token for three-token lookahead (if any)
     peeked3: Option<Token>,
 
-    /// Deprecated syntax seen so far, in source order.
-    deprecations: Vec<Deprecation>,
+    /// `true` only in [`Parser::legacy`]: 0.8 syntax is accepted and
+    /// recorded as [`Migration`]s instead of failing the parse.
+    legacy: bool,
+
+    /// The 0.8 syntax seen so far (legacy mode), in source order.
+    migrations: Vec<Migration>,
+
+    /// Prose statements of the declaration being parsed (legacy mode):
+    /// their text, to move into its docs block.
+    prose: Vec<String>,
+
+    /// Byte offset of the closing `}` of the last docs block read.
+    docs_close: Option<usize>,
+
+    /// Whether the statements being parsed are a trait's.
+    in_trait: bool,
+
+    /// The `adds`/`deprecates` keyword before an evo statement: prose
+    /// that follows it is removed with it.
+    prefix_start: Option<Span>,
+
+    /// The `is_*` functions written for the current trait (legacy mode).
+    trait_states: Vec<String>,
+
+    /// Byte offset where the current declaration starts.
+    decl_start: usize,
 }
 
-/// Deprecated syntax the parser accepted, with what to write instead.
+/// One piece of 0.8 syntax that DOL 0.9 removed, and how to rewrite it.
 ///
-/// Read them with [`Parser::deprecations`] after parsing; `dol-check`
-/// reports them as warnings.
+/// Only [`Parser::legacy`] records these; the default parser rejects the
+/// syntax with the same message. `dol-migrate 0.8-to-0.9` applies the
+/// edits.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Deprecation {
-    /// Where the deprecated syntax starts.
+pub struct Migration {
+    /// Where the old syntax starts.
     pub span: Span,
-    /// What is deprecated, and what to write instead.
+    /// What changed, and what to write instead.
     pub message: String,
-    /// The bytes of the source to delete to migrate, when that alone is the
-    /// fix (`has ` before a field). `None` when a person must decide, e.g. a
-    /// prose `subject has property`, which gives no type.
-    pub fix: Option<std::ops::Range<usize>>,
+    /// Source edits that migrate it: each replaces a byte range with new
+    /// text. Empty when a person must decide.
+    pub edits: Vec<(std::ops::Range<usize>, String)>,
 }
 
 impl<'a> Parser<'a> {
-    /// Creates a new parser for the given source text.
+    /// Creates a parser for DOL 0.9 source text.
     pub fn new(source: &'a str) -> Self {
         let mut lexer = Lexer::new(source);
         let current = lexer.next_token();
@@ -118,17 +142,147 @@ impl<'a> Parser<'a> {
             peeked: None,
             peeked2: None,
             peeked3: None,
-            deprecations: Vec::new(),
+            legacy: false,
+            migrations: Vec::new(),
+            prose: Vec::new(),
+            docs_close: None,
+            in_trait: false,
+            prefix_start: None,
+            trait_states: Vec::new(),
+            decl_start: 0,
         }
     }
 
-    /// The deprecated syntax accepted so far, in source order.
-    pub fn deprecations(&self) -> &[Deprecation] {
-        &self.deprecations
+    /// Creates a parser that accepts the 0.8 syntax 0.9 removed and records
+    /// how to rewrite it; read the result with [`Parser::migrations`]. For
+    /// migration tools only: the AST it returns leaves the old syntax out.
+    pub fn legacy(source: &'a str) -> Self {
+        let mut parser = Self::new(source);
+        parser.legacy = true;
+        parser
     }
 
-    fn deprecate(&mut self, span: Span, message: String, fix: Option<std::ops::Range<usize>>) {
-        self.deprecations.push(Deprecation { span, message, fix });
+    /// The 0.8 syntax seen so far (legacy mode), in source order.
+    pub fn migrations(&self) -> &[Migration] {
+        &self.migrations
+    }
+
+    /// Old syntax: an error, or in legacy mode a recorded migration.
+    fn old_syntax(
+        &mut self,
+        span: Span,
+        message: String,
+        edits: Vec<(std::ops::Range<usize>, String)>,
+    ) -> Result<(), ParseError> {
+        if self.legacy {
+            self.migrations.push(Migration {
+                span,
+                message,
+                edits,
+            });
+            return Ok(());
+        }
+        let hint = if edits.is_empty() {
+            ""
+        } else {
+            " (`dol-migrate 0.8-to-0.9` rewrites it)"
+        };
+        Err(ParseError::InvalidStatement {
+            message: format!("{message}{hint}"),
+            span,
+        })
+    }
+
+    /// The bytes to delete to remove `span`: its whole line when nothing
+    /// else is on it, else just the span.
+    fn line_range(&self, span: Span) -> std::ops::Range<usize> {
+        let src = self.source.as_bytes();
+        let mut start = span.start;
+        while start > 0 && (src[start - 1] == b' ' || src[start - 1] == b'\t') {
+            start -= 1;
+        }
+        let mut end = span.end;
+        while end < src.len() && (src[end] == b' ' || src[end] == b'\t' || src[end] == b'\r') {
+            end += 1;
+        }
+        let own_line =
+            (start == 0 || src[start - 1] == b'\n') && (end == src.len() || src[end] == b'\n');
+        if own_line {
+            start..(end + 1).min(src.len())
+        } else {
+            span.start..span.end
+        }
+    }
+
+    /// A prose statement: 0.9 has no meaning for it. Legacy mode moves its
+    /// text into the declaration's docs block.
+    fn prose(&mut self, span: Span, what: &str) -> Result<(), ParseError> {
+        let span = self.prefix_start.map_or(span, |p| p.merge(&span));
+        let text = self.source[span.start..span.end].trim().to_string();
+        let head = match text.split_once('\n') {
+            Some((first, _)) => format!("{} …", first.trim_end()),
+            None => text.clone(),
+        };
+        let message = format!(
+            "`{head}` compiles to nothing: DOL 0.9 removed {what}. Put the sentence in the docs block; to check it, write a field, a `fun`, a rule's `holds {{ … }}` or a trait `law`"
+        );
+        let edits = vec![(self.line_range(span), String::new())];
+        self.old_syntax(span, message, edits)?;
+        self.prose.push(text);
+        Ok(())
+    }
+
+    /// Where the declaration being parsed (or the last one) starts.
+    ///
+    /// After a failed parse, every [`Migration`] that starts before it
+    /// belongs to a declaration that parsed completely.
+    pub fn declaration_start(&self) -> usize {
+        self.decl_start
+    }
+
+    /// Starts a declaration: forgets the previous one's docs and prose.
+    fn begin_declaration(&mut self) {
+        self.decl_start = self.current.span.start;
+        self.prose.clear();
+        self.docs_close = None;
+        self.trait_states.clear();
+    }
+
+    /// Ends a declaration (legacy mode): its prose goes into its docs
+    /// block, which is created after `end` when there is none.
+    fn end_declaration(&mut self, span: Span, end: usize) {
+        if self.prose.is_empty() {
+            return;
+        }
+        let lines: String = self
+            .prose
+            .iter()
+            .flat_map(|t| t.lines())
+            .map(|l| format!("  {}\n", l.trim()))
+            .collect();
+        let edit = match self.docs_close {
+            Some(close) if close <= self.source.len() && close > span.start => {
+                // Before the closing brace's indentation, when it has a line of its own.
+                let bytes = self.source.as_bytes();
+                let mut at = close;
+                while at > 0 && (bytes[at - 1] == b' ' || bytes[at - 1] == b'\t') {
+                    at -= 1;
+                }
+                if at > 0 && bytes[at - 1] == b'\n' {
+                    (at..at, format!("\n{lines}"))
+                } else {
+                    (close..close, format!("\n{lines}"))
+                }
+            }
+            _ => (end..end, format!("\n\ndocs {{\n{lines}}}")),
+        };
+        let n = self.prose.len();
+        self.prose.clear();
+        self.migrations.push(Migration {
+            span,
+            message: format!("{n} prose line(s) moved into the docs block"),
+            edits: vec![edit],
+        });
     }
 
     /// Whether the next two tokens start a field: a name, then `:`.
@@ -138,7 +292,7 @@ impl<'a> Parser<'a> {
 
     /// Parses the rest of a field after its name: `: type [= default]
     /// [where constraint]`. With `old_has`, the field was written with the
-    /// deprecated `has`: where it starts, and the bytes to delete to migrate.
+    /// removed `has`: where it starts, and the bytes to delete to migrate.
     fn parse_field_rest(
         &mut self,
         name: String,
@@ -154,11 +308,11 @@ impl<'a> Parser<'a> {
             let ty = self.source[type_start..self.previous.span.end]
                 .trim()
                 .to_string();
-            self.deprecate(
+            self.old_syntax(
                 span,
-                format!("`has` before a field is deprecated: write `{name}: {ty}`"),
-                Some(fix),
-            );
+                format!("DOL 0.9 removed `has` before a field: write `{name}: {ty}`"),
+                vec![(fix, String::new())],
+            )?;
         }
         let default = if self.current.kind == TokenKind::Equal {
             self.advance();
@@ -181,17 +335,6 @@ impl<'a> Parser<'a> {
             personal,
             span: start_span.merge(&self.previous.span),
         })))
-    }
-
-    /// Records `subject has property`, which gives the property no type.
-    fn deprecate_prose_has(&mut self, span: Span, subject: &str, property: &str) {
-        self.deprecate(
-            span,
-            format!(
-                "`{subject} has {property}` is deprecated: it gives `{property}` no type; declare a field `{property}: <type>`"
-            ),
-            None,
-        );
     }
 
     /// Parses the source into a declaration.
@@ -998,6 +1141,7 @@ impl<'a> Parser<'a> {
     /// Parses a gene declaration.
     fn parse_gene(&mut self) -> Result<Declaration, ParseError> {
         let start_span = self.current.span;
+        self.begin_declaration();
 
         // v0.8.0: Accept both "gen" (new) and "gene" (deprecated)
         if self.current.kind == TokenKind::Gen {
@@ -1043,6 +1187,7 @@ impl<'a> Parser<'a> {
         };
 
         let span = start_span.merge(&self.previous.span);
+        self.end_declaration(span, self.previous.span.end);
 
         Ok(Declaration::Gene(Gen {
             visibility: Visibility::default(),
@@ -1062,6 +1207,7 @@ impl<'a> Parser<'a> {
     /// coming from other languages.
     fn parse_type_declaration(&mut self) -> Result<Declaration, ParseError> {
         let start_span = self.current.span;
+        self.begin_declaration();
         self.expect(TokenKind::Type)?;
 
         let name = self.expect_identifier()?;
@@ -1093,6 +1239,7 @@ impl<'a> Parser<'a> {
         };
 
         let span = start_span.merge(&self.previous.span);
+        self.end_declaration(span, self.previous.span.end);
 
         // Type declarations are represented as Gene in the AST
         Ok(Declaration::Gene(Gen {
@@ -1109,6 +1256,7 @@ impl<'a> Parser<'a> {
     /// Parses a trait declaration.
     fn parse_trait(&mut self) -> Result<Declaration, ParseError> {
         let start_span = self.current.span;
+        self.begin_declaration();
         self.expect(TokenKind::Trait)?;
 
         let name = self.expect_identifier()?;
@@ -1128,7 +1276,10 @@ impl<'a> Parser<'a> {
                 let law = self.parse_law_decl()?;
                 laws.push(law);
             } else {
-                statements.push(self.parse_statement()?);
+                self.in_trait = true;
+                let stmt = self.parse_statement();
+                self.in_trait = false;
+                statements.extend(stmt?);
             }
         }
 
@@ -1147,6 +1298,7 @@ impl<'a> Parser<'a> {
         };
 
         let span = start_span.merge(&self.previous.span);
+        self.end_declaration(span, self.previous.span.end);
 
         Ok(Declaration::Trait(Trait {
             visibility: Visibility::default(),
@@ -1162,6 +1314,7 @@ impl<'a> Parser<'a> {
     /// Parses a constraint declaration.
     fn parse_constraint(&mut self) -> Result<Declaration, ParseError> {
         let start_span = self.current.span;
+        self.begin_declaration();
 
         // v0.8.0: Accept both "rule" (new) and "constraint" (deprecated)
         if self.current.kind == TokenKind::Rule {
@@ -1186,7 +1339,6 @@ impl<'a> Parser<'a> {
         // DOL 2.0: exegesis can be inside braces (anywhere in the body).
         // `holds { … }` is a check (RFC 0007); `holds` is contextual, so it
         // stays usable as a name elsewhere.
-        let mut statements = Vec::new();
         let mut checks = Vec::new();
         let mut inline_exegesis: Option<String> = None;
         while self.current.kind != TokenKind::RightBrace && self.current.kind != TokenKind::Eof {
@@ -1207,10 +1359,25 @@ impl<'a> Parser<'a> {
                 });
                 continue;
             }
-            statements.push(self.parse_statement()?);
+            let stmt_span = self.current.span;
+            if self.parse_statement()?.is_some() {
+                return Err(ParseError::InvalidStatement {
+                    message: format!("rule `{name}` may hold only `holds {{ … }}` checks and docs"),
+                    span: stmt_span.merge(&self.previous.span),
+                });
+            }
         }
 
         self.expect(TokenKind::RightBrace)?;
+        if checks.is_empty() {
+            self.old_syntax(
+                start_span,
+                format!(
+                    "rule `{name}` checks nothing: give it a `holds {{ … }}` check over world state, or delete it and keep its sentence in a docs block"
+                ),
+                Vec::new(),
+            )?;
+        }
 
         // DOL 1.0: exegesis can be after braces
         let exegesis = if let Some(ex) = inline_exegesis {
@@ -1222,11 +1389,11 @@ impl<'a> Parser<'a> {
         };
 
         let span = start_span.merge(&self.previous.span);
+        self.end_declaration(span, self.previous.span.end);
 
         Ok(Declaration::Constraint(Rule {
             visibility: Visibility::default(),
             name,
-            statements,
             checks,
             exegesis,
             span,
@@ -1236,6 +1403,7 @@ impl<'a> Parser<'a> {
     /// Parses a system declaration.
     fn parse_system(&mut self) -> Result<Declaration, ParseError> {
         let start_span = self.current.span;
+        self.begin_declaration();
         self.expect(TokenKind::System)?;
 
         let name = self.expect_identifier()?;
@@ -1271,7 +1439,7 @@ impl<'a> Parser<'a> {
                 let state = self.parse_state_decl()?;
                 _states.push(state); // Store in local vector for future use
             } else {
-                statements.push(self.parse_statement()?);
+                statements.extend(self.parse_statement()?);
             }
         }
 
@@ -1290,6 +1458,7 @@ impl<'a> Parser<'a> {
         };
 
         let span = start_span.merge(&self.previous.span);
+        self.end_declaration(span, self.previous.span.end);
 
         Ok(Declaration::System(System {
             visibility: Visibility::default(),
@@ -1305,6 +1474,7 @@ impl<'a> Parser<'a> {
     /// Parses an evolution declaration.
     fn parse_evolution(&mut self) -> Result<Declaration, ParseError> {
         let start_span = self.current.span;
+        self.begin_declaration();
 
         // v0.8.0: Accept both "evo" (new) and "evolves" (deprecated)
         if self.current.kind == TokenKind::Evo {
@@ -1341,12 +1511,18 @@ impl<'a> Parser<'a> {
         {
             match self.current.kind {
                 TokenKind::Adds => {
+                    self.prefix_start = Some(self.current.span);
                     self.advance();
-                    additions.push(self.parse_statement()?);
+                    let stmt = self.parse_statement();
+                    self.prefix_start = None;
+                    additions.extend(stmt?);
                 }
                 TokenKind::Deprecates => {
+                    self.prefix_start = Some(self.current.span);
                     self.advance();
-                    deprecations.push(self.parse_statement()?);
+                    let stmt = self.parse_statement();
+                    self.prefix_start = None;
+                    deprecations.extend(stmt?);
                 }
                 TokenKind::Removes => {
                     self.advance();
@@ -1386,6 +1562,7 @@ impl<'a> Parser<'a> {
         };
 
         let span = start_span.merge(&self.previous.span);
+        self.end_declaration(span, self.previous.span.end);
 
         Ok(Declaration::Evolution(Evo {
             name,
@@ -1419,136 +1596,93 @@ impl<'a> Parser<'a> {
                 });
                 continue;
             }
-            statements.push(self.parse_statement()?);
+            statements.extend(self.parse_statement()?);
         }
 
         Ok((statements, docs))
     }
 
-    /// Parses a single statement.
-    fn parse_statement(&mut self) -> Result<Statement, ParseError> {
+    /// Parses a single statement: a field, a `fun` or `uses`. `None` for
+    /// a docs block, and (legacy mode) for 0.8 prose, which is recorded.
+    fn parse_statement(&mut self) -> Result<Option<Statement>, ParseError> {
         let start_span = self.current.span;
 
         // A field: `name: type [= default] [where constraint]`. The name may
         // be a keyword (`docs: string`); the `:` after it decides.
         if self.at_field() {
             let name = self.expect_identifier_or_keyword()?;
-            return self.parse_field_rest(name, None, false, start_span, None);
+            return self
+                .parse_field_rest(name, None, false, start_span, None)
+                .map(Some);
         }
 
-        // Handle DOL 2.0/v0.4.0 inline exegesis blocks - skip them
-        while self.current.kind == TokenKind::Exegesis || self.current.kind == TokenKind::Docs {
-            self.advance(); // consume 'exegesis' or 'docs'
-            if self.current.kind == TokenKind::LeftBrace {
-                self.advance();
-                self.read_raw_braced_text()?;
-            }
-            // If we're at the end of the block, return a no-op marker
-            if self.current.kind == TokenKind::RightBrace || self.current.kind == TokenKind::Eof {
-                return Ok(Statement::Is {
-                    subject: "_skip".to_string(),
-                    state: "_noop".to_string(),
-                    span: start_span.merge(&self.previous.span),
-                });
-            }
+        // A docs block among the statements.
+        if self.parse_inline_exegesis()?.is_some() {
+            return Ok(None);
         }
 
-        // Handle 'uses' statements
         if self.current.kind == TokenKind::Uses {
             self.advance();
             let reference = self.expect_identifier()?;
-            return Ok(Statement::Uses {
+            return Ok(Some(Statement::Uses {
                 reference,
                 span: start_span.merge(&self.previous.span),
-            });
+            }));
         }
 
-        // Handle quantified statements
+        // 0.8 prose: `each|all <phrase>`.
         if matches!(self.current.kind, TokenKind::Each | TokenKind::All) {
-            let quantifier = match self.current.kind {
-                TokenKind::Each => Quantifier::Each,
-                TokenKind::All => Quantifier::All,
-                _ => unreachable!(),
-            };
             self.advance();
-            // For quantified statements, parse the complete phrase including predicates
-            let phrase = self.parse_quantified_phrase()?;
-            return Ok(Statement::Quantified {
-                quantifier,
-                phrase,
-                span: start_span.merge(&self.previous.span),
-            });
+            self.parse_quantified_phrase()?;
+            let span = start_span.merge(&self.previous.span);
+            self.prose(span, "`each` and `all` statements")?;
+            return Ok(None);
         }
 
-        // Handle annotations before field declarations: @crdt(strategy), @personal
-        // Multiple annotations can appear in any order
+        // Annotations before a field: @crdt(strategy), @personal, in any order.
         let mut crdt_annotation = None;
         let mut personal = false;
-
-        while self.current.kind == TokenKind::At {
-            if self.peek().kind == TokenKind::Identifier {
-                match self.peek().lexeme.as_str() {
-                    "crdt" => {
-                        crdt_annotation = Some(self.parse_crdt_annotation()?);
-                    }
-                    "personal" => {
-                        self.advance(); // consume @
-                        self.advance(); // consume 'personal'
-                        personal = true;
-                    }
-                    _ => {
-                        // Unknown annotation, stop parsing annotations
-                        break;
-                    }
+        while self.current.kind == TokenKind::At && self.peek().kind == TokenKind::Identifier {
+            match self.peek().lexeme.as_str() {
+                "crdt" => crdt_annotation = Some(self.parse_crdt_annotation()?),
+                "personal" => {
+                    self.advance();
+                    self.advance();
+                    personal = true;
                 }
-            } else {
-                break;
+                _ => break,
             }
         }
 
-        // Deprecated: `has name: type`, the field form before `name: type`.
+        // Removed: `has name: type`, the field form before `name: type`.
         if self.current.kind == TokenKind::Has {
             let has_span = self.current.span;
             self.advance();
             let fix = has_span.start..self.current.span.start;
             let name = self.expect_identifier_or_keyword()?;
             if self.current.kind == TokenKind::Colon {
-                return self.parse_field_rest(
-                    name,
-                    crdt_annotation,
-                    personal,
-                    start_span,
-                    Some((has_span, fix)),
-                );
-            } else {
-                self.deprecate_prose_has(has_span, "self", &name);
-                // Skip untyped default value: = expr
-                if self.current.kind == TokenKind::Equal {
-                    self.advance();
-                    self.parse_expr(0)?;
-                }
-                // If CRDT annotation was present but not used, warn
-                if crdt_annotation.is_some() {
-                    eprintln!(
-                        "warning: CRDT annotation on untyped field '{}' at line {}, column {}",
-                        name, start_span.line, start_span.column
-                    );
-                }
-                return Ok(Statement::Has {
-                    subject: "self".to_string(),
-                    property: name,
-                    span: start_span.merge(&self.previous.span),
-                });
+                return self
+                    .parse_field_rest(
+                        name,
+                        crdt_annotation,
+                        personal,
+                        start_span,
+                        Some((has_span, fix)),
+                    )
+                    .map(Some);
             }
+            return self.prose_has(start_span, &name).map(|()| None);
         }
 
         // An annotation belongs to a field; never drop one silently.
         if crdt_annotation.is_some() || personal {
             if self.at_field() {
                 let name = self.expect_identifier_or_keyword()?;
-                return self.parse_field_rest(name, crdt_annotation, personal, start_span, None);
+                return self
+                    .parse_field_rest(name, crdt_annotation, personal, start_span, None)
+                    .map(Some);
             }
-            // The deprecated `subject has name: type` is a field too; it is
+            // The removed `subject has name: type` is a field too; it is
             // parsed below, with the annotations.
             let subject_has_field = Self::is_name_kind(self.current.kind)
                 && self.peek().kind == TokenKind::Has
@@ -1563,59 +1697,42 @@ impl<'a> Parser<'a> {
             }
         }
 
-        // Handle DOL 2.0 inline 'constraint'/'rule' blocks inside declarations
-        if self.current.kind == TokenKind::Constraint || self.current.kind == TokenKind::Rule {
-            // Emit deprecation warning for old 'constraint' keyword
-            if self.current.kind == TokenKind::Constraint {
-                eprintln!("warning: 'constraint' keyword is deprecated in v0.8.0, use 'rule' instead at line {}, column {}",
-                    self.current.span.line, self.current.span.column);
-            }
+        // A rule or a law inside a body was skipped without meaning.
+        if matches!(
+            self.current.kind,
+            TokenKind::Constraint | TokenKind::Rule | TokenKind::Law
+        ) {
+            let what = if self.current.kind == TokenKind::Law {
+                "a `law` inside a gen or system body; laws belong in a trait"
+            } else {
+                "a `rule` inside a body; a rule is a top-level declaration with `holds` checks"
+            };
             self.advance();
-            let name = self.expect_identifier()?;
-            // Skip constraint body: { ... }
-            if self.current.kind == TokenKind::LeftBrace {
-                self.advance();
-                let mut depth = 1;
-                while depth > 0 && self.current.kind != TokenKind::Eof {
-                    match self.current.kind {
-                        TokenKind::LeftBrace => depth += 1,
-                        TokenKind::RightBrace => depth -= 1,
-                        _ => {}
-                    }
-                    self.advance();
-                }
-            }
-            return Ok(Statement::Requires {
-                subject: "self".to_string(),
-                requirement: name,
-                span: start_span.merge(&self.previous.span),
-            });
+            self.expect_identifier()?;
+            self.skip_balanced(TokenKind::LeftParen, TokenKind::RightParen);
+            self.skip_balanced(TokenKind::LeftBrace, TokenKind::RightBrace);
+            let span = start_span.merge(&self.previous.span);
+            self.prose(span, what)?;
+            return Ok(None);
         }
 
-        // Handle DOL 2.0 function declarations inside genes: [pub] [sex] fun name(...) -> Type { ... }
-        // Check for optional visibility modifier
+        // [pub] [sex] fun name(...) -> Type { ... }
         let mut visibility = Visibility::Private;
         let mut purity = Purity::Pure;
-
         if self.current.kind == TokenKind::Pub {
             visibility = Visibility::Public;
             self.advance();
         }
-
-        // Check for optional purity modifier (sex = side-effecting)
         if self.current.kind == TokenKind::Sex {
             purity = Purity::Sex;
             self.advance();
         }
-
         if self.current.kind == TokenKind::Function {
             let mut func = self.parse_function_decl()?;
             func.visibility = visibility;
             func.purity = purity;
-            return Ok(Statement::Function(Box::new(func)));
+            return Ok(Some(Statement::Function(Box::new(func))));
         }
-
-        // If we consumed pub/sex but didn't find 'fun', this is an error
         if visibility != Visibility::Private || purity != Purity::Pure {
             return Err(ParseError::UnexpectedToken {
                 expected: "'fun' after visibility/purity modifier".to_string(),
@@ -1624,68 +1741,21 @@ impl<'a> Parser<'a> {
             });
         }
 
-        // Handle DOL 2.0 'law' declarations
-        if self.current.kind == TokenKind::Law {
-            self.advance();
-            let name = self.expect_identifier()?;
-            // Skip law params
-            if self.current.kind == TokenKind::LeftParen {
-                self.advance();
-                let mut depth = 1;
-                while depth > 0 && self.current.kind != TokenKind::Eof {
-                    match self.current.kind {
-                        TokenKind::LeftParen => depth += 1,
-                        TokenKind::RightParen => depth -= 1,
-                        _ => {}
-                    }
-                    self.advance();
-                }
-            }
-            // Skip law body
-            if self.current.kind == TokenKind::LeftBrace {
-                self.advance();
-                let mut depth = 1;
-                while depth > 0 && self.current.kind != TokenKind::Eof {
-                    match self.current.kind {
-                        TokenKind::LeftBrace => depth += 1,
-                        TokenKind::RightBrace => depth -= 1,
-                        _ => {}
-                    }
-                    self.advance();
-                }
-            }
-            return Ok(Statement::Requires {
-                subject: "self".to_string(),
-                requirement: name,
-                span: start_span.merge(&self.previous.span),
+        // Everything else is 0.8 prose: `subject <predicate> object`.
+        if !Self::is_name_kind(self.current.kind) {
+            return Err(ParseError::UnexpectedToken {
+                expected: "a field `name: type`, `fun` or `uses`".to_string(),
+                found: format!("'{}'", self.current.lexeme),
+                span: self.current.span,
             });
         }
-
-        // Handle visibility modifiers (pub, pub(spirit), etc.)
-        if self.current.kind == TokenKind::Pub {
-            self.advance();
-            // Skip pub(...) if present
-            if self.current.kind == TokenKind::LeftParen {
-                self.advance();
-                let mut depth = 1;
-                while depth > 0 && self.current.kind != TokenKind::Eof {
-                    match self.current.kind {
-                        TokenKind::LeftParen => depth += 1,
-                        TokenKind::RightParen => depth -= 1,
-                        _ => {}
-                    }
-                    self.advance();
-                }
-            }
-            // Continue to parse the actual statement
-            return self.parse_statement();
-        }
-
-        // Parse subject - allow keywords as field names (e.g., `type: Int64`)
         let subject_span = self.current.span;
-        let subject = self.expect_identifier_or_keyword()?;
-
-        // Determine statement type based on predicate
+        let mut subject = self.expect_identifier_or_keyword()?;
+        while self.current.kind == TokenKind::Identifier {
+            subject.push(' ');
+            subject.push_str(&self.current.lexeme);
+            self.advance();
+        }
         match self.current.kind {
             TokenKind::Has => {
                 self.advance();
@@ -1693,160 +1763,134 @@ impl<'a> Parser<'a> {
                 let fix = subject_span.start..self.current.span.start;
                 let property = self.expect_identifier_or_keyword()?;
                 if self.current.kind == TokenKind::Colon {
-                    self.parse_field_rest(
-                        property,
-                        crdt_annotation,
-                        personal,
-                        start_span,
-                        Some((subject_span, fix)),
-                    )
-                } else {
-                    self.deprecate_prose_has(start_span, &subject, &property);
-                    Ok(Statement::Has {
-                        subject,
-                        property,
-                        span: start_span.merge(&self.previous.span),
-                    })
+                    return self
+                        .parse_field_rest(
+                            property,
+                            crdt_annotation,
+                            personal,
+                            start_span,
+                            Some((subject_span, fix)),
+                        )
+                        .map(Some);
                 }
+                self.prose_has(start_span, &property)?;
             }
             TokenKind::Is => {
                 self.advance();
                 let state = self.expect_identifier()?;
-                Ok(Statement::Is {
-                    subject,
-                    state,
-                    span: start_span.merge(&self.previous.span),
-                })
+                let span = start_span.merge(&self.previous.span);
+                self.prose_is(span, &state)?;
             }
             TokenKind::Derives => {
                 self.advance();
                 self.expect(TokenKind::From)?;
-                let origin = self.parse_phrase()?;
-                Ok(Statement::DerivesFrom {
-                    subject,
-                    origin,
-                    span: start_span.merge(&self.previous.span),
-                })
+                self.parse_phrase()?;
+                let span = start_span.merge(&self.previous.span);
+                self.prose(span, "`derives from` statements")?;
             }
             TokenKind::Requires => {
                 self.advance();
-                let requirement = self.parse_phrase()?;
-                Ok(Statement::Requires {
-                    subject,
-                    requirement,
-                    span: start_span.merge(&self.previous.span),
-                })
+                self.parse_phrase()?;
+                let span = start_span.merge(&self.previous.span);
+                self.prose(span, "`requires` statements")?;
             }
             TokenKind::Emits => {
                 self.advance();
-                let event = self.expect_identifier()?;
-                Ok(Statement::Emits {
-                    action: subject,
-                    event,
-                    span: start_span.merge(&self.previous.span),
-                })
+                self.expect_identifier()?;
+                let span = start_span.merge(&self.previous.span);
+                self.prose(span, "`emits` statements")?;
             }
             TokenKind::Matches => {
                 self.advance();
-                let target = self.parse_phrase()?;
-                Ok(Statement::Matches {
-                    subject,
-                    target,
-                    span: start_span.merge(&self.previous.span),
-                })
+                self.parse_phrase()?;
+                let span = start_span.merge(&self.previous.span);
+                self.prose(span, "`matches` statements")?;
             }
             TokenKind::Never => {
                 self.advance();
-                let action = self.expect_identifier()?;
-                Ok(Statement::Never {
-                    subject,
-                    action,
-                    span: start_span.merge(&self.previous.span),
+                self.expect_identifier()?;
+                let span = start_span.merge(&self.previous.span);
+                self.prose(span, "`never` statements")?;
+            }
+            _ => {
+                return Err(ParseError::UnexpectedToken {
+                    expected: format!("a field `{subject}: type`, `fun` or `uses`"),
+                    found: format!("'{}'", self.current.lexeme),
+                    span: self.current.span,
                 })
             }
-            // Handle phrases that continue with more identifiers
-            TokenKind::Identifier => {
-                // This might be part of a longer phrase
-                let mut phrase = subject;
-                while self.current.kind == TokenKind::Identifier {
-                    phrase.push(' ');
-                    phrase.push_str(&self.current.lexeme);
-                    self.advance();
+        }
+        Ok(None)
+    }
 
-                    // Check if we've hit a predicate
-                    if self.current.kind.is_predicate() {
-                        break;
-                    }
-                }
+    /// `subject has property`: prose that gave the property no type.
+    fn prose_has(&mut self, start: Span, property: &str) -> Result<(), ParseError> {
+        let span = self
+            .prefix_start
+            .unwrap_or(start)
+            .merge(&self.previous.span);
+        let text = self.source[span.start..span.end].trim().to_string();
+        let message = format!(
+            "`{text}` gives `{property}` no type: DOL 0.9 removed prose `has`. Declare a field `{property}: <type>`, or put the sentence in the docs block"
+        );
+        let edits = vec![(self.line_range(span), String::new())];
+        self.old_syntax(span, message, edits)?;
+        self.prose.push(text);
+        Ok(())
+    }
 
-                // Now check what predicate follows
-                match self.current.kind {
-                    TokenKind::Emits => {
-                        self.advance();
-                        let event = self.expect_identifier()?;
-                        Ok(Statement::Emits {
-                            action: phrase,
-                            event,
-                            span: start_span.merge(&self.previous.span),
-                        })
-                    }
-                    TokenKind::Never => {
-                        self.advance();
-                        let action = self.expect_identifier()?;
-                        Ok(Statement::Never {
-                            subject: phrase,
-                            action,
-                            span: start_span.merge(&self.previous.span),
-                        })
-                    }
-                    TokenKind::Matches => {
-                        self.advance();
-                        let target = self.parse_phrase()?;
-                        Ok(Statement::Matches {
-                            subject: phrase,
-                            target,
-                            span: start_span.merge(&self.previous.span),
-                        })
-                    }
-                    TokenKind::Is => {
-                        self.advance();
-                        let state = self.expect_identifier()?;
-                        Ok(Statement::Is {
-                            subject: phrase,
-                            state,
-                            span: start_span.merge(&self.previous.span),
-                        })
-                    }
-                    TokenKind::Has => {
-                        self.advance();
-                        let property = self.expect_identifier_or_keyword()?;
-                        self.deprecate_prose_has(start_span, &phrase, &property);
-                        Ok(Statement::Has {
-                            subject: phrase,
-                            property,
-                            span: start_span.merge(&self.previous.span),
-                        })
-                    }
-                    TokenKind::Requires => {
-                        self.advance();
-                        let requirement = self.parse_phrase()?;
-                        Ok(Statement::Requires {
-                            subject: phrase,
-                            requirement,
-                            span: start_span.merge(&self.previous.span),
-                        })
-                    }
-                    _ => Err(ParseError::InvalidStatement {
-                        message: format!("expected predicate after '{}'", phrase),
-                        span: self.current.span,
-                    }),
+    /// `subject is state`. In a trait it declared a state query, which is
+    /// `fun is_state() -> bool` in 0.9; elsewhere it is prose.
+    fn prose_is(&mut self, span: Span, state: &str) -> Result<(), ParseError> {
+        if !self.in_trait {
+            return self.prose(span, "`is` statements");
+        }
+        let fun = format!("is_{}", Self::snake(state));
+        let text = self.source[span.start..span.end].trim().to_string();
+        let message = format!(
+            "DOL 0.9 removed `is` statements: in a trait, write the state query `fun {fun}() -> bool` instead of `{text}`"
+        );
+        let edits = if self.trait_states.contains(&fun) {
+            vec![(self.line_range(span), String::new())]
+        } else {
+            vec![(span.start..span.end, format!("fun {fun}() -> bool"))]
+        };
+        self.trait_states.push(fun);
+        self.old_syntax(span, message, edits)
+    }
+
+    /// `snake_case` for a name written in any case.
+    fn snake(name: &str) -> String {
+        let mut out = String::new();
+        for (i, c) in name.chars().enumerate() {
+            if c.is_uppercase() {
+                if i > 0 && !out.ends_with('_') {
+                    out.push('_');
                 }
+                out.extend(c.to_lowercase());
+            } else if c == '-' || c == '.' {
+                out.push('_');
+            } else {
+                out.push(c);
             }
-            _ => Err(ParseError::UnexpectedToken {
-                expected: "predicate (has, is, derives, requires, etc.)".to_string(),
-                found: format!("'{}'", self.current.lexeme),
-                span: self.current.span,
-            }),
+        }
+        out
+    }
+
+    /// Skips a balanced `open … close` group if one starts here.
+    fn skip_balanced(&mut self, open: TokenKind, close: TokenKind) {
+        if self.current.kind != open {
+            return;
+        }
+        self.advance();
+        let mut depth = 1;
+        while depth > 0 && self.current.kind != TokenKind::Eof {
+            if self.current.kind == open {
+                depth += 1;
+            } else if self.current.kind == close {
+                depth -= 1;
+            }
+            self.advance();
         }
     }
 
@@ -1985,73 +2029,6 @@ impl<'a> Parser<'a> {
             name,
             constraint,
             version,
-            span: start_span.merge(&self.previous.span),
-        })
-    }
-
-    /// Parses a has statement with optional default value and constraint.
-    /// Syntax: subject has property [: Type] [= default] [where constraint]
-    /// Returns a Statement::Has with extended information
-    pub fn parse_has_statement(
-        &mut self,
-        subject: String,
-        start_span: Span,
-    ) -> Result<Statement, ParseError> {
-        self.expect(TokenKind::Has)?;
-        let property = self.expect_identifier_or_keyword()?;
-
-        // Check for HasField with type, default, and constraint
-        // This is for DOL 2.0 extended has syntax
-        // For now, just return the simple Has statement
-        // Extended parsing can be added when needed
-
-        Ok(Statement::Has {
-            subject,
-            property,
-            span: start_span.merge(&self.previous.span),
-        })
-    }
-
-    /// Parses a has field declaration in a gene body.
-    /// Syntax: subject has property: Type [= default] [where constraint]
-    pub fn parse_has_field(&mut self) -> Result<HasField, ParseError> {
-        let start_span = self.current.span;
-
-        let name = self.expect_identifier_or_keyword()?;
-        self.expect(TokenKind::Has)?;
-        let _property = self.expect_identifier_or_keyword()?; // "property" part becomes part of name
-
-        // Parse optional type
-        let type_ = if self.current.kind == TokenKind::Colon {
-            self.advance();
-            self.parse_type()?
-        } else {
-            TypeExpr::Named("Any".to_string())
-        };
-
-        // Parse optional default
-        let default = if self.current.kind == TokenKind::Equal {
-            self.advance();
-            Some(self.parse_expr(0)?)
-        } else {
-            None
-        };
-
-        // Parse optional constraint
-        let constraint = if self.current.kind == TokenKind::Where {
-            self.advance();
-            Some(self.parse_expr(0)?)
-        } else {
-            None
-        };
-
-        Ok(HasField {
-            name,
-            type_,
-            default,
-            constraint,
-            crdt_annotation: None,
-            personal: false,
             span: start_span.merge(&self.previous.span),
         })
     }
@@ -2409,6 +2386,7 @@ impl<'a> Parser<'a> {
         self.lexer.seek(end_pos);
         self.current = self.lexer.next_token();
         self.expect(TokenKind::RightBrace)?;
+        self.docs_close = Some(end_pos);
 
         Ok(source[start_pos..end_pos].to_string())
     }
@@ -4735,8 +4713,8 @@ mod tests {
     fn test_parse_gene() {
         let input = r#"
 gene container.exists {
-  container has identity
-  container has status
+  identity: string
+  status: string
 }
 
 exegesis {
@@ -4760,7 +4738,7 @@ exegesis {
         let input = r#"
 trait container.lifecycle {
   uses container.exists
-  container is created
+  fun is_created() -> bool
 }
 
 exegesis {
@@ -4777,7 +4755,7 @@ exegesis {
         // DOL 2.0 tolerant: missing exegesis defaults to empty string
         let input = r#"
 gene container.exists {
-  container has identity
+  identity: string
 }
 "#;
         let mut parser = Parser::new(input);

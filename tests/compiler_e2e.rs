@@ -19,7 +19,7 @@ use metadol::{parse_dol_file, parse_file, parse_file_all};
 fn test_parse_simple_gene() {
     let source = r#"
 gene Counter {
-    has value: Int64
+    value: Int64
 }
 exegesis { A counter. }
 "#;
@@ -38,9 +38,9 @@ exegesis { A counter. }
 fn test_parse_gene_with_multiple_fields() {
     let source = r#"
 gene Person {
-    has name: String
-    has age: Int32
-    has email: String
+    name: String
+    age: Int32
+    email: String
 }
 exegesis { A person with basic attributes. }
 "#;
@@ -75,7 +75,7 @@ exegesis { Adds two integers. }
 fn test_parse_gene_with_function() {
     let source = r#"
 gene Calculator {
-    has result: Int64
+    result: Int64
 
     fun add(a: Int64, b: Int64) -> Int64 {
         return a + b
@@ -103,9 +103,9 @@ fn test_parse_trait_declaration() {
     let source = r#"
 trait Lifecycle {
     uses Container.exists
-    entity is created
-    entity is started
-    entity is stopped
+    fun is_created() -> bool
+    fun is_started() -> bool
+    fun is_stopped() -> bool
 }
 exegesis { Basic lifecycle trait. }
 "#;
@@ -120,8 +120,8 @@ exegesis { Basic lifecycle trait. }
 fn test_parse_constraint_declaration() {
     let source = r#"
 constraint Integrity {
-    state matches declared_state
-    identity never changes
+    holds { true }
+    holds { true }
 }
 exegesis { Integrity constraint. }
 "#;
@@ -156,7 +156,7 @@ exegesis { Orchestrator system. }
 fn test_parse_multiple_declarations() {
     let source = r#"
 gene Counter {
-    has value: Int64
+    value: Int64
 }
 
 fun increment(c: Counter) -> Counter {
@@ -182,7 +182,7 @@ fn test_parse_with_module_declaration() {
 module my.test.module @ 1.0.0
 
 gene TestGene {
-    has property: String
+    property: String
 }
 exegesis { A test gene in a module. }
 "#;
@@ -207,7 +207,7 @@ use std.io
 use std.collections.{HashMap, HashSet}
 
 gene Data {
-    has values: HashMap
+    values: HashMap
 }
 exegesis { Data with collections. }
 "#;
@@ -230,7 +230,7 @@ exegesis { Data with collections. }
 fn test_lower_simple_gene_to_hir() {
     let source = r#"
 gene Counter {
-    has value: Int64
+    value: Int64
 }
 exegesis { A counter. }
 "#;
@@ -255,7 +255,7 @@ fn test_lower_trait_to_hir() {
     let source = r#"
 trait Lifecycle {
     uses Container.exists
-    entity is created
+    fun is_created() -> bool
 }
 exegesis { Lifecycle trait. }
 "#;
@@ -301,7 +301,7 @@ exegesis { Adds two integers. }
 fn test_lower_complex_gene_to_hir() {
     let source = r#"
 gene Calculator {
-    has result: Int64
+    result: Int64
 
     fun add(a: Int64, b: Int64) -> Int64 {
         return a + b
@@ -330,7 +330,7 @@ fn test_lower_with_module() {
 module my.test.module
 
 gene TestGene {
-    entity has property
+    property: string
 }
 exegesis { Test gene. }
 "#;
@@ -364,7 +364,7 @@ fn test_compile_simple_gene_to_wasm() {
 
     let source = r#"
 gene Counter {
-    has value: Int64
+    value: Int64
 }
 exegesis { A counter. }
 "#;
@@ -455,7 +455,7 @@ fn test_parse_missing_exegesis() {
     // DOL 2.0 is tolerant of missing exegesis - it defaults to empty string
     let source = r#"
 gene Counter {
-    has value: Int64
+    value: Int64
 }
 "#;
     let result = parse_file(source);
@@ -488,7 +488,7 @@ gene Counter {
 fn test_parse_invalid_type_annotation() {
     let source = r#"
 gene Counter {
-    has value: InvalidType
+    value: InvalidType
 }
 exegesis { Invalid type. }
 "#;
@@ -528,8 +528,8 @@ fn test_parse_and_validate_gene() {
 
     let source = r#"
 gene container.exists {
-    container has identity
-    container has status
+    identity: string
+    status: string
 }
 exegesis { A container is the fundamental unit of workload isolation. }
 "#;
@@ -549,8 +549,8 @@ exegesis { A container is the fundamental unit of workload isolation. }
 fn test_parse_gene_with_expressions() {
     let source = r#"
 gene Calculator {
-    has x: Int64
-    has y: Int64
+    x: Int64
+    y: Int64
 
     fun compute() -> Int64 {
         let sum = x + y
@@ -572,7 +572,7 @@ exegesis { Calculator with expression-based computation. }
 fn test_parse_gene_with_control_flow() {
     let source = r#"
 gene Validator {
-    has value: Int32
+    value: Int32
 
     fun validate() -> Bool {
         if value > 0 {
@@ -619,7 +619,7 @@ fn test_lower_multiple_declarations() {
 module test.module
 
 gene Counter {
-    has value: Int64
+    value: Int64
 }
 
 fun increment(c: Counter) -> Counter {
@@ -650,10 +650,10 @@ fun increment(c: Counter) -> Counter {
 fn test_parse_container_example() {
     let source = r#"
 gene container.exists {
-    container has identity
-    container has state
-    container has boundaries
-    container has resources
+    identity: string
+    state: string
+    boundaries: string
+    resources: string
 }
 
 exegesis {
@@ -679,13 +679,11 @@ fn test_parse_lifecycle_example() {
 trait container.lifecycle {
     uses container.exists
 
-    container is created
-    container is started
-    container is running
-    container is stopped
-    container is destroyed
-
-    each transition emits event
+    fun is_created() -> bool
+    fun is_started() -> bool
+    fun is_running() -> bool
+    fun is_stopped() -> bool
+    fun is_destroyed() -> bool
 }
 
 exegesis {
@@ -705,7 +703,7 @@ exegesis {
 fn test_end_to_end_pipeline() {
     let source = r#"
 gene SimpleCounter {
-    has count: Int64
+    count: Int64
 
     fun increment() -> Int64 {
         return count + 1

@@ -14,8 +14,8 @@ use metadol::parser::Parser;
 fn test_full_dol2_gene_with_expressions() {
     let input = r#"
 gene functional.transform {
-  container has identity
-  transform is pipeline
+  identity: string
+  fun is_pipeline() -> bool
 }
 
 exegesis {
@@ -36,100 +36,43 @@ exegesis {
 }
 
 // ============================================
-// Backward Compatibility Tests
+// DOL 1.x / 0.8 prose: rejected in 0.9, read by the legacy parser
 // ============================================
 
-#[test]
-fn test_backward_compatibility_basic_gene() {
-    let input = r#"
-gene container.exists {
-  container has identity
-  container has status
-}
-
-exegesis {
-  Basic DOL 1.x gene should still work.
-}
-"#;
-    let mut parser = Parser::new(input);
-    let result = parser.parse();
-    assert!(result.is_ok(), "DOL 1.x gene failed to parse");
-}
+/// 0.8 sources that used prose statements. 0.9 rejects each; the legacy
+/// parser (used by `dol-migrate 0.8-to-0.9`) still reads it.
+const DOL_08_SOURCES: [&str; 5] = [
+    "gene container.exists {\n  container has identity\n  container has status\n}\n\nexegesis {\n  Basic DOL 1.x gene.\n}\n",
+    "trait container.lifecycle {\n  uses container.exists\n  container is created\n  container is destroyed\n}\n\nexegesis {\n  Basic DOL 1.x trait.\n}\n",
+    "constraint container.uniqueness {\n  each container has identity\n  container is unique\n}\n\nexegesis {\n  Basic DOL 1.x constraint.\n}\n",
+    "system container.orchestration @1.0.0 {\n  requires container.exists >= 1.0.0\n  uses container.lifecycle\n  orchestrator has status\n}\n\nexegesis {\n  Basic DOL 1.x system.\n}\n",
+    "evolves container.exists @2.0.0 > 1.0.0 {\n  adds container has metadata\n  deprecates container has legacy\n  removes oldfield\n  because \"Modernization\"\n}\n\nexegesis {\n  Basic DOL 1.x evolution.\n}\n",
+];
 
 #[test]
-fn test_backward_compatibility_trait() {
-    let input = r#"
-trait container.lifecycle {
-  uses container.exists
-  container is created
-  container is destroyed
-}
-
-exegesis {
-  Basic DOL 1.x trait should still work.
-}
-"#;
-    let mut parser = Parser::new(input);
-    let result = parser.parse();
-    assert!(result.is_ok(), "DOL 1.x trait failed to parse");
+fn test_dol_08_prose_is_rejected() {
+    for src in DOL_08_SOURCES {
+        assert!(Parser::new(src).parse_file().is_err(), "accepted: {src}");
+    }
 }
 
 #[test]
-fn test_backward_compatibility_constraint() {
-    let input = r#"
-constraint container.uniqueness {
-  each container has identity
-  container is unique
-}
-
-exegesis {
-  Basic DOL 1.x constraint should still work.
-}
-"#;
-    let mut parser = Parser::new(input);
-    let result = parser.parse();
-    assert!(
-        result.is_ok(),
-        "DOL 1.x constraint failed to parse: {:?}",
-        result.err()
-    );
-}
-
-#[test]
-fn test_backward_compatibility_system() {
-    let input = r#"
-system container.orchestration @1.0.0 {
-  requires container.exists >= 1.0.0
-  uses container.lifecycle
-  orchestrator has status
-}
-
-exegesis {
-  Basic DOL 1.x system should still work.
-}
-"#;
-    let mut parser = Parser::new(input);
-    let result = parser.parse();
-    assert!(result.is_ok(), "DOL 1.x system failed to parse");
-}
-
-#[test]
-fn test_backward_compatibility_evolution() {
-    let input = r#"
-evolves container.exists @2.0.0 > 1.0.0 {
-  adds container has metadata
-  deprecates container has legacy
-  removes oldfield
-  because "Modernization"
-}
-
-exegesis {
-  Basic DOL 1.x evolution should still work.
-}
-"#;
-    let mut parser = Parser::new(input);
-    let result = parser.parse();
-    assert!(result.is_ok(), "DOL 1.x evolution failed to parse");
+fn test_dol_08_prose_is_read_by_the_legacy_parser() {
+    for src in DOL_08_SOURCES {
+        let mut p = Parser::legacy(src);
+        let result = p.parse_file();
+        // A prose-only rule is reported for a person, not silently kept.
+        if src.starts_with("constraint") {
+            assert!(result.is_ok(), "{:?}", result.err());
+            assert!(p
+                .migrations()
+                .iter()
+                .any(|m| m.message.contains("checks nothing")));
+            continue;
+        }
+        assert!(result.is_ok(), "{src}: {:?}", result.err());
+        assert!(!p.migrations().is_empty(), "{src}");
+    }
 }
 
 // ============================================
@@ -671,12 +614,12 @@ fn test_pipe_vs_compose_precedence() {
 fn test_gene_with_dol1_and_dol2_features() {
     let input = r#"
 gene mixed.features {
-  container has identity
-  transform is functional
+  identity: string
+  fun is_functional() -> bool
 }
 
 exegesis {
-  A gene mixing DOL 1.x statements with DOL 2.0 potential.
+  A gene mixing fields with function signatures.
 }
 "#;
     let mut parser = Parser::new(input);

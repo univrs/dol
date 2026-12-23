@@ -42,7 +42,7 @@ fn test_compile_gene_declaration() {
 module example @ 1.0.0
 
 gene Counter {
-    has value: Int64
+    value: Int64
 }
 
 exegesis {
@@ -86,7 +86,7 @@ fn test_compiled_spirit_has_warnings() {
 module deprecated @ 1.0.0
 
 gene Test {
-    has field: Int64
+    field: Int64
 }
 
 exegesis {

@@ -97,8 +97,8 @@ impl Default for MacroRegistry {
 mod tests {
     use super::*;
     use crate::declarative::MacroRule;
-    use crate::pattern::MacroPattern;
     use crate::declarative::MacroTemplate;
+    use crate::pattern::MacroPattern;
     use metadol::ast::{Expr, Literal};
 
     fn create_test_macro(name: &str) -> DeclarativeMacro {

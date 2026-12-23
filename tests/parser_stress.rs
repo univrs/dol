@@ -239,11 +239,11 @@ fn nested_blocks() {
 #[test]
 fn gene_with_many_fields() {
     let input = r#"gene Large {
-        has a: Int64
-        has b: UInt64
-        has c: String
-        has d: Bool
-        has e: Float64
+        a: Int64
+        b: UInt64
+        c: String
+        d: Bool
+        e: Float64
     }"#;
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());
@@ -270,8 +270,8 @@ fn gene_with_type() {
 #[test]
 fn trait_with_many_predicates() {
     let input = r#"trait Complex {
-        entity is active
-        entity has state
+        fun is_active() -> bool
+        state: string
     }"#;
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());
@@ -292,7 +292,7 @@ fn trait_empty() {
 fn constraint_with_requires() {
     // Use subject-predicate-object syntax instead of direct 'requires' keyword
     let input = r#"constraint Valid {
-        field is required
+        holds { true }
     }"#;
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());
@@ -300,7 +300,7 @@ fn constraint_with_requires() {
 
 #[test]
 fn constraint_empty() {
-    let input = "constraint Empty { }";
+    let input = "constraint Empty { holds { true } }";
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());
 }
@@ -339,7 +339,7 @@ fn function_empty_body() {
 #[test]
 fn system_with_predicates() {
     let input = r#"system Runtime {
-        entity has state
+        uses x.state
     }"#;
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());
@@ -375,7 +375,7 @@ fn mixed_declarations() {
     let input = r#"
 gene A { }
 trait T { }
-constraint C { }
+constraint C { holds { true } }
 fun f() { }
     "#;
     let result = Parser::new(input).parse_file();
@@ -570,8 +570,8 @@ fn index_with_expression() {
 #[test]
 fn pattern_builder() {
     let input = r#"gene Builder {
-        has value: String
-        has count: Int64
+        value: String
+        count: Int64
     }"#;
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());
@@ -580,7 +580,7 @@ fn pattern_builder() {
 #[test]
 fn pattern_validator() {
     let input = r#"constraint NotEmpty {
-        value is notempty
+        holds { true }
     }"#;
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());
@@ -589,8 +589,8 @@ fn pattern_validator() {
 #[test]
 fn pattern_event_system() {
     let input = r#"system EventDispatcher {
-        event has type
-        event has payload
+        uses x.type
+        uses x.payload
     }"#;
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());

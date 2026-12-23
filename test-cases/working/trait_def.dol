@@ -1,7 +1,5 @@
 trait math.calculator {
-    calculator can add
-    calculator can multiply
-    calculator is deterministic
+    fun is_deterministic() -> bool
 }
 
 docs {

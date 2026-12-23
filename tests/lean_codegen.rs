@@ -32,7 +32,7 @@ fn refused(src: &str) -> String {
     notes.join("\n")
 }
 
-const GEN: &str = "gen Account {\n    has owner: string\n    has balance: u64\n    has delta: i32\n    has active: bool\n}\n\ndocs {\n    An account.\n}\n";
+const GEN: &str = "gen Account {\n    owner: string\n    balance: u64\n    delta: i32\n    active: bool\n}\n\ndocs {\n    An account.\n}\n";
 
 #[test]
 fn a_gen_is_a_structure_with_exact_widths() {
@@ -53,7 +53,7 @@ fn a_gen_is_a_structure_with_exact_widths() {
 
 #[test]
 fn dotted_names_are_namespaces() {
-    let code = clean("gen ledger.account {\n    has balance: u64\n}\n\ndocs {\n    A.\n}\n");
+    let code = clean("gen ledger.account {\n    balance: u64\n}\n\ndocs {\n    A.\n}\n");
     assert!(code.contains("structure Ledger.Account where"), "{code}");
 }
 

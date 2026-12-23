@@ -3,7 +3,10 @@ module constrained @ 0.1.0
 gen Credits {
     amount: u64
 
-    rule non_negative {
-        this.amount >= 0
-    }
+}
+
+docs {
+  rule non_negative {
+  this.amount >= 0
+  }
 }

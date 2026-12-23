@@ -50,8 +50,8 @@ mod modules {
     fn test_basic_module_gene() {
         let source = r#"
 gene Container {
-    container has id
-    container has name
+    id: string
+    name: string
 }
 
 exegesis {
@@ -65,8 +65,8 @@ exegesis {
     fn test_qualified_gene_name() {
         let source = r#"
 gene container.exists {
-    container has identity
-    container has state
+    identity: string
+    state: string
 }
 
 exegesis {
@@ -80,7 +80,7 @@ exegesis {
     fn test_nested_module_path() {
         let source = r#"
 gene internal.helpers.utils {
-    utils has data
+    data: string
 }
 
 exegesis {
@@ -94,11 +94,11 @@ exegesis {
     fn test_gene_with_multiple_statements() {
         let source = r#"
 gene container.exists {
-    container has identity
-    container has state
-    container has boundaries
-    container has resources
-    container has image
+    identity: string
+    state: string
+    boundaries: string
+    resources: string
+    image: string
 }
 
 exegesis {
@@ -123,7 +123,7 @@ mod visibility {
     fn test_public_visibility() {
         let source = r#"
 pub gene PublicGene {
-    item has value
+    value: string
 }
 
 exegesis {
@@ -137,7 +137,7 @@ exegesis {
     fn test_private_default_visibility() {
         let source = r#"
 gene PrivateGene {
-    item has value
+    value: string
 }
 
 exegesis {
@@ -154,7 +154,7 @@ exegesis {
     fn test_pub_spirit_visibility() {
         let source = r#"
 pub(spirit) gene SpiritGene {
-    item has value
+    value: string
 }
 
 exegesis {
@@ -168,7 +168,7 @@ exegesis {
     fn test_pub_parent_visibility() {
         let source = r#"
 pub(parent) gene ParentGene {
-    item has value
+    value: string
 }
 
 exegesis {
@@ -184,9 +184,9 @@ exegesis {
 pub trait container.lifecycle {
     uses container.exists
 
-    container is created
-    container is started
-    container is stopped
+    fun is_created() -> bool
+    fun is_started() -> bool
+    fun is_stopped() -> bool
 }
 
 exegesis {
@@ -200,8 +200,8 @@ exegesis {
     fn test_pub_constraint() {
         let source = r#"
 pub constraint container.integrity {
-    state matches declared
-    identity never changes
+    holds { true }
+    holds { true }
 }
 
 exegesis {
@@ -225,7 +225,7 @@ mod imports {
 trait container.lifecycle {
     uses container.exists
 
-    container is created
+    fun is_created() -> bool
 }
 
 exegesis {
@@ -243,7 +243,7 @@ trait complex.behavior {
     uses identity.cryptographic
     uses network.core
 
-    container is managed
+    fun is_managed() -> bool
 }
 
 exegesis {
@@ -259,11 +259,11 @@ exegesis {
 trait container.states {
     uses container.exists
 
-    container is created
-    container is started
-    container is running
-    container is paused
-    container is stopped
+    fun is_created() -> bool
+    fun is_started() -> bool
+    fun is_running() -> bool
+    fun is_paused() -> bool
+    fun is_stopped() -> bool
 }
 
 exegesis {
@@ -290,9 +290,6 @@ mod systems {
 system univrs.orchestrator @ 0.1.0 {
     requires container.lifecycle >= 0.0.2
     requires node.discovery >= 0.0.1
-
-    all operations is authenticated
-    all events is logged
 }
 
 exegesis {
@@ -309,8 +306,6 @@ system production.cluster @ 2.0.0 {
     requires container.management >= 1.0.0
     requires scheduler.core >= 1.5.0
     requires monitoring.telemetry >= 1.0.0
-
-    all containers is monitored
 }
 
 exegesis {
@@ -325,8 +320,6 @@ exegesis {
         let source = r#"
 system strict.system @ 1.0.0 {
     requires dependency = 1.2.3
-
-    all items is versioned
 }
 
 exegesis {
@@ -351,13 +344,13 @@ mod constraints {
     fn test_basic_constraint() {
         let source = r#"
 constraint container.integrity {
-    state matches declared
-    identity never changes
-    boundaries never expand
+    holds { true }
+    holds { true }
+    holds { true }
 }
 
 exegesis {
-    Container integrity constraints ensure runtime state matches declared ontology.
+    holds { true }
 }
         "#;
         assert!(should_parse(source), "Basic constraint should parse");
@@ -367,8 +360,8 @@ exegesis {
     fn test_constraint_with_matches() {
         let source = r#"
 constraint version.compatibility {
-    runtime matches specification
-    output matches expected
+    holds { true }
+    holds { true }
 }
 
 exegesis {
@@ -382,9 +375,9 @@ exegesis {
     fn test_constraint_with_never() {
         let source = r#"
 constraint security.secrets {
-    secrets never logged
-    credentials never exposed
-    tokens never cached
+    holds { true }
+    holds { true }
+    holds { true }
 }
 
 exegesis {
@@ -406,9 +399,9 @@ mod evolutions {
     fn test_evolution_declaration() {
         let source = r#"
 evolves container.lifecycle @ 0.0.2 > 0.0.1 {
-    adds container is paused
-    adds container is resumed
-    deprecates container is suspended
+    adds fun is_paused() -> bool
+    adds fun is_resumed() -> bool
+    deprecates fun is_suspended() -> bool
 
     because "workload migration requires state preservation"
 }
@@ -426,8 +419,8 @@ exegesis {
         let source = r#"
 evolves api.endpoints @ 2.0.0 > 1.0.0 {
     removes legacy_endpoint
-    adds endpoint is available
-    deprecates endpoint is deprecated
+    adds fun is_available() -> bool
+    deprecates fun is_deprecated() -> bool
 
     because "API modernization"
 }
@@ -448,22 +441,20 @@ mod errors {
     use super::*;
 
     #[test]
-    fn test_missing_exegesis_is_valid_with_warning() {
+    fn test_missing_exegesis_is_an_error() {
         let source = r#"
 gene MissingExegesis {
-    item has id
+    id: string
 }
         "#;
-        // Parser accepts missing exegesis (returns empty string)
-        // Validator treats empty exegesis as valid but with a warning
+        // The parser accepts it; the validator rejects a gen without docs.
         assert!(
             should_parse(source),
             "Missing exegesis should parse syntactically"
         );
-        // Empty exegesis is still valid (just has warnings)
         assert!(
-            parses_with_valid_exegesis(source),
-            "Empty exegesis is valid (but has warning)"
+            !parses_with_valid_exegesis(source),
+            "a gen without docs is a validation error"
         );
     }
 
@@ -488,7 +479,6 @@ exegesis {
     fn test_invalid_version_format() {
         let source = r#"
 system invalid.version @ not.a.version {
-    all items is valid
 }
 
 exegesis {
@@ -503,7 +493,7 @@ exegesis {
     fn test_unclosed_brace() {
         let source = r#"
 gene Unclosed {
-    item has value
+    value: string
 
 exegesis {
     Missing closing brace.
@@ -524,7 +514,7 @@ mod exegesis_validation {
     fn test_valid_exegesis() {
         let source = r#"
 gene documented.entity {
-    entity has property
+    property: string
 }
 
 exegesis {
@@ -542,7 +532,7 @@ exegesis {
     fn test_short_exegesis_warning() {
         let source = r#"
 gene short.doc {
-    item has value
+    value: string
 }
 
 exegesis {
@@ -639,7 +629,7 @@ mod dol2_features {
     fn test_gene_with_function() {
         let source = r#"
 gene Counter {
-    counter has value
+    value: string
 
     fun get() -> Int64 {
         return 42
@@ -657,7 +647,7 @@ exegesis {
     fn test_function_with_parameters() {
         let source = r#"
 gene Calculator {
-    calc has result
+    result: string
 
     fun add(a: Int64, b: Int64) -> Int64 {
         return a + b
@@ -678,7 +668,7 @@ exegesis {
     fn test_sex_keyword_function() {
         let source = r#"
 gene IO {
-    io has buffer
+    buffer: string
 
     sex fun print(msg: String) -> Void {
         // side effect function

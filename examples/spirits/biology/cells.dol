@@ -40,13 +40,13 @@ docs {
 }
 
 pub gen Membrane {
-    has thickness: f64
-    has surface_area: f64
-    has fluidity: f64
-    has potential: f64
-    has protein_count: u32
-    has cholesterol_percentage: f64
-    has is_selectively_permeable: bool
+    thickness: f64
+    surface_area: f64
+    fluidity: f64
+    potential: f64
+    protein_count: u32
+    cholesterol_percentage: f64
+    is_selectively_permeable: bool
 }
 
 docs {
@@ -76,12 +76,12 @@ docs {
 }
 
 pub gen Cytoplasm {
-    has volume: f64
-    has ph: f64
-    has viscosity: f64
-    has ionic_strength: f64
-    has water_percentage: f64
-    has protein_concentration: f64
+    volume: f64
+    ph: f64
+    viscosity: f64
+    ionic_strength: f64
+    water_percentage: f64
+    protein_concentration: f64
 }
 
 docs {
@@ -115,12 +115,12 @@ docs {
 }
 
 pub gen Organelle {
-    has name: string
-    has function: string
-    has diameter: f64
-    has copy_number: u32
-    has is_membrane_bound: bool
-    has position: Position3D
+    name: string
+    function: string
+    diameter: f64
+    copy_number: u32
+    is_membrane_bound: bool
+    position: Position3D
 }
 
 docs {
@@ -135,13 +135,13 @@ docs {
 }
 
 pub gen Nucleus {
-    has diameter: f64
-    has chromosome_count: u32
-    has envelope: Membrane
-    has nucleolus_count: u8
-    has dna_content: u64
-    has is_in_interphase: bool
-    has nuclear_pore_count: u32
+    diameter: f64
+    chromosome_count: u32
+    envelope: Membrane
+    nucleolus_count: u8
+    dna_content: u64
+    is_in_interphase: bool
+    nuclear_pore_count: u32
 }
 
 docs {
@@ -181,15 +181,15 @@ docs {
 }
 
 pub gen Mitochondrion {
-    has length: f64
-    has diameter: f64
-    has cristae_count: u32
-    has atp_production_rate: f64
-    has membrane_potential: f64
-    has mtdna_copies: u8
-    has is_active: bool
-    has outer_membrane: Membrane
-    has inner_membrane: Membrane
+    length: f64
+    diameter: f64
+    cristae_count: u32
+    atp_production_rate: f64
+    membrane_potential: f64
+    mtdna_copies: u8
+    is_active: bool
+    outer_membrane: Membrane
+    inner_membrane: Membrane
 }
 
 docs {
@@ -236,11 +236,11 @@ docs {
 }
 
 pub gen Ribosome {
-    has type_name: string
-    has is_membrane_bound: bool
-    has translation_rate: f64
-    has is_active: bool
-    has mrna_attached: bool
+    type_name: string
+    is_membrane_bound: bool
+    translation_rate: f64
+    is_active: bool
+    mrna_attached: bool
 }
 
 docs {
@@ -282,14 +282,14 @@ docs {
 }
 
 pub gen Chloroplast {
-    has diameter: f64
-    has thylakoid_count: u32
-    has chlorophyll_content: f64
-    has photosynthesis_rate: f64
-    has stroma_volume: f64
-    has outer_membrane: Membrane
-    has inner_membrane: Membrane
-    has cpDNA_copies: u8
+    diameter: f64
+    thylakoid_count: u32
+    chlorophyll_content: f64
+    photosynthesis_rate: f64
+    stroma_volume: f64
+    outer_membrane: Membrane
+    inner_membrane: Membrane
+    cpDNA_copies: u8
 }
 
 docs {
@@ -314,11 +314,11 @@ docs {
 }
 
 pub gen EndoplasmicReticulum {
-    has type_name: string
-    has surface_area: f64
-    has is_rough: bool
-    has ribosome_count: u32
-    has is_continuous_with_nuclear_envelope: bool
+    type_name: string
+    surface_area: f64
+    is_rough: bool
+    ribosome_count: u32
+    is_continuous_with_nuclear_envelope: bool
 }
 
 docs {
@@ -354,10 +354,10 @@ docs {
 }
 
 pub gen GolgiApparatus {
-    has cisternae_count: u8
-    has surface_area: f64
-    has is_polarized: bool
-    has vesicle_production_rate: f64
+    cisternae_count: u8
+    surface_area: f64
+    is_polarized: bool
+    vesicle_production_rate: f64
 }
 
 docs {
@@ -378,10 +378,10 @@ docs {
 }
 
 pub gen Lysosome {
-    has diameter: f64
-    has ph: f64
-    has enzyme_count: u32
-    has is_active: bool
+    diameter: f64
+    ph: f64
+    enzyme_count: u32
+    is_active: bool
 }
 
 docs {
@@ -414,14 +414,14 @@ docs {
 }
 
 pub gen Cell {
-    has membrane: Membrane
-    has cytoplasm: Cytoplasm
-    has diameter: f64
-    has volume: f64
-    has surface_area: f64
-    has is_alive: bool
-    has age_hours: f64
-    has generation: u32
+    membrane: Membrane
+    cytoplasm: Cytoplasm
+    diameter: f64
+    volume: f64
+    surface_area: f64
+    is_alive: bool
+    age_hours: f64
+    generation: u32
 }
 
 docs {

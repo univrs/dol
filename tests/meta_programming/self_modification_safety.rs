@@ -172,7 +172,7 @@ fn test_memory_cleanup() {
 fn test_codegen_terminates() {
     let source = r#"
 gene test.terminates {
-    entity has field
+    field: string
 }
 
 exegesis {
@@ -245,7 +245,7 @@ fn test_field_type_consistency() {
 fn test_empty_exegesis() {
     let source = r#"
 gene test.empty {
-    entity has field
+    field: string
 }
 
 exegesis {
@@ -484,7 +484,7 @@ fn test_partial_parse_recovery() {
     // Test that parser can recover from some errors
     let source = r#"
 gene test.recovery {
-    entity has field
+    field: string
 }
 
 exegesis {

@@ -178,6 +178,17 @@ impl ParseError {
 /// the AST violates semantic rules that cannot be caught during parsing.
 #[derive(Error, Debug, Clone, PartialEq)]
 pub enum ValidationError {
+    /// A gen, trait, rule, system or evo has no docs block.
+    #[error("{kind} `{name}` has no docs block: a gen, trait, rule, system or evo needs one, at line {}, column {}", span.line, span.column)]
+    MissingDocs {
+        /// The declaration keyword
+        kind: &'static str,
+        /// The declaration's name
+        name: String,
+        /// Where the declaration starts
+        span: Span,
+    },
+
     /// An identifier does not follow naming conventions.
     #[error("invalid identifier '{name}': {reason}")]
     InvalidIdentifier {
@@ -399,13 +410,6 @@ pub enum ValidationWarning {
 impl std::fmt::Display for ValidationWarning {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ValidationWarning::ShortExegesis { length: 0, span } => {
-                write!(
-                    f,
-                    "no docs block: a gen, trait, rule, system or evo needs one (an error in 0.9) at line {}, column {}",
-                    span.line, span.column
-                )
-            }
             ValidationWarning::ShortExegesis { length, span } => {
                 write!(
                     f,

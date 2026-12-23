@@ -16,3 +16,8 @@ gen EchoSpirit {
         }
     }
 }
+
+docs {
+    A Spirit that sends every message it receives back to its sender, one
+    per tick, and counts how many it has handled.
+}

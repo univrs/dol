@@ -2,11 +2,9 @@ trait container.networking {
   uses container.exists
   uses network.core
 
-  container has network_namespace
-  container is connected
-  container is isolated
+  fun is_connected() -> bool
+  fun is_isolated() -> bool
 
-  each connection emits event
 }
 
 docs {
@@ -22,4 +20,7 @@ docs {
   networking layer emits events for each connection establishment, allowing
   monitoring systems to track network topology, diagnose connectivity issues,
   and enforce security policies across the container infrastructure.
+
+  container has network_namespace
+  each connection emits event
 }

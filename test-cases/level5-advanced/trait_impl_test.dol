@@ -11,8 +11,7 @@ module trait_impl_test @ 0.1.0
 
 // Test 1: Basic trait with capabilities
 trait Comparable {
-    Comparable can compare
-    Comparable is ordered
+    fun is_ordered() -> bool
 }
 
 docs {

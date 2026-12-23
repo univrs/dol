@@ -2,19 +2,8 @@ gen PermutationGroup<N: u64> {
   perm: Array<u64>
   size: u64 = N
 
-  rule valid_size {
-    this.perm.length == N
-  }
 
-  rule valid_indices {
-    forall i: u64.
-      i < this.perm.length implies this.perm[i] < N
-  }
 
-  rule is_bijection {
-    forall i: u64. forall j: u64.
-      i < N && j < N && i != j implies this.perm[i] != this.perm[j]
-  }
 
   fun identity() -> Array<u64> {
     return (0..N).collect()
@@ -200,4 +189,16 @@ docs {
   GDL Blueprint Reference:
   Symmetry group in the three-pillar ontology: Group (G) -> Discrete -> S_n
   Domain-symmetry pairing: Graph <-> PermutationGroup
+
+  rule valid_size {
+  this.perm.length == N
+  }
+  rule valid_indices {
+  forall i: u64.
+  i < this.perm.length implies this.perm[i] < N
+  }
+  rule is_bijection {
+  forall i: u64. forall j: u64.
+  i < N && j < N && i != j implies this.perm[i] != this.perm[j]
+  }
 }

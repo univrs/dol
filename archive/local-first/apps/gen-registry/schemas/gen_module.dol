@@ -38,13 +38,7 @@ gen registry.GenModule {
     @crdt(rga)
     dependencies: Vec<Dependency>  // Required modules
 
-    rule valid_id {
-        this.id.matches("^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
-    }
 
-    rule valid_license {
-        this.license in ["MIT", "Apache-2.0", "GPL-3.0", "BSD-3-Clause", "ISC"]
-    }
 
     docs {
         A GenModule represents a published DOL Gen definition in the
@@ -54,6 +48,13 @@ gen registry.GenModule {
 
         The module includes WASM bytecode, type definitions, and metadata
         for discovery and dependency resolution.
+
+  rule valid_id {
+  this.id.matches("^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
+  }
+  rule valid_license {
+  this.license in ["MIT", "Apache-2.0", "GPL-3.0", "BSD-3-Clause", "ISC"]
+  }
     }
 }
 
@@ -85,15 +86,16 @@ gen registry.ModuleVersion {
     @crdt(lww)
     yanked: bool  // Yanked from registry
 
-    rule valid_semver {
-        this.version.matches("^\\d+\\.\\d+\\.\\d+(-[a-zA-Z0-9\\.]+)?$")
-    }
 
     docs {
         A ModuleVersion represents a specific published version of a Gen
         module. Each version is immutable and cryptographically signed
         to prevent tampering. The WASM hash enables content-addressable
         storage and P2P distribution.
+
+  rule valid_semver {
+  this.version.matches("^\\d+\\.\\d+\\.\\d+(-[a-zA-Z0-9\\.]+)?$")
+  }
     }
 }
 
@@ -171,14 +173,15 @@ gen registry.Rating {
     @crdt(lww)
     updated_at: Timestamp
 
-    rule valid_stars {
-        this.stars >= 1 && this.stars <= 5
-    }
 
     docs {
         Rating allows users to rate and review modules. Each user can
         only rate a module once (enforced by user_did uniqueness).
         Ratings use LWW-CRDT for conflict resolution.
+
+  rule valid_stars {
+  this.stars >= 1 && this.stars <= 5
+  }
     }
 }
 

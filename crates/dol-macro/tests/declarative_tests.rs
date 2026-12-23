@@ -111,7 +111,9 @@ fn test_macro_expander() {
     let rule = MacroRule::new(pattern, template);
     let macro_def = DeclarativeMacro::new("hello", vec![rule]);
 
-    expander.registry_mut().register_declarative("hello", macro_def);
+    expander
+        .registry_mut()
+        .register_declarative("hello", macro_def);
 
     // Expand the macro
     let invocation = dol_macro::expand::MacroInvocation::simple("hello", Span::default());

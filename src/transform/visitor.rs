@@ -190,8 +190,8 @@ fn walk_trait<V: Visitor + ?Sized>(v: &mut V, tr: &Trait) {
 }
 
 fn walk_constraint<V: Visitor + ?Sized>(v: &mut V, c: &Rule) {
-    for stmt in &c.statements {
-        v.visit_statement(stmt);
+    for check in &c.checks {
+        v.visit_expr(check);
     }
 }
 
@@ -407,8 +407,8 @@ fn walk_trait_mut<V: MutVisitor + ?Sized>(v: &mut V, tr: &mut Trait) {
 }
 
 fn walk_constraint_mut<V: MutVisitor + ?Sized>(v: &mut V, c: &mut Rule) {
-    for stmt in &mut c.statements {
-        v.visit_statement(stmt);
+    for check in &mut c.checks {
+        v.visit_expr(check);
     }
 }
 

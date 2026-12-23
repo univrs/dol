@@ -11,7 +11,7 @@ use metadol::parser::Parser;
 
 #[test]
 fn integration_lexer_produces_valid_stream() {
-    let input = "gene Test { has field: Int64 }";
+    let input = "gene Test { field: Int64 }";
     let mut lexer = Lexer::new(input);
 
     // Collect all tokens
@@ -83,9 +83,9 @@ fn integration_all_keywords_lexable() {
 #[test]
 fn complete_gene_container() {
     let input = r#"gene Container {
-        has id: UInt64
-        has name: String
-        has running: Bool
+        id: UInt64
+        name: String
+        running: Bool
     }"#;
 
     let result = Parser::new(input).parse_file();
@@ -119,9 +119,9 @@ fn complete_gene_minimal() {
 #[test]
 fn complete_trait_lifecycle() {
     let input = r#"trait Lifecycle {
-        entity is created
-        entity is active
-        entity is destroyed
+        fun is_created() -> bool
+        fun is_active() -> bool
+        fun is_destroyed() -> bool
     }"#;
 
     let result = Parser::new(input).parse_file();
@@ -145,7 +145,7 @@ fn complete_trait_with_uses() {
 #[test]
 fn complete_constraint_validation() {
     let input = r#"constraint NonEmpty {
-        value is nonempty
+        holds { true }
     }"#;
 
     let result = Parser::new(input).parse_file();
@@ -155,7 +155,7 @@ fn complete_constraint_validation() {
 #[test]
 fn complete_constraint_with_law() {
     let input = r#"constraint Positive {
-        value is positive
+        holds { true }
     }"#;
 
     let result = Parser::new(input).parse_file();
@@ -203,8 +203,8 @@ fn complete_function_void() {
 #[test]
 fn complete_system_runtime() {
     let input = r#"system Runtime {
-        process has state
-        process has pid
+        uses x.state
+        uses x.pid
     }"#;
 
     let result = Parser::new(input).parse_file();
@@ -218,9 +218,9 @@ fn complete_system_runtime() {
 #[test]
 fn multi_gene_file() {
     let input = r#"
-gene A { has x: Int64 }
-gene B { has y: String }
-gene C { has z: Bool }
+gene A { x: Int64 }
+gene B { y: String }
+gene C { z: Bool }
     "#;
 
     let result = Parser::new(input).parse_file();
@@ -233,11 +233,11 @@ gene C { has z: Bool }
 #[test]
 fn multi_mixed_file() {
     let input = r#"
-gene Container { has id: UInt64 }
-trait Lifecycle { entity is active }
-constraint Valid { id is valid }
+gene Container { id: UInt64 }
+trait Lifecycle { fun is_active() -> bool }
+constraint Valid { holds { true } }
 fun process() { }
-system Runtime { entity has state }
+system Runtime { uses x.state }
     "#;
 
     let result = Parser::new(input).parse_file();
@@ -291,16 +291,16 @@ fn expr_match_in_function() {
 fn realworld_entity_model() {
     let input = r#"
 gene User {
-    has id: UInt64
-    has username: String
-    has email: String
-    has active: Bool
+    id: UInt64
+    username: String
+    email: String
+    active: Bool
 }
 
 gene Post {
-    has id: UInt64
-    has title: String
-    has content: String
+    id: UInt64
+    title: String
+    content: String
 }
     "#;
 
@@ -312,9 +312,9 @@ gene Post {
 fn realworld_state_machine() {
     let input = r#"
 trait StateMachine {
-    entity is idle
-    entity is running
-    entity is stopped
+    fun is_idle() -> bool
+    fun is_running() -> bool
+    fun is_stopped() -> bool
 }
     "#;
 
@@ -326,11 +326,11 @@ trait StateMachine {
 fn realworld_validation() {
     let input = r#"
 constraint EmailValid {
-    email is valid
+    holds { true }
 }
 
 constraint PasswordStrong {
-    password is strong
+    holds { true }
 }
     "#;
 
@@ -342,10 +342,10 @@ constraint PasswordStrong {
 fn realworld_api_system() {
     let input = r#"
 system API {
-    request has method
-    request has path
-    response has status
-    response has body
+    uses x.method
+    uses x.path
+    uses x.status
+    uses x.body
 }
     "#;
 
@@ -476,7 +476,7 @@ fn error_recovery_missing_name() {
 fn stress_large_file() {
     let mut input = String::new();
     for i in 0..100 {
-        input.push_str(&format!("gene Gene{} {{ has field: Int64 }}\n", i));
+        input.push_str(&format!("gene Gene{} {{ field: Int64 }}\n", i));
     }
 
     let result = Parser::new(&input).parse_file();
@@ -504,7 +504,7 @@ fn stress_long_chain() {
 fn stress_many_fields() {
     let mut fields = String::new();
     for i in 0..50 {
-        fields.push_str(&format!("    has field{}: Int64\n", i));
+        fields.push_str(&format!("    field{}: Int64\n", i));
     }
     let input = format!("gene ManyFields {{\n{}}}", fields);
 

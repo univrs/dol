@@ -15,29 +15,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let schema = r#"
 gen chat.message {
   @crdt(immutable)
-  message has id: String
+  id: String
 
   @crdt(peritext)
-  message has content: String
+  content: String
 
   @crdt(or_set)
-  message has reactions: Set<String>
+  reactions: Set<String>
 
   @crdt(lww)
-  message has edited_at: String
+  edited_at: String
 }
 
 exegesis { Chat message with CRDT strategies }
 
 gen counter.app {
   @crdt(immutable)
-  app has id: String
+  id: String
 
   @crdt(pn_counter)
-  app has click_count: Int32
+  click_count: Int32
 
   @crdt(lww)
-  app has last_user: String
+  last_user: String
 }
 
 exegesis { Counter application }
@@ -67,7 +67,10 @@ exegesis { Counter application }
         println!("  Commutative: {}", semantics.is_commutative());
         println!("  Associative: {}", semantics.is_associative());
         println!("  Idempotent: {}", semantics.is_idempotent());
-        println!("  SEC (Strong Eventual Consistency): {}", semantics.is_sec());
+        println!(
+            "  SEC (Strong Eventual Consistency): {}",
+            semantics.is_sec()
+        );
         println!(
             "  Conflict Resolution: {:?}",
             semantics.conflict_resolution()

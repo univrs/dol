@@ -5,8 +5,8 @@
 //! GDPR-compliant personal data handling.
 
 use dol::ast::{Gen, HasField, Statement};
-use quote::quote;
 use proc_macro2::TokenStream;
+use quote::quote;
 
 /// Check if a field has the @personal annotation.
 pub fn has_personal_annotation(field: &HasField) -> bool {
@@ -39,9 +39,7 @@ pub fn generate_personal_getter(field: &HasField, gen_name: &str) -> TokenStream
 
     // Determine return type from field type
     let return_type = match &field.type_ {
-        dol::ast::TypeExpr::Named(name) => {
-            syn::Ident::new(name, proc_macro2::Span::call_site())
-        }
+        dol::ast::TypeExpr::Named(name) => syn::Ident::new(name, proc_macro2::Span::call_site()),
         _ => syn::Ident::new("String", proc_macro2::Span::call_site()),
     };
 
@@ -79,9 +77,7 @@ pub fn generate_personal_setter(field: &HasField, gen_name: &str) -> TokenStream
 
     // Determine parameter type from field type
     let param_type = match &field.type_ {
-        dol::ast::TypeExpr::Named(name) => {
-            syn::Ident::new(name, proc_macro2::Span::call_site())
-        }
+        dol::ast::TypeExpr::Named(name) => syn::Ident::new(name, proc_macro2::Span::call_site()),
         _ => syn::Ident::new("String", proc_macro2::Span::call_site()),
     };
 
@@ -185,7 +181,9 @@ pub fn generate_personal_data_impl(gen: &Gen) -> TokenStream {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dol::ast::{CrdtAnnotation, CrdtStrategy, Gen, HasField, Span, Statement, TypeExpr, Visibility};
+    use dol::ast::{
+        CrdtAnnotation, CrdtStrategy, Gen, HasField, Span, Statement, TypeExpr, Visibility,
+    };
 
     fn make_personal_field(name: &str, type_: &str) -> HasField {
         HasField {

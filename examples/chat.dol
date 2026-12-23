@@ -18,6 +18,11 @@ gen ChatRoom {
     }
 }
 
+docs {
+    A chat room Spirit: each tick it takes one pending message, prints it
+    with the sender's id, broadcasts it, and counts it.
+}
+
 gen ChatUser {
     name: string
     room: SpiritId
@@ -32,4 +37,9 @@ gen ChatUser {
             println("[" + this.name + " sees] " + msg)
         }
     }
+}
+
+docs {
+    A chat user Spirit: `say` sends a line to its room, and each tick it
+    prints one message the room broadcast.
 }

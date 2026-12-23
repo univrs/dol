@@ -125,10 +125,7 @@ impl TemplateEngine {
         // Register built-in templates
         register_templates(&mut handlebars, target);
 
-        Self {
-            handlebars,
-            target,
-        }
+        Self { handlebars, target }
     }
 
     /// Generate code from a DOL file
@@ -363,8 +360,7 @@ fn register_templates(hb: &mut Handlebars, target: Target) {
     match target {
         Target::Rust => {
             let template = include_str!("../templates/rust_module.hbs");
-            hb.register_template_string("rust_module", template)
-                .ok();
+            hb.register_template_string("rust_module", template).ok();
         }
         Target::TypeScript => {
             let template = include_str!("../templates/typescript_module.hbs");
@@ -373,18 +369,15 @@ fn register_templates(hb: &mut Handlebars, target: Target) {
         }
         Target::Wit => {
             let template = include_str!("../templates/wit_module.hbs");
-            hb.register_template_string("wit_module", template)
-                .ok();
+            hb.register_template_string("wit_module", template).ok();
         }
         Target::Python => {
             let template = include_str!("../templates/python_module.hbs");
-            hb.register_template_string("python_module", template)
-                .ok();
+            hb.register_template_string("python_module", template).ok();
         }
         Target::JsonSchema => {
             let template = include_str!("../templates/json_schema.hbs");
-            hb.register_template_string("json_schema", template)
-                .ok();
+            hb.register_template_string("json_schema", template).ok();
         }
     }
 }
@@ -423,7 +416,10 @@ fn map_type_expr_rust(type_expr: &TypeExpr) -> String {
                 other => format!("{}<{}>", to_pascal_case(other), arg_strs.join(", ")),
             }
         }
-        TypeExpr::Function { params, return_type } => {
+        TypeExpr::Function {
+            params,
+            return_type,
+        } => {
             let param_strs: Vec<_> = params.iter().map(map_type_expr_rust).collect();
             let ret_str = map_type_expr_rust(return_type);
             format!("fn({}) -> {}", param_strs.join(", "), ret_str)
@@ -459,7 +455,10 @@ fn map_type_expr_typescript(type_expr: &TypeExpr) -> String {
                 other => format!("{}<{}>", to_pascal_case(other), arg_strs.join(", ")),
             }
         }
-        TypeExpr::Function { params, return_type } => {
+        TypeExpr::Function {
+            params,
+            return_type,
+        } => {
             let param_strs: Vec<_> = params
                 .iter()
                 .enumerate()

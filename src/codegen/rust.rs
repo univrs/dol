@@ -444,8 +444,15 @@ impl RustCodegen {
         // Collect supertraits from "uses" statements
         let supertraits = self.extract_supertraits(&trait_decl.statements);
 
-        // Collect methods from "is" statements (state transitions become getters)
-        let methods = self.extract_methods(&trait_decl.statements);
+        // The trait's `fun` declarations become its methods
+        let methods: Vec<&FunctionDecl> = trait_decl
+            .statements
+            .iter()
+            .filter_map(|stmt| match stmt {
+                Statement::Function(func) => Some(func.as_ref()),
+                _ => None,
+            })
+            .collect();
 
         let mut output = String::new();
 
@@ -463,15 +470,9 @@ impl RustCodegen {
             "{visibility}trait {trait_name}{supertrait_clause} {{\n"
         ));
 
-        for (method_name, return_type) in &methods {
-            let rust_method = to_rust_ident(method_name);
-            output.push_str(&format!(
-                "    /// Get the {} state.\n",
-                method_name.replace('_', " ")
-            ));
-            output.push_str(&format!(
-                "    fn {rust_method}(&self) -> {return_type};\n\n"
-            ));
+        for func in &methods {
+            output.push_str(&self.generate_trait_method(func));
+            output.push('\n');
         }
 
         // Remove trailing newline if we have methods
@@ -484,45 +485,47 @@ impl RustCodegen {
         output
     }
 
-    /// Generate Rust assertions/invariants from a constraint declaration.
-    fn generate_constraint(&self, constraint: &Rule) -> String {
-        let fn_name = to_rust_ident(&constraint.name);
-        let visibility = self.visibility_str();
-
+    /// A trait method from a `fun`: `fn name(&self, …) -> T;`, or with a
+    /// default body when the `fun` has one.
+    fn generate_trait_method(&self, func: &FunctionDecl) -> String {
         let mut output = String::new();
-
-        // Doc comment
-        output.push_str(&self.format_doc_comment(&constraint.exegesis));
-
-        output.push_str(&format!(
-            "/// Validates the {} constraint.\n",
-            constraint.name
-        ));
-        output.push_str(&format!(
-            "{visibility}fn validate_{fn_name}<T>(value: &T) -> bool {{\n"
-        ));
-
-        // Generate constraint checks from statements
-        for stmt in &constraint.statements {
-            match stmt {
-                Statement::Matches {
-                    subject, target, ..
-                } => {
-                    output.push_str(&format!("    // {subject} matches {target}\n"));
-                }
-                Statement::Never {
-                    subject, action, ..
-                } => {
-                    output.push_str(&format!("    // {subject} never {action}\n"));
-                }
-                _ => {}
-            }
+        for line in func.exegesis.lines() {
+            output.push_str(&format!("    /// {}\n", line.trim()));
         }
+        output.push_str(&format!("    fn {}(&self", to_rust_ident(&func.name)));
+        for param in &func.params {
+            output.push_str(&format!(
+                ", {}: {}",
+                to_rust_ident(&param.name),
+                Self::map_type_expr(&param.type_ann)
+            ));
+        }
+        output.push(')');
+        if let Some(ret_ty) = &func.return_type {
+            output.push_str(&format!(" -> {}", Self::map_type_expr(ret_ty)));
+        }
+        if func.body.is_empty() {
+            output.push_str(";\n");
+        } else {
+            output.push_str(" {\n");
+            for stmt in &func.body {
+                output.push_str(&format!("{}\n", self.gen_stmt(stmt, 2)));
+            }
+            output.push_str("    }\n");
+        }
+        output
+    }
 
-        output.push_str("    // Implement validation logic based on the constraint rules above\n");
-        output.push_str("    true\n");
-        output.push_str("}\n");
-
+    /// A rule as Rust: its docs only. Its `holds { … }` checks run over
+    /// world state inside the world (WASM) and are proved in Lean; no Rust
+    /// validator is generated that could only pretend to check.
+    fn generate_constraint(&self, constraint: &Rule) -> String {
+        let mut output = self.format_doc_comment(&constraint.exegesis);
+        output.push_str(&format!(
+            "// rule {}: {} check(s), run in the world after each tick\n",
+            constraint.name,
+            constraint.checks.len()
+        ));
         output
     }
 
@@ -793,8 +796,6 @@ impl RustCodegen {
         statements
             .iter()
             .filter_map(|stmt| match stmt {
-                // An untyped field has no Rust type; see `untyped_field_error`.
-                Statement::Has { .. } => None,
                 Statement::HasField(field) => {
                     // New: Extract typed field with defaults and constraints
                     let rust_type = Self::map_type_expr(&field.type_);
@@ -826,79 +827,68 @@ impl RustCodegen {
         let visibility = self.visibility_str();
 
         for stmt in statements {
-            match stmt {
-                Statement::Has { property, .. } => {
-                    // Never invent a type: the generated Rust fails to
-                    // compile, naming the field and the fix.
-                    inline_enums.push(untyped_field_error(property));
-                }
-                Statement::HasField(field) => {
-                    // Check if the field type is an inline enum
-                    if let TypeExpr::Enum { variants } = &field.type_ {
-                        // Generate a name for the extracted enum
-                        let enum_name = format!("{}{}", parent_name, to_pascal_case(&field.name));
+            if let Statement::HasField(field) = stmt {
+                // Check if the field type is an inline enum
+                if let TypeExpr::Enum { variants } = &field.type_ {
+                    // Generate a name for the extracted enum
+                    let enum_name = format!("{}{}", parent_name, to_pascal_case(&field.name));
 
-                        // Generate the enum declaration
-                        let mut enum_output = String::new();
-                        let derives = self.derive_clause();
-                        if !derives.is_empty() {
-                            enum_output.push_str(&format!("#[derive({})]\n", derives));
-                        }
-                        enum_output.push_str(&format!("{visibility}enum {enum_name} {{\n"));
-                        for variant in variants {
-                            let variant_name = to_pascal_case(&variant.name);
-                            if variant.fields.is_empty() && variant.tuple_types.is_empty() {
-                                if let Some(discrim) = variant.discriminant {
-                                    enum_output
-                                        .push_str(&format!("    {variant_name} = {discrim},\n"));
-                                } else {
-                                    enum_output.push_str(&format!("    {variant_name},\n"));
-                                }
-                            } else if !variant.tuple_types.is_empty() {
-                                // Tuple variant
-                                let types: Vec<_> = variant
-                                    .tuple_types
-                                    .iter()
-                                    .map(Self::map_type_expr)
-                                    .collect();
-                                enum_output.push_str(&format!(
-                                    "    {variant_name}({}),\n",
-                                    types.join(", ")
-                                ));
-                            } else {
-                                // Struct variant
-                                enum_output.push_str(&format!("    {variant_name} {{\n"));
-                                for (fname, ftype) in &variant.fields {
-                                    let rust_field = to_rust_ident(fname);
-                                    let rust_type = Self::map_type_expr(ftype);
-                                    enum_output
-                                        .push_str(&format!("        {rust_field}: {rust_type},\n"));
-                                }
-                                enum_output.push_str("    },\n");
-                            }
-                        }
-                        enum_output.push_str("}\n");
-                        inline_enums.push(enum_output);
-
-                        // Use the enum name as the field type
-                        fields.push((
-                            field.name.clone(),
-                            enum_name,
-                            field.default.clone(),
-                            field.constraint.clone(),
-                        ));
-                    } else {
-                        // Regular typed field
-                        let rust_type = Self::map_type_expr(&field.type_);
-                        fields.push((
-                            field.name.clone(),
-                            rust_type,
-                            field.default.clone(),
-                            field.constraint.clone(),
-                        ));
+                    // Generate the enum declaration
+                    let mut enum_output = String::new();
+                    let derives = self.derive_clause();
+                    if !derives.is_empty() {
+                        enum_output.push_str(&format!("#[derive({})]\n", derives));
                     }
+                    enum_output.push_str(&format!("{visibility}enum {enum_name} {{\n"));
+                    for variant in variants {
+                        let variant_name = to_pascal_case(&variant.name);
+                        if variant.fields.is_empty() && variant.tuple_types.is_empty() {
+                            if let Some(discrim) = variant.discriminant {
+                                enum_output.push_str(&format!("    {variant_name} = {discrim},\n"));
+                            } else {
+                                enum_output.push_str(&format!("    {variant_name},\n"));
+                            }
+                        } else if !variant.tuple_types.is_empty() {
+                            // Tuple variant
+                            let types: Vec<_> = variant
+                                .tuple_types
+                                .iter()
+                                .map(Self::map_type_expr)
+                                .collect();
+                            enum_output
+                                .push_str(&format!("    {variant_name}({}),\n", types.join(", ")));
+                        } else {
+                            // Struct variant
+                            enum_output.push_str(&format!("    {variant_name} {{\n"));
+                            for (fname, ftype) in &variant.fields {
+                                let rust_field = to_rust_ident(fname);
+                                let rust_type = Self::map_type_expr(ftype);
+                                enum_output
+                                    .push_str(&format!("        {rust_field}: {rust_type},\n"));
+                            }
+                            enum_output.push_str("    },\n");
+                        }
+                    }
+                    enum_output.push_str("}\n");
+                    inline_enums.push(enum_output);
+
+                    // Use the enum name as the field type
+                    fields.push((
+                        field.name.clone(),
+                        enum_name,
+                        field.default.clone(),
+                        field.constraint.clone(),
+                    ));
+                } else {
+                    // Regular typed field
+                    let rust_type = Self::map_type_expr(&field.type_);
+                    fields.push((
+                        field.name.clone(),
+                        rust_type,
+                        field.default.clone(),
+                        field.constraint.clone(),
+                    ));
                 }
-                _ => {}
             }
         }
 
@@ -926,21 +916,6 @@ impl RustCodegen {
             .filter_map(|stmt| {
                 if let Statement::Uses { reference, .. } = stmt {
                     Some(to_pascal_case(reference))
-                } else {
-                    None
-                }
-            })
-            .collect()
-    }
-
-    /// Extract methods from is statements.
-    fn extract_methods(&self, statements: &[Statement]) -> Vec<(String, String)> {
-        statements
-            .iter()
-            .filter_map(|stmt| {
-                if let Statement::Is { state, .. } = stmt {
-                    // State becomes a getter method returning bool or state type
-                    Some((format!("is_{}", to_snake_case(state)), "bool".to_string()))
                 } else {
                     None
                 }
@@ -3854,14 +3829,6 @@ impl TypeMapper for RustCodegen {
     }
 }
 
-/// Rust for an untyped DOL field (`subject has property`): a compile error
-/// naming the field and the fix, never an invented type.
-fn untyped_field_error(property: &str) -> String {
-    format!(
-        "compile_error!(\"DOL field `{property}` has no type; declare it as `{property}: <type>`\");\n"
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3875,16 +3842,14 @@ mod tests {
             name: "container.exists".to_string(),
             extends: None,
             statements: vec![
-                Statement::Has {
-                    subject: "container".to_string(),
-                    property: "id".to_string(),
-                    span: Span::default(),
-                },
-                Statement::Has {
-                    subject: "container".to_string(),
-                    property: "image".to_string(),
-                    span: Span::default(),
-                },
+                Statement::HasField(Box::new(crate::ast::HasField::new(
+                    "id".to_string(),
+                    crate::ast::TypeExpr::Named("string".to_string()),
+                ))),
+                Statement::HasField(Box::new(crate::ast::HasField::new(
+                    "image".to_string(),
+                    crate::ast::TypeExpr::Named("string".to_string()),
+                ))),
             ],
             exegesis: "A container is the fundamental unit.".to_string(),
             span: Span::default(),
@@ -3893,10 +3858,8 @@ mod tests {
         let code = RustCodegen::generate(&Declaration::Gene(gene));
 
         assert!(code.contains("pub struct ContainerExists"));
-        // Untyped fields get no invented type: a compile error each.
-        assert!(code.contains("compile_error!(\"DOL field `id` has no type"));
-        assert!(code.contains("compile_error!(\"DOL field `image` has no type"));
-        assert!(!code.contains("pub id: String"));
+        assert!(code.contains("pub id: String"), "{code}");
+        assert!(code.contains("pub image: String"), "{code}");
         assert!(code.contains("/// A container is the fundamental unit."));
     }
 
@@ -3911,16 +3874,14 @@ mod tests {
                     reference: "container.exists".to_string(),
                     span: Span::default(),
                 },
-                Statement::Is {
-                    subject: "container".to_string(),
-                    state: "created".to_string(),
-                    span: Span::default(),
-                },
-                Statement::Is {
-                    subject: "container".to_string(),
-                    state: "started".to_string(),
-                    span: Span::default(),
-                },
+                Statement::Function(Box::new(crate::ast::FunctionDecl::signature(
+                    "is_created",
+                    crate::ast::TypeExpr::Named("bool".to_string()),
+                ))),
+                Statement::Function(Box::new(crate::ast::FunctionDecl::signature(
+                    "is_started",
+                    crate::ast::TypeExpr::Named("bool".to_string()),
+                ))),
             ],
             laws: vec![],
             exegesis: "Container lifecycle management.".to_string(),
@@ -3992,28 +3953,17 @@ mod tests {
         let constraint = Rule {
             visibility: crate::ast::Visibility::default(),
             name: "container.integrity".to_string(),
-            statements: vec![
-                Statement::Matches {
-                    subject: "state".to_string(),
-                    target: "declared_state".to_string(),
-                    span: Span::default(),
-                },
-                Statement::Never {
-                    subject: "identity".to_string(),
-                    action: "changes".to_string(),
-                    span: Span::default(),
-                },
-            ],
-            checks: vec![],
+            checks: vec![crate::ast::Expr::Literal(crate::ast::Literal::Bool(true))],
             exegesis: "Container integrity constraints.".to_string(),
             span: Span::default(),
         };
 
         let code = RustCodegen::generate(&Declaration::Constraint(constraint));
 
-        assert!(code.contains("fn validate_container_integrity"));
-        assert!(code.contains("// state matches declared_state"));
-        assert!(code.contains("// identity never changes"));
+        // No validator that could only pretend to check.
+        assert!(!code.contains("fn validate_"), "{code}");
+        assert!(code.contains("/// Container integrity constraints."));
+        assert!(code.contains("// rule container.integrity: 1 check(s)"));
     }
 
     #[test]

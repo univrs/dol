@@ -36,9 +36,9 @@ mod rgb_boundaries {
     fn test_rgb_all_zeros() {
         let source = r#"
 gene TestRGB {
-    color has r: 0
-    color has g: 0
-    color has b: 0
+    r: 0
+    g: 0
+    b: 0
 
     fun is_black() -> Bool {
         return this.r == 0 && this.g == 0 && this.b == 0
@@ -57,9 +57,9 @@ exegesis {
     fn test_rgb_all_max() {
         let source = r#"
 gene TestRGB {
-    color has r: 255
-    color has g: 255
-    color has b: 255
+    r: 255
+    g: 255
+    b: 255
 
     fun is_white() -> Bool {
         return this.r == 255 && this.g == 255 && this.b == 255
@@ -78,9 +78,9 @@ exegesis {
     fn test_rgb_mixed_boundaries() {
         let source = r#"
 gene TestMixedRGB {
-    color has r: 0
-    color has g: 255
-    color has b: 0
+    r: 0
+    g: 255
+    b: 0
 
     fun to_normalized() -> Tuple {
         return (0.0, 1.0, 0.0)
@@ -99,7 +99,7 @@ exegesis {
     fn test_rgb_normalization_boundaries() {
         let source = r#"
 gene NormalizationTest {
-    color has rgb: Tuple
+    rgb: Tuple
 
     fun boundary_normalize() -> Tuple {
         // 0/255 = 0.0, 255/255 = 1.0
@@ -109,16 +109,17 @@ gene NormalizationTest {
         return (r, g, b)
     }
 
-    rule normalized_range {
-        // Normalized values must be in [0, 1]
-        this.rgb.0 >= 0.0 && this.rgb.0 <= 1.0 &&
-        this.rgb.1 >= 0.0 && this.rgb.1 <= 1.0 &&
-        this.rgb.2 >= 0.0 && this.rgb.2 <= 1.0
-    }
 }
 
 exegesis {
     Tests normalization at boundary values ensuring 0/255=0.0 and 255/255=1.0.
+
+  rule normalized_range {
+  // Normalized values must be in [0, 1]
+  this.rgb.0 >= 0.0 && this.rgb.0 <= 1.0 &&
+  this.rgb.1 >= 0.0 && this.rgb.1 <= 1.0 &&
+  this.rgb.2 >= 0.0 && this.rgb.2 <= 1.0
+  }
 }
         "#;
         assert!(
@@ -132,7 +133,7 @@ exegesis {
     fn test_luminance_boundaries() {
         let source = r#"
 gene LuminanceTest {
-    color has rgb: Tuple
+    rgb: Tuple
 
     fun black_luminance() -> Float64 {
         // Black: (0,0,0) -> luminance = 0
@@ -144,14 +145,15 @@ gene LuminanceTest {
         return 0.2126 * 1.0 + 0.7152 * 1.0 + 0.0722 * 1.0
     }
 
-    rule luminance_range {
-        this.black_luminance() >= 0.0 && this.white_luminance() <= 1.0
-    }
 }
 
 exegesis {
     Tests sRGB luminance formula at boundary conditions.
     Black luminance = 0.0, white luminance = 1.0.
+
+  rule luminance_range {
+  this.black_luminance() >= 0.0 && this.white_luminance() <= 1.0
+  }
 }
         "#;
         assert!(
@@ -174,10 +176,10 @@ mod rgba_alpha {
     fn test_rgba_fully_transparent() {
         let source = r#"
 gene TransparentColor {
-    color has r: 255
-    color has g: 0
-    color has b: 0
-    color has a: 0
+    r: 255
+    g: 0
+    b: 0
+    a: 0
 
     fun opacity() -> Float64 {
         return 0.0 / 255.0  // 0%
@@ -200,10 +202,10 @@ exegesis {
     fn test_rgba_fully_opaque() {
         let source = r#"
 gene OpaqueColor {
-    color has r: 255
-    color has g: 0
-    color has b: 0
-    color has a: 255
+    r: 255
+    g: 0
+    b: 0
+    a: 255
 
     fun opacity() -> Float64 {
         return 255.0 / 255.0  // 100%
@@ -226,7 +228,7 @@ exegesis {
     fn test_premultiply_boundaries() {
         let source = r#"
 gene PremultiplyTest {
-    color has rgba: Tuple
+    rgba: Tuple
 
     fun premultiply_zero_alpha() -> Tuple {
         // r * 0, g * 0, b * 0 = (0, 0, 0, 0)
@@ -238,15 +240,16 @@ gene PremultiplyTest {
         return (255, 128, 64, 255)
     }
 
-    rule premultiply_never_exceeds {
-        // Premultiplied values should never exceed original
-        true
-    }
 }
 
 exegesis {
     Tests premultiply alpha at boundaries.
     Zero alpha yields black, full alpha preserves color.
+
+  rule premultiply_never_exceeds {
+  // Premultiplied values should never exceed original
+  true
+  }
 }
         "#;
         assert!(
@@ -269,22 +272,23 @@ mod hsl_hue_wrapping {
     fn test_hsl_hue_zero() {
         let source = r#"
 gene HueZero {
-    color has h: 0.0
-    color has s: 1.0
-    color has l: 0.5
+    h: 0.0
+    s: 1.0
+    l: 0.5
 
     fun hue_at_origin() -> Bool {
         return this.h == 0.0
     }
 
-    rule valid_hue {
-        this.h >= 0.0 && this.h < 360.0
-    }
 }
 
 exegesis {
     HSL with hue at 0 degrees (pure red in saturated form).
     Tests lower boundary of circular hue space.
+
+  rule valid_hue {
+  this.h >= 0.0 && this.h < 360.0
+  }
 }
         "#;
         assert!(should_parse(source), "HSL hue=0 should parse");
@@ -295,9 +299,9 @@ exegesis {
     fn test_hsl_hue_360_wrap() {
         let source = r#"
 gene HueWrap {
-    color has h: Float64
-    color has s: Float64
-    color has l: Float64
+    h: Float64
+    s: Float64
+    l: Float64
 
     fun normalize_hue(h: Float64) -> Float64 {
         let normalized = h % 360.0
@@ -312,14 +316,15 @@ gene HueWrap {
         return this.normalize_hue(360.0) == 0.0
     }
 
-    rule hue_normalized {
-        this.h >= 0.0 && this.h < 360.0
-    }
 }
 
 exegesis {
     Tests hue wrapping: 360 degrees should normalize to 0 degrees.
     Both represent the same color (red).
+
+  rule hue_normalized {
+  this.h >= 0.0 && this.h < 360.0
+  }
 }
         "#;
         assert!(should_parse(source), "HSL hue=360 wrap should parse");
@@ -330,9 +335,9 @@ exegesis {
     fn test_hsl_negative_hue_wrap() {
         let source = r#"
 gene NegativeHue {
-    color has h: Float64
-    color has s: Float64
-    color has l: Float64
+    h: Float64
+    s: Float64
+    l: Float64
 
     fun rotate_negative(degrees: Float64) -> Float64 {
         let new_h = this.h - degrees
@@ -361,9 +366,9 @@ exegesis {
     fn test_hsl_critical_hues() {
         let source = r#"
 gene CriticalHues {
-    color has h: Float64
-    color has s: Float64
-    color has l: Float64
+    h: Float64
+    s: Float64
+    l: Float64
 
     fun is_primary() -> Bool {
         // Primary colors at 0, 120, 240
@@ -375,14 +380,15 @@ gene CriticalHues {
         return this.h == 60.0 || this.h == 180.0 || this.h == 300.0
     }
 
-    rule valid_range {
-        this.h >= 0.0 && this.h < 360.0
-    }
 }
 
 exegesis {
     Tests HSL at critical hue values on the color wheel:
     0=Red, 60=Yellow, 120=Green, 180=Cyan, 240=Blue, 300=Magenta.
+
+  rule valid_range {
+  this.h >= 0.0 && this.h < 360.0
+  }
 }
         "#;
         assert!(should_parse(source), "HSL critical hues should parse");
@@ -393,9 +399,9 @@ exegesis {
     fn test_hsl_saturation_boundaries() {
         let source = r#"
 gene SaturationBoundaries {
-    color has h: Float64
-    color has s: Float64
-    color has l: Float64
+    h: Float64
+    s: Float64
+    l: Float64
 
     fun is_grayscale() -> Bool {
         return this.s == 0.0
@@ -405,14 +411,15 @@ gene SaturationBoundaries {
         return this.s == 1.0
     }
 
-    rule valid_saturation {
-        this.s >= 0.0 && this.s <= 1.0
-    }
 }
 
 exegesis {
     Tests HSL saturation at boundaries.
     s=0.0 is grayscale, s=1.0 is fully saturated.
+
+  rule valid_saturation {
+  this.s >= 0.0 && this.s <= 1.0
+  }
 }
         "#;
         assert!(
@@ -426,9 +433,9 @@ exegesis {
     fn test_hsl_lightness_boundaries() {
         let source = r#"
 gene LightnessBoundaries {
-    color has h: Float64
-    color has s: Float64
-    color has l: Float64
+    h: Float64
+    s: Float64
+    l: Float64
 
     fun is_black() -> Bool {
         return this.l == 0.0
@@ -442,14 +449,15 @@ gene LightnessBoundaries {
         return this.l == 0.5
     }
 
-    rule valid_lightness {
-        this.l >= 0.0 && this.l <= 1.0
-    }
 }
 
 exegesis {
     Tests HSL lightness at boundaries.
     l=0.0 is black, l=1.0 is white, l=0.5 is mid-tone.
+
+  rule valid_lightness {
+  this.l >= 0.0 && this.l <= 1.0
+  }
 }
         "#;
         assert!(
@@ -472,9 +480,9 @@ mod lab_gamut {
     fn test_lab_lightness_boundaries() {
         let source = r#"
 gene LABLightness {
-    color has l: Float64
-    color has a: Float64
-    color has b: Float64
+    l: Float64
+    a: Float64
+    b: Float64
 
     fun is_pure_black() -> Bool {
         return this.l == 0.0
@@ -484,14 +492,15 @@ gene LABLightness {
         return this.l == 100.0
     }
 
-    rule valid_lightness {
-        this.l >= 0.0 && this.l <= 100.0
-    }
 }
 
 exegesis {
     Tests LAB lightness at boundaries (0-100 range).
     L=0 is pure black, L=100 is pure white.
+
+  rule valid_lightness {
+  this.l >= 0.0 && this.l <= 100.0
+  }
 }
         "#;
         assert!(
@@ -505,9 +514,9 @@ exegesis {
     fn test_lab_a_channel_boundaries() {
         let source = r#"
 gene LABAChannel {
-    color has l: Float64
-    color has a: Float64
-    color has b: Float64
+    l: Float64
+    a: Float64
+    b: Float64
 
     fun is_max_green() -> Bool {
         return this.a == -128.0
@@ -521,14 +530,15 @@ gene LABAChannel {
         return this.a == 0.0
     }
 
-    rule valid_a_channel {
-        this.a >= -128.0 && this.a <= 127.0
-    }
 }
 
 exegesis {
     Tests LAB a-channel at boundaries.
     a=-128 is maximum green, a=127 is maximum red, a=0 is neutral.
+
+  rule valid_a_channel {
+  this.a >= -128.0 && this.a <= 127.0
+  }
 }
         "#;
         assert!(
@@ -542,9 +552,9 @@ exegesis {
     fn test_lab_b_channel_boundaries() {
         let source = r#"
 gene LABBChannel {
-    color has l: Float64
-    color has a: Float64
-    color has b: Float64
+    l: Float64
+    a: Float64
+    b: Float64
 
     fun is_max_blue() -> Bool {
         return this.b == -128.0
@@ -558,14 +568,15 @@ gene LABBChannel {
         return this.b == 0.0
     }
 
-    rule valid_b_channel {
-        this.b >= -128.0 && this.b <= 127.0
-    }
 }
 
 exegesis {
     Tests LAB b-channel at boundaries.
     b=-128 is maximum blue, b=127 is maximum yellow, b=0 is neutral.
+
+  rule valid_b_channel {
+  this.b >= -128.0 && this.b <= 127.0
+  }
 }
         "#;
         assert!(
@@ -579,9 +590,9 @@ exegesis {
     fn test_lab_gamut_clipping() {
         let source = r#"
 gene GamutClipping {
-    color has l: Float64
-    color has a: Float64
-    color has b: Float64
+    l: Float64
+    a: Float64
+    b: Float64
 
     fun needs_clipping() -> Bool {
         // Some LAB values produce RGB values outside 0-255
@@ -616,9 +627,9 @@ exegesis {
     fn test_lab_delta_e_edges() {
         let source = r#"
 gene DeltaETest {
-    color has l: Float64
-    color has a: Float64
-    color has b: Float64
+    l: Float64
+    a: Float64
+    b: Float64
 
     fun delta_e_same_color() -> Float64 {
         // Delta E of a color with itself = 0
@@ -664,11 +675,8 @@ mod gradient_alpha {
     fn test_gradient_minimum_stops() {
         let source = r#"
 gene MinimumGradient {
-    gradient has stops: Vec
+    stops: Vec
 
-    rule minimum_stops {
-        this.stops.length >= 2
-    }
 
     fun sample_at_start() -> Tuple {
         return this.stops[0].color
@@ -682,6 +690,10 @@ gene MinimumGradient {
 exegesis {
     Tests gradient with minimum valid stops (2).
     Less than 2 stops is invalid.
+
+  rule minimum_stops {
+  this.stops.length >= 2
+  }
 }
         "#;
         assert!(should_parse(source), "Minimum gradient stops should parse");
@@ -692,7 +704,7 @@ exegesis {
     fn test_gradient_interpolation_boundaries() {
         let source = r#"
 gene GradientBoundaries {
-    gradient has stops: Vec
+    stops: Vec
 
     fun sample(t: Float64) -> Tuple {
         // At t=0, return first stop color
@@ -730,7 +742,7 @@ exegesis {
     fn test_gradient_coincident_stops() {
         let source = r#"
 gene CoincidentStops {
-    gradient has stops: Vec
+    stops: Vec
 
     fun sample_at_coincident(t: Float64) -> Tuple {
         // Two stops at same position - which wins?
@@ -743,16 +755,17 @@ gene CoincidentStops {
         return (0, 0, 0)
     }
 
-    rule coincident_handling {
-        // Coincident stops create instant color changes
-        true
-    }
 }
 
 exegesis {
     Tests gradient with stops at the same position.
     This creates a hard color transition rather than a blend.
     BUG POTENTIAL: Division by zero in local_t calculation.
+
+  rule coincident_handling {
+  // Coincident stops create instant color changes
+  true
+  }
 }
         "#;
         assert!(
@@ -766,7 +779,7 @@ exegesis {
     fn test_gradient_alpha_interpolation() {
         let source = r#"
 gene AlphaGradient {
-    gradient has stops: Vec
+    stops: Vec
 
     fun lerp_rgba(a: Tuple, b: Tuple, t: Float64) -> Tuple {
         let r = a.0 * (1.0 - t) + b.0 * t
@@ -798,7 +811,7 @@ exegesis {
     fn test_gradient_out_of_range_t() {
         let source = r#"
 gene OutOfRangeT {
-    gradient has stops: Vec
+    stops: Vec
 
     fun sample_clamped(t: Float64) -> Tuple {
         // t values outside [0, 1] should be clamped
@@ -837,7 +850,7 @@ mod color_blindness {
     fn test_protanopia_simulation() {
         let source = r#"
 gene Protanopia {
-    color has rgb: Tuple
+    rgb: Tuple
 
     fun simulate_protanopia(r: Float64, g: Float64, b: Float64) -> Tuple {
         // Red-blindness matrix transformation
@@ -871,7 +884,7 @@ exegesis {
     fn test_deuteranopia_simulation() {
         let source = r#"
 gene Deuteranopia {
-    color has rgb: Tuple
+    rgb: Tuple
 
     fun simulate_deuteranopia(r: Float64, g: Float64, b: Float64) -> Tuple {
         // Green-blindness matrix transformation
@@ -902,7 +915,7 @@ exegesis {
     fn test_tritanopia_simulation() {
         let source = r#"
 gene Tritanopia {
-    color has rgb: Tuple
+    rgb: Tuple
 
     fun simulate_tritanopia(r: Float64, g: Float64, b: Float64) -> Tuple {
         // Blue-blindness matrix transformation
@@ -933,7 +946,7 @@ exegesis {
     fn test_achromatopsia_simulation() {
         let source = r#"
 gene Achromatopsia {
-    color has rgb: Tuple
+    rgb: Tuple
 
     fun simulate_achromatopsia(r: Float64, g: Float64, b: Float64) -> Tuple {
         // Total color blindness - convert to grayscale
@@ -963,7 +976,7 @@ exegesis {
     fn test_color_blindness_neutrals() {
         let source = r#"
 gene NeutralColors {
-    color has rgb: Tuple
+    rgb: Tuple
 
     fun neutral_invariance() -> Bool {
         // Black and white should remain unchanged in all simulations
@@ -1005,7 +1018,7 @@ mod color_conversion_roundtrip {
     fn test_rgb_hsl_roundtrip() {
         let source = r#"
 gene RGBHSLRoundtrip {
-    color has rgb: Tuple
+    rgb: Tuple
 
     fun roundtrip_precision() -> Bool {
         // Converting RGB -> HSL -> RGB should preserve values
@@ -1014,15 +1027,16 @@ gene RGBHSLRoundtrip {
         return true
     }
 
-    rule roundtrip_stable {
-        // Multiple roundtrips should not drift
-        true
-    }
 }
 
 exegesis {
     Tests RGB to HSL to RGB conversion preserves color information.
     BUG POTENTIAL: Grayscale colors may have undefined hue after conversion.
+
+  rule roundtrip_stable {
+  // Multiple roundtrips should not drift
+  true
+  }
 }
         "#;
         assert!(should_parse(source), "RGB-HSL roundtrip should parse");
@@ -1033,7 +1047,7 @@ exegesis {
     fn test_rgb_lab_roundtrip() {
         let source = r#"
 gene RGBLABRoundtrip {
-    color has rgb: Tuple
+    rgb: Tuple
 
     fun roundtrip_with_clipping() -> Bool {
         // LAB has a larger gamut than RGB

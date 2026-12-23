@@ -28,9 +28,9 @@ docs {
 }
 
 pub gen Counter {
-    has value: i64
-    has step_size: i32
-    has overflow_count: u32
+    value: i64
+    step_size: i32
+    overflow_count: u32
 }
 
 docs {
@@ -38,10 +38,10 @@ docs {
 }
 
 pub gen UserProfile {
-    has id: u64
-    has username: string
-    has email: string
-    has active: bool
+    id: u64
+    username: string
+    email: string
+    active: bool
 }
 
 docs {
@@ -49,9 +49,9 @@ docs {
 }
 
 pub gen OperationResult {
-    has success: bool
-    has message: string
-    has error_code: i32
+    success: bool
+    message: string
+    error_code: i32
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -65,9 +65,9 @@ docs {
 }
 
 pub(crate) gen CounterConfig {
-    has max_value: i64
-    has min_value: i64
-    has wrap_on_overflow: bool
+    max_value: i64
+    min_value: i64
+    wrap_on_overflow: bool
 }
 
 docs {
@@ -75,10 +75,10 @@ docs {
 }
 
 pub(crate) gen AuditRecord {
-    has timestamp: i64
-    has operation: string
-    has user_id: u64
-    has success: bool
+    timestamp: i64
+    operation: string
+    user_id: u64
+    success: bool
 }
 
 docs {
@@ -86,10 +86,10 @@ docs {
 }
 
 pub(crate) gen CacheEntry {
-    has key: string
-    has value: string
-    has expires_at: i64
-    has hit_count: u32
+    key: string
+    value: string
+    expires_at: i64
+    hit_count: u32
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -102,9 +102,9 @@ docs {
 }
 
 gen InternalState {
-    has last_operation: string
-    has operation_count: u64
-    has is_dirty: bool
+    last_operation: string
+    operation_count: u64
+    is_dirty: bool
 }
 
 docs {
@@ -112,8 +112,8 @@ docs {
 }
 
 gen CalcIntermediate {
-    has partial_sum: f64
-    has factor: f64
+    partial_sum: f64
+    factor: f64
 }
 
 // ═══════════════════════════════════════════════════════════════

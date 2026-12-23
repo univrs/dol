@@ -36,7 +36,7 @@ mod coincident_keyframes {
     fn test_keyframes_same_time() {
         let source = r#"
 gene CoincidentKeyframes {
-    track has keyframes: Vec
+    keyframes: Vec
 
     fun evaluate_at_coincident(t: Float64) -> Float64 {
         // Two keyframes at t=0.5, which value wins?
@@ -50,11 +50,6 @@ gene CoincidentKeyframes {
         return 0.0
     }
 
-    rule sorted_keyframes {
-        // Keyframes should be sorted by time
-        // But what about equal times?
-        true
-    }
 }
 
 exegesis {
@@ -62,6 +57,12 @@ exegesis {
     Duration = 0 causes division by zero in interpolation.
     BUG DISCOVERED: Division by zero when computing local_t.
     Solution: Return next keyframe value when duration == 0.
+
+  rule sorted_keyframes {
+  // Keyframes should be sorted by time
+  // But what about equal times?
+  true
+  }
 }
         "#;
         assert!(
@@ -75,7 +76,7 @@ exegesis {
     fn test_multiple_coincident_keyframes() {
         let source = r#"
 gene MultipleCoincident {
-    track has keyframes: Vec
+    keyframes: Vec
 
     fun evaluate_triple_coincident(t: Float64) -> Float64 {
         // Three keyframes all at t=0.5
@@ -111,7 +112,7 @@ exegesis {
     fn test_instant_transition() {
         let source = r#"
 gene InstantTransition {
-    track has keyframes: Vec
+    keyframes: Vec
 
     fun create_step_function() -> Vec {
         // Use coincident keyframes for instant transitions
@@ -152,7 +153,7 @@ mod time_deltas {
     fn test_very_small_time_delta() {
         let source = r#"
 gene SmallTimeDelta {
-    track has keyframes: Vec
+    keyframes: Vec
 
     fun microsecond_delta() -> Float64 {
         // 1 microsecond = 0.000001 seconds
@@ -175,16 +176,17 @@ gene SmallTimeDelta {
         return local_t
     }
 
-    rule minimum_delta {
-        // Warn for deltas below floating point precision
-        true
-    }
 }
 
 exegesis {
     Tests keyframes with very small time deltas (microseconds, nanoseconds).
     BUG POTENTIAL: Floating point precision loss in local_t calculation.
     Solution: Clamp minimum delta to reasonable threshold (1ms?).
+
+  rule minimum_delta {
+  // Warn for deltas below floating point precision
+  true
+  }
 }
         "#;
         assert!(
@@ -198,7 +200,7 @@ exegesis {
     fn test_epsilon_time_difference() {
         let source = r#"
 gene EpsilonTime {
-    track has keyframes: Vec
+    keyframes: Vec
 
     fun machine_epsilon() -> Float64 {
         // f64 epsilon ≈ 2.22e-16
@@ -233,8 +235,8 @@ exegesis {
     fn test_high_frame_rate() {
         let source = r#"
 gene HighFrameRate {
-    animation has fps: Float64
-    animation has duration: Float64
+    fps: Float64
+    duration: Float64
 
     fun delta_at_1000_fps() -> Float64 {
         return 1.0 / 1000.0  // 1ms per frame
@@ -248,15 +250,16 @@ gene HighFrameRate {
         return (this.duration * this.fps) as Int64
     }
 
-    rule reasonable_frame_rate {
-        this.fps <= 1000.0  // Warn above 1000 fps
-    }
 }
 
 exegesis {
     Tests animation evaluation at very high frame rates.
     1000+ FPS means sub-millisecond deltas.
     Keyframes too close together won't interpolate smoothly.
+
+  rule reasonable_frame_rate {
+  this.fps <= 1000.0  // Warn above 1000 fps
+  }
 }
         "#;
         assert!(should_parse(source), "High frame rate test should parse");
@@ -267,7 +270,7 @@ exegesis {
     fn test_negative_time() {
         let source = r#"
 gene NegativeTime {
-    track has keyframes: Vec
+    keyframes: Vec
 
     fun evaluate_at_negative_time(t: Float64) -> Float64 {
         // t < 0 should return first keyframe value
@@ -281,15 +284,16 @@ gene NegativeTime {
         return -1.0  // 1 second before animation start
     }
 
-    rule non_negative_time {
-        // Animation time should typically be >= 0
-        true
-    }
 }
 
 exegesis {
     Tests animation evaluation at negative time values.
     Before start of animation, return first keyframe value.
+
+  rule non_negative_time {
+  // Animation time should typically be >= 0
+  true
+  }
 }
         "#;
         assert!(should_parse(source), "Negative time test should parse");
@@ -300,8 +304,8 @@ exegesis {
     fn test_time_past_end() {
         let source = r#"
 gene TimePastEnd {
-    animation has duration: Float64
-    animation has looping: Bool
+    duration: Float64
+    looping: Bool
 
     fun evaluate_past_end(t: Float64) -> Float64 {
         if t > this.duration && !this.looping {
@@ -343,8 +347,8 @@ mod infinite_loop_detection {
     fn test_loop_at_boundary() {
         let source = r#"
 gene LoopBoundary {
-    animation has duration: Float64
-    animation has looping: Bool
+    duration: Float64
+    looping: Bool
 
     fun time_at_exact_duration() -> Float64 {
         // t exactly equals duration in looping animation
@@ -375,8 +379,8 @@ exegesis {
     fn test_zero_duration_loop() {
         let source = r#"
 gene ZeroDurationLoop {
-    animation has duration: Float64
-    animation has looping: Bool
+    duration: Float64
+    looping: Bool
 
     fun evaluate_zero_duration(t: Float64) -> Float64 {
         if this.duration <= 0.0 && this.looping {
@@ -387,16 +391,17 @@ gene ZeroDurationLoop {
         return t % this.duration
     }
 
-    rule positive_duration {
-        // Duration must be positive for valid animation
-        this.duration > 0.0
-    }
 }
 
 exegesis {
     Tests looping animation with zero duration.
     BUG DISCOVERED: t % 0 causes division by zero / undefined behavior.
     Solution: Require positive duration, return 0 if duration <= 0.
+
+  rule positive_duration {
+  // Duration must be positive for valid animation
+  this.duration > 0.0
+  }
 }
         "#;
         assert!(should_parse(source), "Zero duration loop test should parse");
@@ -407,8 +412,8 @@ exegesis {
     fn test_tiny_duration_loop() {
         let source = r#"
 gene TinyDurationLoop {
-    animation has duration: Float64
-    animation has looping: Bool
+    duration: Float64
+    looping: Bool
 
     fun evaluate_tiny_duration(t: Float64) -> Float64 {
         // Duration of 1 microsecond
@@ -423,16 +428,17 @@ gene TinyDurationLoop {
         return fps / this.duration
     }
 
-    rule minimum_duration {
-        // Warn for duration < 1ms to prevent excessive looping
-        this.duration >= 0.001
-    }
 }
 
 exegesis {
     Tests looping animation with very small duration.
     May cause excessive loop iterations per frame.
     BUG POTENTIAL: Performance issues with micro-duration loops.
+
+  rule minimum_duration {
+  // Warn for duration < 1ms to prevent excessive looping
+  this.duration >= 0.001
+  }
 }
         "#;
         assert!(should_parse(source), "Tiny duration loop test should parse");
@@ -443,8 +449,8 @@ exegesis {
     fn test_pingpong_loop() {
         let source = r#"
 gene PingPongLoop {
-    animation has duration: Float64
-    animation has pingpong: Bool
+    duration: Float64
+    pingpong: Bool
 
     fun evaluate_pingpong(t: Float64) -> Float64 {
         if !this.pingpong {
@@ -483,8 +489,8 @@ exegesis {
     fn test_loop_count_limit() {
         let source = r#"
 gene LoopCountLimit {
-    animation has duration: Float64
-    animation has max_loops: Int64
+    duration: Float64
+    max_loops: Int64
 
     fun evaluate_with_limit(t: Float64) -> Float64 {
         let current_loop = floor(t / this.duration) as Int64
@@ -503,14 +509,15 @@ gene LoopCountLimit {
         return current_loop >= this.max_loops
     }
 
-    rule positive_max_loops {
-        this.max_loops >= 1
-    }
 }
 
 exegesis {
     Tests animation with limited loop count.
     Prevents infinite looping by capping iterations.
+
+  rule positive_max_loops {
+  this.max_loops >= 1
+  }
 }
         "#;
         assert!(should_parse(source), "Loop count limit test should parse");
@@ -530,7 +537,7 @@ mod easing_boundaries {
     fn test_easing_at_zero() {
         let source = r#"
 gene EasingAtZero {
-    easing has type: String
+    type: String
 
     fun linear_at_zero() -> Float64 {
         return 0.0  // Linear: f(0) = 0
@@ -549,16 +556,17 @@ gene EasingAtZero {
         return 0.0
     }
 
-    rule easing_at_zero_is_zero {
-        // All easing functions must return 0 at t=0
-        true
-    }
 }
 
 exegesis {
     Tests all easing functions return 0 at t=0.
     This is a fundamental requirement for animation continuity.
     All easing functions must satisfy f(0) = 0.
+
+  rule easing_at_zero_is_zero {
+  // All easing functions must return 0 at t=0
+  true
+  }
 }
         "#;
         assert!(should_parse(source), "Easing at zero test should parse");
@@ -569,7 +577,7 @@ exegesis {
     fn test_easing_at_one() {
         let source = r#"
 gene EasingAtOne {
-    easing has type: String
+    type: String
 
     fun linear_at_one() -> Float64 {
         return 1.0  // Linear: f(1) = 1
@@ -588,16 +596,17 @@ gene EasingAtOne {
         return 1.0
     }
 
-    rule easing_at_one_is_one {
-        // All easing functions must return 1 at t=1
-        true
-    }
 }
 
 exegesis {
     Tests all easing functions return 1 at t=1.
     This is a fundamental requirement for reaching target value.
     All easing functions must satisfy f(1) = 1.
+
+  rule easing_at_one_is_one {
+  // All easing functions must return 1 at t=1
+  true
+  }
 }
         "#;
         assert!(should_parse(source), "Easing at one test should parse");
@@ -608,7 +617,7 @@ exegesis {
     fn test_easing_at_midpoint() {
         let source = r#"
 gene EasingMidpoint {
-    easing has type: String
+    type: String
 
     fun linear_at_half() -> Float64 {
         return 0.5  // Linear: f(0.5) = 0.5
@@ -627,16 +636,17 @@ gene EasingMidpoint {
         return 0.5
     }
 
-    rule symmetric_ease_in_out {
-        // ease-in-out functions should have f(0.5) = 0.5
-        true
-    }
 }
 
 exegesis {
     Tests easing functions at midpoint t=0.5.
     Linear is 0.5, ease-in is < 0.5, ease-out is > 0.5.
     Symmetric ease-in-out should be exactly 0.5.
+
+  rule symmetric_ease_in_out {
+  // ease-in-out functions should have f(0.5) = 0.5
+  true
+  }
 }
         "#;
         assert!(should_parse(source), "Easing at midpoint test should parse");
@@ -647,7 +657,7 @@ exegesis {
     fn test_elastic_overshoot() {
         let source = r#"
 gene ElasticOvershoot {
-    easing has type: String
+    type: String
 
     fun elastic_out_overshoot() -> Bool {
         // Elastic out overshoots to > 1.0 before settling
@@ -666,10 +676,6 @@ gene ElasticOvershoot {
         return true
     }
 
-    rule bounded_overshoot {
-        // Overshoot should be limited to prevent extreme values
-        true
-    }
 }
 
 exegesis {
@@ -677,6 +683,11 @@ exegesis {
     Elastic functions intentionally exceed [0,1] range.
     BUG POTENTIAL: Interpolated values may be < 0 or > 1.
     Solution: Clamp final interpolated values if needed.
+
+  rule bounded_overshoot {
+  // Overshoot should be limited to prevent extreme values
+  true
+  }
 }
         "#;
         assert!(should_parse(source), "Elastic overshoot test should parse");
@@ -687,7 +698,7 @@ exegesis {
     fn test_back_easing_negative() {
         let source = r#"
 gene BackEasingNegative {
-    easing has type: String
+    type: String
 
     fun ease_in_back_negative() -> Bool {
         // ease-in-back goes negative before rising
@@ -706,11 +717,6 @@ gene BackEasingNegative {
         return 1.70158
     }
 
-    rule handle_negative_values {
-        // Back easing can produce values < 0
-        // Interpolation must handle this
-        true
-    }
 }
 
 exegesis {
@@ -718,6 +724,12 @@ exegesis {
     ease-in-back produces negative values early in animation.
     BUG POTENTIAL: Interpolated properties may become invalid.
     Solution: Use absolute value or clamp for properties that can't be negative.
+
+  rule handle_negative_values {
+  // Back easing can produce values < 0
+  // Interpolation must handle this
+  true
+  }
 }
         "#;
         assert!(
@@ -731,7 +743,7 @@ exegesis {
     fn test_bounce_easing_special() {
         let source = r#"
 gene BounceSpecial {
-    easing has type: String
+    type: String
 
     fun bounce_out(t: Float64) -> Float64 {
         let n1 = 7.5625
@@ -778,8 +790,8 @@ exegesis {
     fn test_cubic_bezier_edges() {
         let source = r#"
 gene CubicBezierEdges {
-    easing has p1: Tuple
-    easing has p2: Tuple
+    p1: Tuple
+    p2: Tuple
 
     fun linear_bezier() -> Tuple {
         // Control points for linear: (0.25, 0.25), (0.75, 0.75)
@@ -804,11 +816,6 @@ gene CubicBezierEdges {
         return true
     }
 
-    rule control_point_bounds {
-        // X values should typically be in [0, 1]
-        // Y values can exceed [0, 1] for overshoot
-        true
-    }
 }
 
 exegesis {
@@ -816,6 +823,12 @@ exegesis {
     Uses Newton-Raphson to solve for bezier parameter.
     BUG POTENTIAL: Newton-Raphson may not converge for extreme control points.
     Solution: Fallback to bisection if Newton-Raphson fails.
+
+  rule control_point_bounds {
+  // X values should typically be in [0, 1]
+  // Y values can exceed [0, 1] for overshoot
+  true
+  }
 }
         "#;
         assert!(should_parse(source), "Cubic bezier edges test should parse");
@@ -826,7 +839,7 @@ exegesis {
     fn test_easing_outside_range() {
         let source = r#"
 gene EasingOutsideRange {
-    easing has type: String
+    type: String
 
     fun easing_at_negative(t: Float64) -> Float64 {
         // What happens when t < 0?
@@ -852,16 +865,17 @@ gene EasingOutsideRange {
         return t * t  // At t=2, returns 4
     }
 
-    rule clamp_input_time {
-        // Typically clamp t to [0, 1] before applying easing
-        true
-    }
 }
 
 exegesis {
     Tests easing behavior with t outside valid [0,1] range.
     Extrapolation can produce extreme values.
     Solution: Clamp t before applying easing function.
+
+  rule clamp_input_time {
+  // Typically clamp t to [0, 1] before applying easing
+  true
+  }
 }
         "#;
         assert!(
@@ -884,8 +898,8 @@ mod empty_tracks {
     fn test_zero_keyframes() {
         let source = r#"
 gene ZeroKeyframes {
-    track has keyframes: Vec
-    track has name: String
+    keyframes: Vec
+    name: String
 
     fun evaluate_empty(t: Float64) -> Float64 {
         if this.keyframes.length == 0 {
@@ -902,16 +916,17 @@ gene ZeroKeyframes {
         return this.keyframes.last().time - this.keyframes.first().time
     }
 
-    rule at_least_one_keyframe {
-        // Track should have at least one keyframe
-        this.keyframes.length >= 1
-    }
 }
 
 exegesis {
     Tests animation track with no keyframes.
     BUG POTENTIAL: Array access on empty keyframes vec.
     Solution: Return default value (0.0) for empty tracks.
+
+  rule at_least_one_keyframe {
+  // Track should have at least one keyframe
+  this.keyframes.length >= 1
+  }
 }
         "#;
         assert!(should_parse(source), "Zero keyframes test should parse");
@@ -922,8 +937,8 @@ exegesis {
     fn test_single_keyframe() {
         let source = r#"
 gene SingleKeyframe {
-    track has keyframes: Vec
-    track has name: String
+    keyframes: Vec
+    name: String
 
     fun evaluate_single(t: Float64) -> Float64 {
         // Single keyframe = constant value
@@ -957,8 +972,8 @@ exegesis {
     fn test_no_tracks() {
         let source = r#"
 gene NoTracks {
-    animation has tracks: Vec
-    animation has duration: Float64
+    tracks: Vec
+    duration: Float64
 
     fun evaluate_no_tracks(t: Float64) -> Vec {
         if this.tracks.length == 0 {
@@ -989,7 +1004,7 @@ exegesis {
     fn test_track_not_found() {
         let source = r#"
 gene TrackNotFound {
-    animation has tracks: Vec
+    tracks: Vec
 
     fun get_track_by_name(name: String) -> Option {
         for track in this.tracks {
@@ -1030,10 +1045,10 @@ mod animation_state {
     fn test_state_at_boundaries() {
         let source = r#"
 gene StateBoundaries {
-    state has time: Float64
-    state has playing: Bool
-    state has speed: Float64
-    state has direction: Int8
+    time: Float64
+    playing: Bool
+    speed: Float64
+    direction: Int8
 
     fun at_start() -> Bool {
         return this.time == 0.0
@@ -1068,10 +1083,10 @@ exegesis {
     fn test_negative_speed() {
         let source = r#"
 gene NegativeSpeed {
-    state has time: Float64
-    state has playing: Bool
-    state has speed: Float64
-    state has direction: Int8
+    time: Float64
+    playing: Bool
+    speed: Float64
+    direction: Int8
 
     fun is_valid_speed() -> Bool {
         // Speed should typically be >= 0
@@ -1084,15 +1099,16 @@ gene NegativeSpeed {
         return this.time + dt * this.speed * this.direction as Float64
     }
 
-    rule non_negative_speed {
-        this.speed >= 0.0
-    }
 }
 
 exegesis {
     Tests animation with negative speed.
     Negative speed should be handled via direction, not speed.
     Speed is magnitude, direction is sign.
+
+  rule non_negative_speed {
+  this.speed >= 0.0
+  }
 }
         "#;
         assert!(should_parse(source), "Negative speed test should parse");
@@ -1103,9 +1119,9 @@ exegesis {
     fn test_zero_speed() {
         let source = r#"
 gene ZeroSpeed {
-    state has time: Float64
-    state has playing: Bool
-    state has speed: Float64
+    time: Float64
+    playing: Bool
+    speed: Float64
 
     fun is_effectively_paused() -> Bool {
         return this.speed == 0.0 || !this.playing
@@ -1130,8 +1146,8 @@ exegesis {
     fn test_high_speed() {
         let source = r#"
 gene HighSpeed {
-    state has time: Float64
-    state has speed: Float64
+    time: Float64
+    speed: Float64
 
     fun advance_at_10x(dt: Float64) -> Float64 {
         // 10x speed - animation plays 10 times faster
@@ -1143,15 +1159,16 @@ gene HighSpeed {
         return duration / this.speed * fps
     }
 
-    rule reasonable_speed {
-        // Warn for extreme speeds that might cause issues
-        this.speed <= 100.0
-    }
 }
 
 exegesis {
     Tests animation at very high playback speed (10x+).
     May skip keyframes if dt*speed exceeds keyframe gaps.
+
+  rule reasonable_speed {
+  // Warn for extreme speeds that might cause issues
+  this.speed <= 100.0
+  }
 }
         "#;
         assert!(should_parse(source), "High speed test should parse");
@@ -1162,9 +1179,9 @@ exegesis {
     fn test_seek_to_keyframe() {
         let source = r#"
 gene SeekToKeyframe {
-    state has time: Float64
-    animation has keyframes: Vec
-    animation has duration: Float64
+    time: Float64
+    keyframes: Vec
+    duration: Float64
 
     fun seek_to_first_keyframe() -> Float64 {
         return this.animation.keyframes[0].time
@@ -1215,7 +1232,7 @@ mod interpolation_edges {
     fn test_interpolate_same_values() {
         let source = r#"
 gene InterpolateSame {
-    track has keyframes: Vec
+    keyframes: Vec
 
     fun lerp_same(a: Float64, b: Float64, t: Float64) -> Float64 {
         // When a == b, result is always a (or b)
@@ -1245,7 +1262,7 @@ exegesis {
     fn test_interpolate_large_values() {
         let source = r#"
 gene InterpolateLarge {
-    track has keyframes: Vec
+    keyframes: Vec
 
     fun lerp_large() -> Float64 {
         // Large values may have precision issues
@@ -1278,7 +1295,7 @@ exegesis {
     fn test_interpolate_across_zero() {
         let source = r#"
 gene InterpolateAcrossZero {
-    track has keyframes: Vec
+    keyframes: Vec
 
     fun lerp_negative_to_positive(t: Float64) -> Float64 {
         let a = -10.0

@@ -126,12 +126,7 @@ fn generate_field(output: &mut String, field: &HasField, context: &CodegenContex
 
     // Add CRDT annotation as a comment if present
     if let Some(crdt) = &field.crdt_annotation {
-        writeln!(
-            output,
-            "    /// CRDT strategy: {}",
-            crdt.strategy.as_str()
-        )
-        .unwrap();
+        writeln!(output, "    /// CRDT strategy: {}", crdt.strategy.as_str()).unwrap();
     }
 
     // Add personal data annotation
@@ -301,7 +296,10 @@ fn map_type_expr(type_expr: &TypeExpr) -> String {
                 other => format!("{}<{}>", other.to_pascal_case(), arg_strs.join(", ")),
             }
         }
-        TypeExpr::Function { params, return_type } => {
+        TypeExpr::Function {
+            params,
+            return_type,
+        } => {
             let param_strs: Vec<_> = params.iter().map(map_type_expr).collect();
             let ret_str = map_type_expr(return_type);
             format!("fn({}) -> {}", param_strs.join(", "), ret_str)

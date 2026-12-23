@@ -412,22 +412,22 @@ impl McpServer {
             "chat_message" => {
                 r#"gen message.chat {
   @crdt(immutable)
-  has id: Uuid
+  id: Uuid
 
   @crdt(immutable)
-  has created_at: Timestamp
+  created_at: Timestamp
 
   @crdt(lww)
-  has author: Identity
+  author: Identity
 
   @crdt(peritext, formatting="full", max_length=100000)
-  has content: RichText
+  content: RichText
 
   @crdt(or_set)
-  has reactions: Set<Reaction>
+  reactions: Set<Reaction>
 
   @crdt(lww)
-  has edited_at: Option<Timestamp>
+  edited_at: Option<Timestamp>
 }
 
 exegesis {
@@ -438,25 +438,25 @@ exegesis {
             "task_board" => {
                 r#"gen task.item {
   @crdt(immutable)
-  has id: Uuid
+  id: Uuid
 
   @crdt(lww)
-  has title: String
+  title: String
 
   @crdt(peritext, formatting="markdown")
-  has description: RichText
+  description: RichText
 
   @crdt(lww)
-  has status: TaskStatus
+  status: TaskStatus
 
   @crdt(or_set)
-  has assignees: Set<Identity>
+  assignees: Set<Identity>
 
   @crdt(pn_counter, min_value=0)
-  has estimate_hours: Int
+  estimate_hours: Int
 
   @crdt(lww)
-  has due_date: Option<Timestamp>
+  due_date: Option<Timestamp>
 }
 
 exegesis {
@@ -467,22 +467,22 @@ exegesis {
             "user_profile" => {
                 r#"gen user.profile {
   @crdt(immutable)
-  has id: Uuid
+  id: Uuid
 
   @crdt(lww)
-  has display_name: String
+  display_name: String
 
   @crdt(lww)
-  has avatar_url: String
+  avatar_url: String
 
   @crdt(peritext, formatting="markdown", max_length=10000)
-  has bio: RichText
+  bio: RichText
 
   @crdt(or_set)
-  has interests: Set<String>
+  interests: Set<String>
 
   @crdt(pn_counter, min_value=0)
-  has follower_count: Int
+  follower_count: Int
 }
 
 exegesis {
@@ -493,19 +493,19 @@ exegesis {
             "counter" => {
                 r#"gen post.social {
   @crdt(immutable)
-  has id: Uuid
+  id: Uuid
 
   @crdt(lww)
-  has content: String
+  content: String
 
   @crdt(pn_counter, min_value=0)
-  has likes: Int
+  likes: Int
 
   @crdt(pn_counter)
-  has karma_score: Int
+  karma_score: Int
 
   @crdt(pn_counter, min_value=0, overflow_strategy="saturate")
-  has view_count: Int
+  view_count: Int
 }
 
 exegesis {
@@ -990,8 +990,8 @@ mod tests {
             "source".to_string(),
             serde_json::Value::String(
                 r#"gene container.exists {
-  container has identity
-  container has status
+  identity: string
+  status: string
 }
 
 exegesis {

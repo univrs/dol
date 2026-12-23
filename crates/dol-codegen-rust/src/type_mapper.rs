@@ -139,7 +139,6 @@ fn map_tuple_type(types: &[TypeExpr]) -> String {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

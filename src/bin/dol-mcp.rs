@@ -12,7 +12,7 @@
 //! dol-mcp manifest
 //!
 //! # Execute a specific tool directly
-//! dol-mcp tool parse source="gene x { x has y }"
+//! dol-mcp tool parse source="gen x { y: i64 }"
 //! echo 'gene x { x has y }' | dol-mcp tool parse
 //! ```
 

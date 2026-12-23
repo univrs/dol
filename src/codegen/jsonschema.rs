@@ -25,8 +25,8 @@
 //!
 //! let source = r#"
 //! gene container.exists {
-//!   container has id
-//!   container has image
+//!   id: string
+//!   image: string
 //! }
 //!
 //! exegesis {
@@ -313,38 +313,12 @@ impl JsonSchemaCodegen {
         schema.push_str("    \"type\": \"object\",\n");
         schema.push_str("    \"x-dol-constraint\": true,\n");
 
-        // Extract constraint rules as custom extensions
-        let mut rules = Vec::new();
-        for stmt in &constraint.statements {
-            match stmt {
-                Statement::Matches {
-                    subject, target, ..
-                } => {
-                    rules.push(format!(
-                        "{{ \"type\": \"matches\", \"subject\": \"{}\", \"target\": \"{}\" }}",
-                        subject, target
-                    ));
-                }
-                Statement::Never {
-                    subject, action, ..
-                } => {
-                    rules.push(format!(
-                        "{{ \"type\": \"never\", \"subject\": \"{}\", \"action\": \"{}\" }}",
-                        subject, action
-                    ));
-                }
-                _ => {}
-            }
-        }
-
-        if !rules.is_empty() {
-            schema.push_str(&format!(
-                "    \"x-dol-rules\": [\n      {}\n    ]\n",
-                rules.join(",\n      ")
-            ));
-        } else {
-            schema.push_str("    \"x-dol-rules\": []\n");
-        }
+        // The rule's `holds { … }` checks run in the world; the schema
+        // records how many there are.
+        schema.push_str(&format!(
+            "    \"x-dol-checks\": {}\n",
+            constraint.checks.len()
+        ));
 
         schema.push_str("  }");
         schema
@@ -413,14 +387,10 @@ impl JsonSchemaCodegen {
         let additions: Vec<String> = evolution
             .additions
             .iter()
-            .filter_map(|stmt| match stmt {
-                Statement::Has {
-                    subject, property, ..
-                } => Some(format!("\"{}:has:{}\"", subject, property)),
-                Statement::Is { subject, state, .. } => {
-                    Some(format!("\"{}:is:{}\"", subject, state))
-                }
-                _ => None,
+            .map(|stmt| match stmt {
+                Statement::HasField(field) => format!("\"field:{}\"", field.name),
+                Statement::Function(func) => format!("\"fun:{}\"", func.name),
+                Statement::Uses { reference, .. } => format!("\"uses:{}\"", reference),
             })
             .collect();
 
@@ -437,17 +407,11 @@ impl JsonSchemaCodegen {
         schema
     }
 
-    /// Extract properties from "has" statements, in source order.
-    ///
-    /// Typed fields (`has x: T`) map their type; untyped `subject has x`
-    /// properties carry no type and fall back to a string schema.
+    /// Extract properties from fields, in source order.
     fn extract_properties(&self, statements: &[Statement]) -> Vec<(String, String)> {
         statements
             .iter()
             .filter_map(|stmt| match stmt {
-                Statement::Has { property, .. } => {
-                    Some((property.clone(), "{ \"type\": \"string\" }".to_string()))
-                }
                 Statement::HasField(field) => {
                     Some((field.name.clone(), Self::map_type_expr(&field.type_)))
                 }
@@ -456,14 +420,11 @@ impl JsonSchemaCodegen {
             .collect()
     }
 
-    /// Extract required field names from "has" statements.
-    ///
-    /// Typed fields with a default value (`has x: T = v`) are not required.
+    /// Extract required field names: fields without a default value.
     fn extract_required(&self, statements: &[Statement]) -> Vec<String> {
         statements
             .iter()
             .filter_map(|stmt| match stmt {
-                Statement::Has { property, .. } => Some(property.clone()),
                 Statement::HasField(field) if field.default.is_none() => Some(field.name.clone()),
                 _ => None,
             })
@@ -657,16 +618,14 @@ mod tests {
             name: "container.exists".to_string(),
             extends: None,
             statements: vec![
-                Statement::Has {
-                    subject: "container".to_string(),
-                    property: "id".to_string(),
-                    span: Span::default(),
-                },
-                Statement::Has {
-                    subject: "container".to_string(),
-                    property: "image".to_string(),
-                    span: Span::default(),
-                },
+                Statement::HasField(Box::new(crate::ast::HasField::new(
+                    "id".to_string(),
+                    crate::ast::TypeExpr::Named("string".to_string()),
+                ))),
+                Statement::HasField(Box::new(crate::ast::HasField::new(
+                    "image".to_string(),
+                    crate::ast::TypeExpr::Named("string".to_string()),
+                ))),
             ],
             exegesis: "A container is the fundamental unit.".to_string(),
             span: Span::default(),
@@ -708,12 +667,7 @@ mod tests {
         let constraint = Rule {
             visibility: Visibility::default(),
             name: "container.integrity".to_string(),
-            statements: vec![Statement::Matches {
-                subject: "state".to_string(),
-                target: "declared_state".to_string(),
-                span: Span::default(),
-            }],
-            checks: vec![],
+            checks: vec![crate::ast::Expr::Literal(crate::ast::Literal::Bool(true))],
             exegesis: "Container integrity constraints.".to_string(),
             span: Span::default(),
         };
@@ -721,8 +675,7 @@ mod tests {
         let schema = JsonSchemaCodegen::generate(&Declaration::Constraint(constraint));
 
         assert!(schema.contains("\"x-dol-constraint\": true"));
-        assert!(schema.contains("\"x-dol-rules\":"));
-        assert!(schema.contains("\"type\": \"matches\""));
+        assert!(schema.contains("\"x-dol-checks\": 1"));
     }
 
     #[test]

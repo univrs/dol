@@ -17,7 +17,7 @@
 //! use metadol::mcp::diagnostics::{SchemaDiagnostics, DiagnosticSeverity};
 //!
 //! // Parse DOL source into a Declaration first
-//! let dol_source = "gene User { has name: String }";
+//! let dol_source = "gene User { name: String }";
 //! let decl = parse_dol(dol_source).unwrap();  // hypothetical parser
 //!
 //! let diagnostics = SchemaDiagnostics::new();
@@ -130,7 +130,7 @@ impl SchemaDiagnostics {
                     "Gene '{}' should have an immutable ID field for distributed identity",
                     gene.name
                 ),
-                suggestion: "Add: @crdt(immutable) has id: Uuid".to_string(),
+                suggestion: "Add: @crdt(immutable) id: Uuid".to_string(),
                 field: None,
             });
         }
@@ -476,7 +476,7 @@ impl SchemaDiagnostics {
                     lww_fields.len()
                 ),
                 impact: Impact::Medium,
-                implementation: "@crdt(immutable) has hlc: HybridLogicalClock".to_string(),
+                implementation: "@crdt(immutable) hlc: HybridLogicalClock".to_string(),
             });
         }
 

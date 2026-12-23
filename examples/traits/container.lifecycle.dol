@@ -1,15 +1,14 @@
 trait container.lifecycle {
   uses container.exists
 
-  container is created
-  container is starting
-  container is running
-  container is stopping
-  container is stopped
-  container is removing
-  container is removed
+  fun is_created() -> bool
+  fun is_starting() -> bool
+  fun is_running() -> bool
+  fun is_stopping() -> bool
+  fun is_stopped() -> bool
+  fun is_removing() -> bool
+  fun is_removed() -> bool
 
-  each transition emits event
 }
 
 docs {
@@ -17,4 +16,6 @@ docs {
   container execution. Transitions between states are atomic and
   emit events for observability. The lifecycle ensures predictable
   behavior from creation through removal.
+
+  each transition emits event
 }

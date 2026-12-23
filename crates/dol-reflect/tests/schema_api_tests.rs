@@ -8,22 +8,22 @@ fn test_complex_gen_reflection() {
     let source = r#"
 gen user.account {
   @crdt(immutable)
-  account has id: String
+  id: String
 
-  account has username: String = "anonymous"
+  username: String = "anonymous"
 
   @crdt(lww)
-  account has email: String
+  email: String
 
   @personal
   @crdt(lww)
-  account has phone: Option<String>
+  phone: Option<String>
 
   @crdt(pn_counter)
-  account has login_count: Int32 = 0
+  login_count: Int32 = 0
 
   @crdt(or_set)
-  account has roles: Set<String>
+  roles: Set<String>
 }
 
 exegesis {
@@ -73,22 +73,22 @@ exegesis {
 fn test_multiple_gen_loading() {
     let source = r#"
 gen container.exists {
-  container has identity: String
-  container has status: String
+  identity: String
+  status: String
 }
 
 exegesis { Container exists }
 
 gen container.runtime {
-  runtime has pid: Int32
-  runtime has memory: Int64
+  pid: Int32
+  memory: Int64
 }
 
 exegesis { Container runtime }
 
 gen network.endpoint {
-  endpoint has address: String
-  endpoint has port: Int32
+  address: String
+  port: Int32
 }
 
 exegesis { Network endpoint }
@@ -114,13 +114,13 @@ exegesis { Network endpoint }
 fn test_trait_with_dependencies() {
     let source = r#"
 gen container.exists {
-  container has identity: String
+  identity: String
 }
 
 exegesis { Container }
 
 gen identity.cryptographic {
-  identity has public_key: String
+  public_key: String
 }
 
 exegesis { Identity }
@@ -129,11 +129,10 @@ trait container.lifecycle {
   uses container.exists
   uses identity.cryptographic
 
-  container is created
-  container is started
-  container is stopped
+  fun is_created() -> bool
+  fun is_started() -> bool
+  fun is_stopped() -> bool
 
-  each transition emits event
 }
 
 exegesis {
@@ -148,7 +147,9 @@ exegesis {
 
     assert_eq!(trait_refl.name(), "container.lifecycle");
     assert_eq!(trait_refl.dependencies().len(), 2);
-    assert!(trait_refl.dependencies().contains(&"container.exists".to_string()));
+    assert!(trait_refl
+        .dependencies()
+        .contains(&"container.exists".to_string()));
     assert!(trait_refl
         .dependencies()
         .contains(&"identity.cryptographic".to_string()));
@@ -163,8 +164,8 @@ system univrs.orchestrator @ 1.0.0 {
   requires node.discovery >= 0.0.1
   requires identity.cryptographic >= 0.1.0
 
-  node has discovery.gossip
-  operation has authentication
+  uses discovery.gossip
+  uses operation.authentication
 }
 
 exegesis {
@@ -192,10 +193,10 @@ exegesis {
 fn test_evolution_tracking() {
     let source = r#"
 evo container.lifecycle @ 0.0.2 > 0.0.1 {
-  adds container is paused
-  adds container is resumed
+  adds fun is_paused() -> bool
+  adds fun is_resumed() -> bool
 
-  deprecates container is hibernated
+  deprecates fun is_hibernated() -> bool
 
   removes container.frozen
 
@@ -225,15 +226,15 @@ exegesis {
 fn test_gen_inheritance() {
     let source = r#"
 gen base.entity {
-  entity has id: String
-  entity has created_at: String
+  id: String
+  created_at: String
 }
 
 exegesis { Base entity }
 
 gen user.profile extends base.entity {
-  user has name: String
-  user has email: String
+  name: String
+  email: String
 }
 
 exegesis { User profile extends entity }
@@ -263,7 +264,7 @@ fn test_empty_registry() {
 fn test_registry_clear() {
     let source = r#"
 gen test.gen {
-  test has field: String
+  field: String
 }
 
 exegesis { Test }
@@ -282,14 +283,14 @@ exegesis { Test }
 fn test_query_gens_with_crdt() {
     let source = r#"
 gen normal.gen {
-  normal has field: String
+  field: String
 }
 
 exegesis { Normal }
 
 gen crdt.gen {
   @crdt(lww)
-  crdt has field: String
+  field: String
 }
 
 exegesis { CRDT }
@@ -307,16 +308,16 @@ exegesis { CRDT }
 fn test_query_gens_with_personal_data() {
     let source = r#"
 gen public.gen {
-  public has field: String
+  field: String
 }
 
 exegesis { Public }
 
 gen private.gen {
   @personal
-  private has ssn: String
+  ssn: String
 
-  private has name: String
+  name: String
 }
 
 exegesis { Private }
@@ -340,9 +341,9 @@ fn test_performance_large_schema() {
         source.push_str(&format!(
             r#"
 gen test.gen{} {{
-  test has field1: String
-  test has field2: Int32
-  test has field3: Bool
+  field1: String
+  field2: Int32
+  field3: Bool
 }}
 
 exegesis {{ Test gen {} }}
@@ -367,5 +368,9 @@ exegesis {{ Test gen {} }}
     println!("Query time: {:?}", query_time);
 
     // Query should be sub-millisecond
-    assert!(query_time.as_micros() < 1000, "Query took too long: {:?}", query_time);
+    assert!(
+        query_time.as_micros() < 1000,
+        "Query took too long: {:?}",
+        query_time
+    );
 }

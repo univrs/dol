@@ -35,7 +35,7 @@ fn a_gen_method_body_is_checked_by_default() {
     let errors = default_errors(
         r#"
 gen counter.state {
-    counter has value: i64
+    value: i64
 
     fun label() -> i64 {
         return "count"
@@ -60,7 +60,7 @@ fn calls_to_unresolved_functions_and_types_still_pass_by_default() {
 use math.helpers.{double}
 
 gen graph.store {
-    graph has adjacency: SparseMatrix
+    adjacency: SparseMatrix
 }
 
 docs {

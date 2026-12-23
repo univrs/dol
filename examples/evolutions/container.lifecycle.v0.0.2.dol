@@ -2,8 +2,6 @@
 // evolutions/container.lifecycle.v0.0.2.dol
 
 evo container.lifecycle @ 0.0.2 > 0.0.1 {
-  adds container is paused
-  adds container is resumed
   because "workload migration requires state preservation during pause"
 }
 
@@ -24,4 +22,7 @@ docs {
 
   Backward Compatibility: Containers running v0.0.1 behavior can upgrade
   to v0.0.2 without modification. The new states are additive.
+
+  adds container is paused
+  adds container is resumed
 }

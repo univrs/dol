@@ -3,13 +3,13 @@
 
 gen TaskList {
     @crdt(immutable)
-    has list_id: string
+    list_id: string
 
     @crdt(lww)
-    has name: string
+    name: string
 
     @crdt(rga)
-    has tasks: Vec<Task>
+    tasks: Vec<Task>
 
     fun add_task(task: Task) {
         this.tasks.push(task)
@@ -30,11 +30,11 @@ gen TaskList {
 }
 
 gen Task {
-    has id: string
-    has title: string
-    has completed: bool
-    has priority: Priority
-    has due_date: Option<i64>
+    id: string
+    title: string
+    completed: bool
+    priority: Priority
+    due_date: Option<i64>
 }
 
 gen Priority {

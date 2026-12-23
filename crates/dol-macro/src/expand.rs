@@ -173,10 +173,8 @@ impl MacroExpander {
                 }
 
                 // Not a macro, recursively expand arguments
-                let expanded_args: MacroResult<Vec<Expr>> = args
-                    .iter()
-                    .map(|a| self.expand_expr_recursive(a))
-                    .collect();
+                let expanded_args: MacroResult<Vec<Expr>> =
+                    args.iter().map(|a| self.expand_expr_recursive(a)).collect();
 
                 Ok(Expr::Call {
                     callee: Box::new(self.expand_expr_recursive(callee)?),
@@ -323,7 +321,9 @@ mod tests {
         let rule = MacroRule::new(pattern, template);
         let macro_def = DeclarativeMacro::new("test", vec![rule]);
 
-        expander.registry_mut().register_declarative("test", macro_def);
+        expander
+            .registry_mut()
+            .register_declarative("test", macro_def);
 
         // Expand the macro
         let invocation = MacroInvocation::simple("test", Span::default());
@@ -348,7 +348,10 @@ mod tests {
 
         assert!(result.is_err());
         if let Err(err) = result {
-            assert!(matches!(err.kind, crate::error::MacroErrorKind::UndefinedMacro));
+            assert!(matches!(
+                err.kind,
+                crate::error::MacroErrorKind::UndefinedMacro
+            ));
         }
     }
 

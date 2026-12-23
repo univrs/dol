@@ -229,7 +229,7 @@ fn debug_gene_inheritance_wasm() {
 module inheritance_test @ 0.1.0
 
 gene Animal {
-    has age: i64
+    age: i64
 
     fun get_age() -> i64 {
         return age
@@ -237,7 +237,7 @@ gene Animal {
 }
 
 gene Dog extends Animal {
-    has breed_id: i64
+    breed_id: i64
 
     fun bark_count() -> i64 {
         return age * 2

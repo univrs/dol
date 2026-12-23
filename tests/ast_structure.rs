@@ -26,9 +26,7 @@ fn gene_has_span() {
 
 #[test]
 fn gene_has_statements() {
-    let file = Parser::new("gene Test { has x: Int64 }")
-        .parse_file()
-        .unwrap();
+    let file = Parser::new("gen Test { x: i64 }").parse_file().unwrap();
     if let Some(Declaration::Gene(gene)) = file.declarations.first() {
         assert!(!gene.statements.is_empty());
     }
@@ -64,7 +62,7 @@ fn trait_has_span() {
 
 #[test]
 fn trait_has_statements() {
-    let file = Parser::new("trait Test { entity is active }")
+    let file = Parser::new("trait Test { fun is_active() -> bool }")
         .parse_file()
         .unwrap();
     if let Some(Declaration::Trait(trait_decl)) = file.declarations.first() {
@@ -78,7 +76,7 @@ fn trait_has_statements() {
 
 #[test]
 fn constraint_has_name() {
-    let file = Parser::new("constraint MyConstraint { }")
+    let file = Parser::new("rule MyConstraint { holds { true } }")
         .parse_file()
         .unwrap();
     if let Some(Declaration::Constraint(constraint)) = file.declarations.first() {
@@ -88,21 +86,32 @@ fn constraint_has_name() {
 
 #[test]
 fn constraint_has_span() {
-    let file = Parser::new("constraint Test { }").parse_file().unwrap();
+    let file = Parser::new("rule Test { holds { true } }")
+        .parse_file()
+        .unwrap();
     if let Some(Declaration::Constraint(constraint)) = file.declarations.first() {
         assert!(constraint.span.start < constraint.span.end);
     }
 }
 
 #[test]
-fn constraint_has_statements() {
-    // Constraints can use subject-predicate-object statements like 'value is required'
-    let file = Parser::new("constraint Test { value is required }")
+fn constraint_has_checks() {
+    let file = Parser::new("rule Test { holds { 1 < 2 } holds { true } }")
         .parse_file()
         .unwrap();
-    if let Some(Declaration::Constraint(constraint)) = file.declarations.first() {
-        assert!(!constraint.statements.is_empty());
-    }
+    let Some(Declaration::Constraint(rule)) = file.declarations.first() else {
+        panic!("expected a rule");
+    };
+    assert_eq!(rule.checks.len(), 2);
+}
+
+#[test]
+fn rule_without_a_check_is_rejected() {
+    // 0.9: `value is required` is prose, and a rule must check something.
+    assert!(Parser::new("rule Test { value is required }")
+        .parse_file()
+        .is_err());
+    assert!(Parser::new("rule Test { }").parse_file().is_err());
 }
 
 // ============================================================================
@@ -163,7 +172,7 @@ fn system_has_span() {
 
 #[test]
 fn system_has_statements() {
-    let file = Parser::new("system Test { entity has state }")
+    let file = Parser::new("system Test { uses other.gen }")
         .parse_file()
         .unwrap();
     if let Some(Declaration::System(system)) = file.declarations.first() {
@@ -195,7 +204,9 @@ fn declaration_is_trait() {
 
 #[test]
 fn declaration_is_constraint() {
-    let file = Parser::new("constraint Test { }").parse_file().unwrap();
+    let file = Parser::new("rule Test { holds { true } }")
+        .parse_file()
+        .unwrap();
     assert!(matches!(
         file.declarations.first(),
         Some(Declaration::Constraint(_))
@@ -225,38 +236,36 @@ fn declaration_is_system() {
 // ============================================================================
 
 #[test]
-fn statement_is_has() {
-    // Untyped has statement
-    let file = Parser::new("gene Test { has x }").parse_file();
-    if let Ok(file) = file {
-        if let Some(Declaration::Gene(gene)) = file.declarations.first() {
-            assert!(!gene.statements.is_empty());
-        }
-    }
+fn statement_untyped_has_is_rejected() {
+    // 0.9: an untyped `has` gives the field no type.
+    assert!(Parser::new("gen Test { has x }").parse_file().is_err());
 }
 
 #[test]
 fn statement_has_field() {
     // Typed has field
-    let file = Parser::new("gene Test { has x: Int64 }")
-        .parse_file()
-        .unwrap();
+    let file = Parser::new("gene Test { x: Int64 }").parse_file().unwrap();
     if let Some(Declaration::Gene(gene)) = file.declarations.first() {
         assert!(!gene.statements.is_empty());
     }
 }
 
 #[test]
-fn statement_is_is() {
-    let file = Parser::new("trait Test { entity is active }")
+fn statement_is_was_removed() {
+    // 0.9: a trait states a query as a function signature.
+    assert!(Parser::new("trait Test { entity is active }")
+        .parse_file()
+        .is_err());
+    let file = Parser::new("trait Test { fun is_active() -> bool }")
         .parse_file()
         .unwrap();
-    if let Some(Declaration::Trait(trait_decl)) = file.declarations.first() {
-        assert!(matches!(
-            trait_decl.statements.first(),
-            Some(Statement::Is { .. })
-        ));
-    }
+    let Some(Declaration::Trait(trait_decl)) = file.declarations.first() else {
+        panic!("expected a trait");
+    };
+    assert!(matches!(
+        trait_decl.statements.first(),
+        Some(Statement::Function(_))
+    ));
 }
 
 #[test]
@@ -273,18 +282,11 @@ fn statement_uses() {
 }
 
 #[test]
-fn statement_requires() {
-    // DOL 2.0: 'constraint' inside a gene generates Requires statement
-    // Direct 'requires' keyword isn't valid as a statement - use inline constraint blocks
-    let file = Parser::new("gene Test { constraint Valid { } }")
+fn nested_rule_is_rejected() {
+    // A rule inside a gen body compiled to nothing; 0.9 rejects it.
+    assert!(Parser::new("gen Test { rule Valid { holds { true } } }")
         .parse_file()
-        .unwrap();
-    if let Some(Declaration::Gene(gene)) = file.declarations.first() {
-        assert!(matches!(
-            gene.statements.first(),
-            Some(Statement::Requires { .. })
-        ));
-    }
+        .is_err());
 }
 
 // ============================================================================
@@ -426,9 +428,7 @@ fn file_preserves_order() {
 
 #[test]
 fn typed_field_statement() {
-    let file = Parser::new("gene Test { has x: Int64 }")
-        .parse_file()
-        .unwrap();
+    let file = Parser::new("gene Test { x: Int64 }").parse_file().unwrap();
     if let Some(Declaration::Gene(gene)) = file.declarations.first() {
         // Typed fields may be HasField or Has depending on implementation
         assert!(!gene.statements.is_empty());
@@ -437,9 +437,7 @@ fn typed_field_statement() {
 
 #[test]
 fn typed_field_string() {
-    let file = Parser::new("gene Test { has x: String }")
-        .parse_file()
-        .unwrap();
+    let file = Parser::new("gene Test { x: String }").parse_file().unwrap();
     if let Some(Declaration::Gene(gene)) = file.declarations.first() {
         assert!(!gene.statements.is_empty());
     }
@@ -447,9 +445,7 @@ fn typed_field_string() {
 
 #[test]
 fn typed_field_bool() {
-    let file = Parser::new("gene Test { has x: Bool }")
-        .parse_file()
-        .unwrap();
+    let file = Parser::new("gene Test { x: Bool }").parse_file().unwrap();
     if let Some(Declaration::Gene(gene)) = file.declarations.first() {
         assert!(!gene.statements.is_empty());
     }

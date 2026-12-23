@@ -60,8 +60,8 @@ fn parse_and_generate_rust(source: &str) -> Result<String, String> {
 fn test_codegen_simple_gene() {
     let source = r#"
 gene test.point {
-    point has x
-    point has y
+    x: string
+    y: string
 }
 
 exegesis {
@@ -80,9 +80,9 @@ exegesis {
 fn test_codegen_gene_with_types() {
     let source = r#"
 gene test.typed {
-    entity has id: Int64
-    entity has name: String
-    entity has active: Bool
+    id: Int64
+    name: String
+    active: Bool
 }
 
 exegesis {
@@ -98,10 +98,10 @@ exegesis {
 fn test_codegen_multiple_statements() {
     let source = r#"
 gene test.complex {
-    entity has id
-    entity has name
-    entity has count
-    entity has active
+    id: string
+    name: string
+    count: string
+    active: string
 }
 
 exegesis {
@@ -405,7 +405,7 @@ fn test_codegen_special_characters_in_name() {
     // Test that dots in names are handled correctly
     let source = r#"
 gene test.special.name {
-    entity has field
+    field: string
 }
 
 exegesis {
@@ -421,7 +421,7 @@ exegesis {
 fn test_codegen_unicode_in_exegesis() {
     let source = r#"
 gene test.unicode {
-    entity has value
+    value: string
 }
 
 exegesis {
@@ -442,8 +442,8 @@ exegesis {
 fn test_generated_code_compiles_simple() {
     let source = r#"
 gene test.compiles {
-    entity has id: Int64
-    entity has name: String
+    id: Int64
+    name: String
 }
 
 exegesis {
@@ -471,9 +471,9 @@ exegesis {
 fn test_codegen_preserves_field_count() {
     let source = r#"
 gene test.fields {
-    entity has field1
-    entity has field2
-    entity has field3
+    field1: string
+    field2: string
+    field3: string
 }
 
 exegesis {
@@ -496,7 +496,7 @@ exegesis {
 fn test_codegen_includes_documentation() {
     let source = r#"
 gene test.documented {
-    entity has field
+    field: string
 }
 
 exegesis {
@@ -516,8 +516,8 @@ exegesis {
 fn test_codegen_deterministic() {
     let source = r#"
 gene test.deterministic {
-    entity has field1
-    entity has field2
+    field1: string
+    field2: string
 }
 
 exegesis {
@@ -540,7 +540,7 @@ exegesis {
 fn test_hir_pipeline_with_diagnostics() {
     let source = r#"
 gene test.diagnostics {
-    entity has field
+    field: string
 }
 
 exegesis {
@@ -561,7 +561,7 @@ fn test_hir_codegen_multiple_declarations() {
     // Test multiple genes in sequence (if supported)
     let source = r#"
 gene test.first {
-    entity has value
+    value: string
 }
 
 exegesis {
@@ -593,7 +593,7 @@ fn test_crate_config_creation() {
 fn test_codegen_performance_small() {
     let source = r#"
 gene test.perf {
-    entity has field
+    field: string
 }
 
 exegesis {

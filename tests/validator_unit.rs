@@ -72,9 +72,7 @@ fn validation_result_can_check_warnings() {
 
 #[test]
 fn validate_gene_declaration() {
-    let file = Parser::new("gene Test { has x: Int64 }")
-        .parse_file()
-        .unwrap();
+    let file = Parser::new("gene Test { x: Int64 }").parse_file().unwrap();
     if let Some(decl) = file.declarations.first() {
         let result = validate(decl);
         // Should produce a validation result
@@ -84,7 +82,7 @@ fn validate_gene_declaration() {
 
 #[test]
 fn validate_trait_declaration() {
-    let file = Parser::new("trait Test { entity is active }")
+    let file = Parser::new("trait Test { fun is_active() -> bool }")
         .parse_file()
         .unwrap();
     if let Some(decl) = file.declarations.first() {
@@ -95,7 +93,7 @@ fn validate_trait_declaration() {
 
 #[test]
 fn validate_constraint_declaration() {
-    let file = Parser::new("constraint Test { value is required }")
+    let file = Parser::new("constraint Test { holds { true } }")
         .parse_file()
         .unwrap();
     if let Some(decl) = file.declarations.first() {
@@ -115,7 +113,7 @@ fn validate_function_declaration() {
 
 #[test]
 fn validate_system_declaration() {
-    let file = Parser::new("system Test { entity has state }")
+    let file = Parser::new("system Test { uses x.state }")
         .parse_file()
         .unwrap();
     if let Some(decl) = file.declarations.first() {
@@ -186,7 +184,7 @@ fn validate_mixed_declaration_types() {
     let input = r#"
 gene A { }
 trait B { }
-constraint C { }
+constraint C { holds { true } }
 fun d() { }
 system E { }
     "#;
@@ -208,7 +206,7 @@ system E { }
 fn validate_gene_with_many_fields() {
     let mut input = String::from("gene Test { ");
     for i in 0..10 {
-        input.push_str(&format!("has field{}: Int64 ", i));
+        input.push_str(&format!("field{}: Int64 ", i));
     }
     input.push('}');
 
@@ -222,9 +220,9 @@ fn validate_gene_with_many_fields() {
 #[test]
 fn validate_trait_with_many_predicates() {
     let input = r#"trait Test {
-        entity is active
-        entity is running
-        entity is ready
+        fun is_active() -> bool
+        fun is_running() -> bool
+        fun is_ready() -> bool
     }"#;
 
     let file = Parser::new(input).parse_file().unwrap();
@@ -240,9 +238,7 @@ fn validate_trait_with_many_predicates() {
 
 #[test]
 fn validate_int64_type() {
-    let file = Parser::new("gene Test { has x: Int64 }")
-        .parse_file()
-        .unwrap();
+    let file = Parser::new("gene Test { x: Int64 }").parse_file().unwrap();
     if let Some(decl) = file.declarations.first() {
         let result = validate(decl);
         // Type should be valid
@@ -252,9 +248,7 @@ fn validate_int64_type() {
 
 #[test]
 fn validate_uint64_type() {
-    let file = Parser::new("gene Test { has x: UInt64 }")
-        .parse_file()
-        .unwrap();
+    let file = Parser::new("gene Test { x: UInt64 }").parse_file().unwrap();
     if let Some(decl) = file.declarations.first() {
         let result = validate(decl);
         assert!(!result.declaration_name.is_empty());
@@ -263,9 +257,7 @@ fn validate_uint64_type() {
 
 #[test]
 fn validate_string_type() {
-    let file = Parser::new("gene Test { has x: String }")
-        .parse_file()
-        .unwrap();
+    let file = Parser::new("gene Test { x: String }").parse_file().unwrap();
     if let Some(decl) = file.declarations.first() {
         let result = validate(decl);
         assert!(!result.declaration_name.is_empty());
@@ -274,9 +266,7 @@ fn validate_string_type() {
 
 #[test]
 fn validate_bool_type() {
-    let file = Parser::new("gene Test { has x: Bool }")
-        .parse_file()
-        .unwrap();
+    let file = Parser::new("gene Test { x: Bool }").parse_file().unwrap();
     if let Some(decl) = file.declarations.first() {
         let result = validate(decl);
         assert!(!result.declaration_name.is_empty());
@@ -285,7 +275,7 @@ fn validate_bool_type() {
 
 #[test]
 fn validate_float64_type() {
-    let file = Parser::new("gene Test { has x: Float64 }")
+    let file = Parser::new("gene Test { x: Float64 }")
         .parse_file()
         .unwrap();
     if let Some(decl) = file.declarations.first() {
@@ -302,7 +292,7 @@ fn validate_float64_type() {
 fn validate_large_file() {
     let mut input = String::new();
     for i in 0..50 {
-        input.push_str(&format!("gene Gene{} {{ has x: Int64 }}\n", i));
+        input.push_str(&format!("gene Gene{} {{ x: Int64 }}\n", i));
     }
 
     let file = Parser::new(&input).parse_file().unwrap();
@@ -318,24 +308,24 @@ fn validate_large_file() {
 fn validate_complex_file() {
     let input = r#"
 gene User {
-    has id: UInt64
-    has name: String
-    has active: Bool
+    id: UInt64
+    name: String
+    active: Bool
 }
 
 gene Post {
-    has id: UInt64
-    has author: UInt64
-    has content: String
+    id: UInt64
+    author: UInt64
+    content: String
 }
 
 trait Lifecycle {
-    entity is created
-    entity is deleted
+    fun is_created() -> bool
+    fun is_deleted() -> bool
 }
 
 constraint NonEmpty {
-    value is required
+    holds { true }
 }
 
 fun process(x: Int64) -> Int64 {
@@ -343,8 +333,8 @@ fun process(x: Int64) -> Int64 {
 }
 
 system API {
-    request has method
-    request has path
+    uses x.method
+    uses x.path
 }
     "#;
 

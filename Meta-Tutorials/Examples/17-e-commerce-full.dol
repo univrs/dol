@@ -3,34 +3,34 @@
 
 gen Product {
     @crdt(immutable)
-    has product_id: string
+    product_id: string
 
     @crdt(lww)
-    has name: string
+    name: string
 
     @crdt(lww)
-    has description: string
+    description: string
 
     @crdt(lww)
-    has price: f64 where price >= 0.0
+    price: f64 where price >= 0.0
 
     @crdt(pn_counter, min_value=0)
-    has stock_quantity: i64
+    stock_quantity: i64
 
     @crdt(or_set)
-    has tags: Set<string>
+    tags: Set<string>
 
     @crdt(or_set)
-    has images: Set<string>
+    images: Set<string>
 
     @crdt(lww)
-    has category_id: string
+    category_id: string
 
     @crdt(lww)
-    has active: bool = true
+    active: bool = true
 
     @crdt(pn_counter)
-    has view_count: i64
+    view_count: i64
 
     fun update_price(new_price: f64) -> Result<(), string> {
         if new_price < 0.0 {
@@ -59,37 +59,37 @@ gen Product {
 
 gen Order {
     @crdt(immutable)
-    has order_id: string
+    order_id: string
 
     @crdt(immutable)
-    has customer_id: string
+    customer_id: string
 
     @crdt(rga)
-    has items: Vec<OrderItem>
+    items: Vec<OrderItem>
 
     @crdt(lww)
-    has status: OrderStatus
+    status: OrderStatus
 
     @crdt(lww)
-    has subtotal: f64
+    subtotal: f64
 
     @crdt(lww)
-    has tax: f64
+    tax: f64
 
     @crdt(lww)
-    has shipping: f64
+    shipping: f64
 
     @crdt(lww)
-    has total: f64
+    total: f64
 
     @crdt(immutable)
-    has created_at: i64
+    created_at: i64
 
     @crdt(lww)
-    has updated_at: i64
+    updated_at: i64
 
     @crdt(lww)
-    has shipping_address: Address
+    shipping_address: Address
 
     fun add_item(item: OrderItem) {
         this.items.push(item)
@@ -117,11 +117,11 @@ gen Order {
 }
 
 gen OrderItem {
-    has product_id: string
-    has product_name: string
-    has quantity: i32 where quantity > 0
-    has unit_price: f64
-    has subtotal: f64
+    product_id: string
+    product_name: string
+    quantity: i32 where quantity > 0
+    unit_price: f64
+    subtotal: f64
 }
 
 gen OrderStatus {

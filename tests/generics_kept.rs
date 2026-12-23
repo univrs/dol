@@ -31,7 +31,7 @@ docs {
 }
 
 gen box.holder<T> {
-    box has item: T
+    item: T
 
     fun map<U>(f: U) -> U {
         return f
@@ -43,7 +43,7 @@ docs {
 }
 
 trait box.container<T> {
-    box is filled
+    fun is_filled() -> bool
 }
 
 docs {

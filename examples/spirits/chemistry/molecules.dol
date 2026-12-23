@@ -33,9 +33,9 @@ docs {
 }
 
 pub gen Position3D {
-    has x: f64
-    has y: f64
-    has z: f64
+    x: f64
+    y: f64
+    z: f64
 }
 
 docs {
@@ -51,14 +51,14 @@ docs {
 }
 
 pub gen Orbital {
-    has n: u8
-    has l: u8
-    has ml: i8
-    has orbital_type: string
-    has energy: f64
-    has electrons: u8
-    has is_bonding: bool
-    has is_antibonding: bool
+    n: u8
+    l: u8
+    ml: i8
+    orbital_type: string
+    energy: f64
+    electrons: u8
+    is_bonding: bool
+    is_antibonding: bool
 }
 
 docs {
@@ -66,12 +66,12 @@ docs {
 }
 
 pub gen Hybridization {
-    has orbital_type: string
-    has geometry: string
-    has bond_angle: f64
-    has sigma_orbitals: u8
-    has pi_orbitals: u8
-    has lone_pairs: u8
+    orbital_type: string
+    geometry: string
+    bond_angle: f64
+    sigma_orbitals: u8
+    pi_orbitals: u8
+    lone_pairs: u8
 }
 
 docs {
@@ -88,14 +88,14 @@ docs {
 }
 
 pub gen Atom {
-    has element: Element
-    has charge: i8
-    has position: Position3D
-    has bond_indices: Vec<u32>
-    has hybridization: Hybridization
-    has lone_pairs: u8
-    has is_chiral_center: bool
-    has partial_charge: f64
+    element: Element
+    charge: i8
+    position: Position3D
+    bond_indices: Vec<u32>
+    hybridization: Hybridization
+    lone_pairs: u8
+    is_chiral_center: bool
+    partial_charge: f64
 }
 
 docs {
@@ -103,9 +103,9 @@ docs {
 }
 
 pub gen BondType {
-    has order: u8
-    has name: string
-    has is_aromatic: bool
+    order: u8
+    name: string
+    is_aromatic: bool
 }
 
 docs {
@@ -154,13 +154,13 @@ docs {
 }
 
 pub gen Bond {
-    has atom1_idx: u32
-    has atom2_idx: u32
-    has bond_type: BondType
-    has length: f64
-    has energy: f64
-    has dipole: f64
-    has is_rotatable: bool
+    atom1_idx: u32
+    atom2_idx: u32
+    bond_type: BondType
+    length: f64
+    energy: f64
+    dipole: f64
+    is_rotatable: bool
 }
 
 docs {
@@ -168,13 +168,13 @@ docs {
 }
 
 pub gen MolecularOrbital {
-    has name: string
-    has energy: f64
-    has electrons: u8
-    has is_bonding: bool
-    has is_antibonding: bool
-    has is_nonbonding: bool
-    has contributing_atoms: Vec<u32>
+    name: string
+    energy: f64
+    electrons: u8
+    is_bonding: bool
+    is_antibonding: bool
+    is_nonbonding: bool
+    contributing_atoms: Vec<u32>
 }
 
 docs {
@@ -182,11 +182,11 @@ docs {
 }
 
 pub gen Ring {
-    has atom_indices: Vec<u32>
-    has size: u8
-    has is_aromatic: bool
-    has is_heterocyclic: bool
-    has heteroatoms: Vec<string>
+    atom_indices: Vec<u32>
+    size: u8
+    is_aromatic: bool
+    is_heterocyclic: bool
+    heteroatoms: Vec<string>
 }
 
 docs {
@@ -205,16 +205,16 @@ docs {
 }
 
 pub gen Molecule {
-    has atoms: Vec<Atom>
-    has bonds: Vec<Bond>
-    has formula: string
-    has name: string
-    has molecular_weight: f64
-    has charge: i32
-    has spin_multiplicity: u8
-    has dipole_moment: f64
-    has rings: Vec<Ring>
-    has smiles: string
+    atoms: Vec<Atom>
+    bonds: Vec<Bond>
+    formula: string
+    name: string
+    molecular_weight: f64
+    charge: i32
+    spin_multiplicity: u8
+    dipole_moment: f64
+    rings: Vec<Ring>
+    smiles: string
 }
 
 docs {
@@ -222,10 +222,10 @@ docs {
 }
 
 pub gen FunctionalGroup {
-    has name: string
-    has smarts: string
-    has atom_indices: Vec<u32>
-    has category: string
+    name: string
+    smarts: string
+    atom_indices: Vec<u32>
+    category: string
 }
 
 // =============================================================================

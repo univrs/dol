@@ -137,13 +137,20 @@ impl FieldReflection {
                     .join(", ");
                 format!("{}<{}>", name, args_str)
             }
-            TypeExpr::Function { params, return_type } => {
+            TypeExpr::Function {
+                params,
+                return_type,
+            } => {
                 let params_str = params
                     .iter()
                     .map(Self::type_expr_to_string)
                     .collect::<Vec<_>>()
                     .join(", ");
-                format!("({}) -> {}", params_str, Self::type_expr_to_string(return_type))
+                format!(
+                    "({}) -> {}",
+                    params_str,
+                    Self::type_expr_to_string(return_type)
+                )
             }
             TypeExpr::Tuple(types) => {
                 let types_str = types
@@ -341,7 +348,13 @@ impl SystemReflection {
         let requirements = system
             .requirements
             .iter()
-            .map(|req| (req.name.clone(), req.constraint.clone(), req.version.clone()))
+            .map(|req| {
+                (
+                    req.name.clone(),
+                    req.constraint.clone(),
+                    req.version.clone(),
+                )
+            })
             .collect();
 
         let statements = system
@@ -527,14 +540,14 @@ impl SchemaRegistry {
                         .insert(format!("{}@{}", evo.name, evo.version), reflection);
                 }
                 Declaration::Constraint(rule) => {
-                    // Rules are converted to Gen for reflection
-                    // (they share similar structure)
+                    // Rules are reflected as a Gen with no statements:
+                    // since 0.9 a rule holds only `holds` checks and docs.
                     let gen = Gen {
                         type_params: None,
                         visibility: rule.visibility,
                         name: rule.name.clone(),
                         extends: None,
-                        statements: rule.statements.clone(),
+                        statements: Vec::new(),
                         exegesis: rule.exegesis.clone(),
                         span: rule.span,
                     };
@@ -549,7 +562,10 @@ impl SchemaRegistry {
 
         let elapsed = start.elapsed();
         if elapsed.as_millis() > 1 {
-            eprintln!("Warning: Reflection indexing took {}ms", elapsed.as_millis());
+            eprintln!(
+                "Warning: Reflection indexing took {}ms",
+                elapsed.as_millis()
+            );
         }
 
         Ok(())
@@ -653,8 +669,8 @@ mod tests {
     fn test_load_simple_gen() {
         let source = r#"
 gen container.exists {
-  container has identity: String
-  container has status: String
+  identity: String
+  status: String
 }
 
 exegesis {
@@ -674,8 +690,8 @@ exegesis {
     fn test_gen_field_lookup() {
         let source = r#"
 gen user.profile {
-  user has name: String
-  user has age: Int32 = 0
+  name: String
+  age: Int32 = 0
 }
 
 exegesis { User profile }
@@ -699,10 +715,10 @@ exegesis { User profile }
         let source = r#"
 gen chat.message {
   @crdt(immutable)
-  message has id: String
+  id: String
 
   @crdt(peritext)
-  message has content: String
+  content: String
 }
 
 exegesis { Chat message }
@@ -716,10 +732,7 @@ exegesis { Chat message }
         assert_eq!(crdt_fields.len(), 2);
 
         let id_field = gen.get_field("id").unwrap();
-        assert_eq!(
-            id_field.crdt_strategy(),
-            Some(CrdtStrategy::Immutable)
-        );
+        assert_eq!(id_field.crdt_strategy(), Some(CrdtStrategy::Immutable));
     }
 
     #[test]
@@ -727,8 +740,8 @@ exegesis { Chat message }
         let source = r#"
 trait container.lifecycle {
   uses container.exists
-  container is created
-  container is started
+  fun is_created() -> bool
+  fun is_started() -> bool
 }
 
 exegesis { Container lifecycle }
@@ -766,9 +779,9 @@ exegesis { Univrs orchestrator }
     fn test_performance_target() {
         let source = r#"
 gen example.gen {
-  example has field1: String
-  example has field2: Int32
-  example has field3: Bool
+  field1: String
+  field2: Int32
+  field3: Bool
 }
 
 exegesis { Test }

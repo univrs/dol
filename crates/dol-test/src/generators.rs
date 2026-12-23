@@ -54,10 +54,7 @@ pub enum CrdtOperation {
     },
 
     /// OR-Set add operation
-    OrSetAdd {
-        element: String,
-        tag: String,
-    },
+    OrSetAdd { element: String, tag: String },
 
     /// OR-Set remove operation
     OrSetRemove {
@@ -66,16 +63,10 @@ pub enum CrdtOperation {
     },
 
     /// PN-Counter increment
-    PnCounterIncrement {
-        actor: String,
-        amount: i64,
-    },
+    PnCounterIncrement { actor: String, amount: i64 },
 
     /// PN-Counter decrement
-    PnCounterDecrement {
-        actor: String,
-        amount: i64,
-    },
+    PnCounterDecrement { actor: String, amount: i64 },
 
     /// RGA insert operation
     RgaInsert {
@@ -86,9 +77,7 @@ pub enum CrdtOperation {
     },
 
     /// RGA delete operation
-    RgaDelete {
-        vertex_id: String,
-    },
+    RgaDelete { vertex_id: String },
 
     /// MV-Register write
     MvRegisterWrite {
@@ -104,9 +93,7 @@ pub enum CrdtOperation {
     },
 
     /// Peritext delete character
-    PeritextDelete {
-        position: usize,
-    },
+    PeritextDelete { position: usize },
 
     /// Peritext format mark
     PeritextFormat {
@@ -185,12 +172,14 @@ pub fn rga_insert_op() -> impl Strategy<Value = CrdtOperation> {
         operation_id(),
         prop::option::of(operation_id()),
     )
-        .prop_map(|(position, element, vertex_id, left_origin)| CrdtOperation::RgaInsert {
-            position,
-            element,
-            vertex_id,
-            left_origin,
-        })
+        .prop_map(
+            |(position, element, vertex_id, left_origin)| CrdtOperation::RgaInsert {
+                position,
+                element,
+                vertex_id,
+                left_origin,
+            },
+        )
 }
 
 /// Generates random RGA delete operations
@@ -212,12 +201,13 @@ pub fn mv_register_write_op() -> impl Strategy<Value = CrdtOperation> {
 
 /// Generates random Peritext insert operations
 pub fn peritext_insert_op() -> impl Strategy<Value = CrdtOperation> {
-    (any::<usize>(), any::<char>(), any::<u64>())
-        .prop_map(|(position, character, timestamp)| CrdtOperation::PeritextInsert {
+    (any::<usize>(), any::<char>(), any::<u64>()).prop_map(|(position, character, timestamp)| {
+        CrdtOperation::PeritextInsert {
             position,
             character,
             timestamp,
-        })
+        }
+    })
 }
 
 /// Generates random Peritext delete operations
@@ -384,7 +374,11 @@ mod tests {
         let op = value_tree.current();
 
         match op {
-            CrdtOperation::ImmutableSet { value, timestamp, actor } => {
+            CrdtOperation::ImmutableSet {
+                value,
+                timestamp,
+                actor,
+            } => {
                 assert!(!value.is_empty());
                 assert!(timestamp > 0 || timestamp == 0);
                 assert_eq!(actor.len(), 8);

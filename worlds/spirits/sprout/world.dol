@@ -5,7 +5,7 @@
 // metadol and generates the Rust consts in $OUT_DIR/world_dol.rs (module
 // `sprout_spirit::world_dol`). Each `gen` whose fields all have values
 // becomes one Rust module of consts; a `gen` without values is a shape (a
-// record). Rules and the system are descriptive. See
+// record). Its laws are in the system's docs. See
 // worlds/spirits/world-dol for the rules.
 //
 // The growth algorithm is Rust in src/grow.rs; it reads every number it
@@ -193,29 +193,6 @@ docs {
   bronze. A renderer may map the index to its own palettes.
 }
 
-// ---- Laws -----------------------------------------------------------------
-
-rule sprout.seeded_once {
-  seed requires input
-  seed never changes
-}
-
-docs {
-  The world is unseeded and empty until the seed input arrives. The tick
-  after it arrives commits it and germinates the spore. A world is seeded
-  once; later seed events are ignored.
-}
-
-rule sprout.deterministic {
-  state_hash matches seed
-}
-
-docs {
-  Integer only: the network depends only on the seed and the tick it was
-  committed on, so every host (native, vudo run and test, the browser
-  host, a nexus node) reaches the same state hash for the same session.
-}
-
 // ---- System ---------------------------------------------------------------
 
 system spirit.sprout @ 0.1.0 {
@@ -227,4 +204,17 @@ docs {
   seconds and settles. Track A: the behaviour is Rust
   (worlds/spirits/sprout/src) without the world kernel; its state hash
   uses the kernel's state domain tag over sprout's own record.
+
+  Laws. The behaviour is Rust, so DOL has no world state here to check
+  them with `holds`; the Rust code and its tests keep them:
+
+  sprout.seeded_once: the world is unseeded and empty until the seed input
+  arrives. The tick after it arrives commits it and germinates the spore.
+  A world is seeded once; later seed events are ignored.
+
+  sprout.deterministic: integer only, so the network depends only on the
+  seed and the tick it was committed on, and every host (native, vudo run
+  and test, the browser host, a nexus node) reaches the same state hash for
+  the same session. tests/goldens.json pins those hashes; the native host
+  test, vudo test and the browser host test check them.
 }

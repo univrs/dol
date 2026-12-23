@@ -40,6 +40,11 @@ gen ChatRoom {
     }
 }
 
+docs {
+    A chat room: an immutable id, a last-writer-wins name, and its messages
+    in a replicated list, so every member sees them in the same order.
+}
+
 gen ChatMessage {
     @crdt(immutable)
     message_id: string
@@ -80,9 +85,18 @@ gen ChatMessage {
     }
 }
 
+docs {
+    One chat message: immutable id and author, and Peritext content that
+    can be edited after it is sent.
+}
+
 gen Reaction {
     emoji: string
     user_id: string
+}
+
+docs {
+    An emoji reaction by one user to a message.
 }
 
 gen RoomSettings {

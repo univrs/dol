@@ -10,8 +10,8 @@
 use dol_test::generators::*;
 use dol_test::properties::*;
 use dol_test::TestResult;
-use proptest::prelude::*;
 use proptest::collection::vec;
+use proptest::prelude::*;
 use std::collections::HashMap;
 
 /// A distributed counter with PN-Counter semantics

@@ -100,7 +100,12 @@ fn generate_gen(output: &mut String, gen: &Gen, context: &CodegenContext) -> Res
     writeln!(output, "}}\n").unwrap();
 
     // Generate class implementation
-    writeln!(output, "export class {} implements {} {{", class_name, class_name).unwrap();
+    writeln!(
+        output,
+        "export class {} implements {} {{",
+        class_name, class_name
+    )
+    .unwrap();
 
     // Generate field declarations
     for stmt in &gen.statements {
@@ -128,12 +133,7 @@ fn generate_field(output: &mut String, field: &HasField, context: &CodegenContex
 
     // Add CRDT annotation as a comment if present
     if let Some(crdt) = &field.crdt_annotation {
-        writeln!(
-            output,
-            "  /** CRDT strategy: {} */",
-            crdt.strategy.as_str()
-        )
-        .unwrap();
+        writeln!(output, "  /** CRDT strategy: {} */", crdt.strategy.as_str()).unwrap();
     }
 
     writeln!(output, "  {}: {};", field_name, field_type).unwrap();
@@ -202,7 +202,10 @@ fn map_type_expr(type_expr: &TypeExpr) -> String {
                 other => format!("{}<{}>", other.to_pascal_case(), arg_strs.join(", ")),
             }
         }
-        TypeExpr::Function { params, return_type } => {
+        TypeExpr::Function {
+            params,
+            return_type,
+        } => {
             let param_strs: Vec<_> = params
                 .iter()
                 .enumerate()

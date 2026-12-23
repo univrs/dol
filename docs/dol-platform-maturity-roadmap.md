@@ -84,7 +84,7 @@ Phase 0 needs nothing and can start today. Within a phase, the DOL, VM, DOLOS an
 
 ## DOL: language and compiler
 
-DOL needs fourteen additions, and the first three are about making what it already parses actually compile and run: a model that declares a rule today gets a binary that ignores it.
+DOL needs fifteen additions, and the first three are about making what it already parses actually compile and run: a model that declares a rule today gets a binary that ignores it.
 
 1. **L1 Route the WASM backend through HIR and close the missing features.** Add `Map`, payload patterns, records in free functions, `as` casts, and keep `pub` and generics instead of dropping them.
    - Serves: ontology, experiments (every model has to compile to run).
@@ -151,8 +151,8 @@ DOL needs fourteen additions, and the first three are about making what it alrea
     - Done when: one model with a rule emits all four targets from HIR; the Rust, TypeScript and Mojo outputs compute the same results and flag the same rule violation; the JSON output validates the same sample data.
     - Already there, target by target:
       - Rust: the most mature. `src/codegen/rust.rs` (about 5,000 lines, AST-based) with golden and unit tests, plus a newer HIR-based `hir_rust.rs` (about 950 lines). Step: retire the AST generator into the HIR one.
-      - TypeScript: types and function signatures only. `typescript.rs` (about 700 lines, AST-based) writes `// TODO: implement` as every function body, and rules become type-guard stubs. Step: port to HIR and emit bodies.
-      - JSON: JSON Schema for types, with rules kept as `x-dol-constraint` metadata (`jsonschema.rs`, about 800 lines). Step: port to HIR, express rules as schema keywords where JSON Schema can, and add plain JSON for experiment settings and run records.
+      - TypeScript: types and function signatures only. `typescript.rs` (about 700 lines, AST-based) writes `// TODO: implement` as every function body, and a rule becomes a comment naming its `holds` checks (0.9; before, a stub that always returned `true`). Step: port to HIR and emit bodies.
+      - JSON: JSON Schema for types, with each rule's check count kept as `x-dol-checks` metadata (`jsonschema.rs`, about 800 lines). Step: port to HIR, express rules as schema keywords where JSON Schema can, and add plain JSON for experiment settings and run records.
       - Mojo: none yet. Step: a new HIR emitter for types, functions and rule checks first; GPU kernels follow in L12.
     - Where Mojo sits: Mojo source is emitted straight from HIR, like Rust and TypeScript, so it does not wait for MLIR to be finished. The MLIR path (L12) is the second route to the same GPUs, and where DOL itself analyses kernels for deterministic mode.
 14. **L14 Contracts on `fun` (#116).** `requires { … }` and `ensures { … }` on a function, with `prop` bodies, so #110’s one-way `bool` to `prop` rule applies. Each lowers to a Lean theorem (`∀ …, pre → post`) that the L4 gate checks. WASM gets no runtime check, except a decidable contract the author asks for with `decide`, which compiles like an L3 rule check and records a violation event.
@@ -162,6 +162,23 @@ DOL needs fourteen additions, and the first three are about making what it alrea
     - Open design point, settled in an RFC before code: how a postcondition names the result and the state before the call (Rattle uses `result` and `.now`).
     - Not a goal: Rattle or AnTT as a backend. Rattle targets x86-64 Linux only and is an unaudited research preview; Lean stays the verification backend. AnTT may later check the generated Lean a second time, and would then appear in the run record’s `checked_by`.
     - Already there: `docs/TRUSTED_BASE.md` in dol #118 (open), which states that no DOL source is proved today and lists what each claim rests on.
+15. **L15 Language cleanup for 0.9 ("option 2", approved 2026-12-23).** Before 1.0 the language may break anything that is not innovative, useful or functional. First cut: remove what compiles to nothing.
+    - Serves: every user; one meaning per construct, so the docs, the parser and the backends agree.
+    - Needs: nothing. The release needs its own GO.
+    - Done in the 0.9 branch (`feat/v09-no-prose`):
+      - Prose statements (`x has y`, `x is s`, `derives from`, a `requires` phrase, `emits`, `matches`, `never`, `each`, `all`) and `has` before a field are parse errors that say what to write instead.
+      - A rule holds `holds { … }` checks and docs only; a rule with no check is an error, and a nested `rule` or `law` is an error.
+      - Missing docs on a gen, trait, rule, system or evo is a validation error.
+      - Rust and TypeScript no longer emit a fake validator that always returns `true`.
+      - `dol-migrate 0.8-to-0.9` (`Parser::legacy`) rewrites fields, trait states and prose into docs, and lists what needs a person.
+      - Kept on purpose: trait `law` (Lean proves it) and `uses`. learn and vudo hide them until 0.9 ships.
+    - Done when: every `.dol` file in the repo either parses under 0.9 or is listed below; all CI jobs are green; learn and vudo teach only 0.9 syntax.
+    - Next candidates, not started (each needs its own decision):
+      - The deprecated spellings `gene`, `constraint`, `evolves`, `exegesis` and the legacy type names (`Int64`, `String`, …): make them errors and let the migrator rewrite them.
+      - `#[test]` before a `fun` silently skips the function and produces a placeholder gen: parse it, or make it an error.
+      - 30 `.dol` files in the repo that do not parse even as 0.8 (biology examples among them): fix, or delete them.
+      - The 56 ontology declarations in `dol/` that have no real docs: write them, since missing docs are now an error.
+      - Rust codegen turns `uses some.gen` into a supertrait bound on a struct, which is not valid Rust.
 
 ## DOLOS: Spirit hosting on the mesh
 

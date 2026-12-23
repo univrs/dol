@@ -16,8 +16,8 @@
 //!
 //! let source = r#"
 //! gene container.exists {
-//!   container has id
-//!   container has image
+//!   id: string
+//!   image: string
 //! }
 //!
 //! exegesis {
@@ -183,8 +183,8 @@ pub fn to_rust_ident(s: &str) -> String {
 ///
 /// let source = r#"
 /// gene container.exists {
-///   container has id
-///   container has image
+///   id: string
+///   image: string
 /// }
 ///
 /// exegesis {
@@ -222,7 +222,7 @@ pub fn compile_to_rust_via_hir(source: &str) -> Result<String, crate::error::Par
 ///
 /// let source = r#"
 /// gene test.simple {
-///     entity has identity
+///     identity: string
 /// }
 ///
 /// exegesis {
@@ -276,8 +276,8 @@ mod hir_pipeline_tests {
     fn test_compile_simple_gene() {
         let source = r#"
 gene test.point {
-    point has x
-    point has y
+    x: string
+    y: string
 }
 
 exegesis {
@@ -294,7 +294,7 @@ exegesis {
     fn test_compile_with_diagnostics() {
         let source = r#"
 gene test.simple {
-    entity has identity
+    identity: string
 }
 
 exegesis {
@@ -318,7 +318,7 @@ exegesis {
         let source = r#"
 trait test.lifecycle {
     uses test.exists
-    entity is stateful
+    fun is_stateful() -> bool
 }
 
 exegesis {
@@ -337,7 +337,7 @@ exegesis {
     fn test_compile_constraint() {
         let source = r#"
 constraint test.valid {
-    entity has validity
+    validity: string
 }
 
 exegesis {
@@ -355,9 +355,9 @@ exegesis {
     fn test_hir_codegen_output_format() {
         let source = r#"
 gene container.exists {
-    container has id
-    container has image
-    container has name
+    id: string
+    image: string
+    name: string
 }
 
 exegesis {

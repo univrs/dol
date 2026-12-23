@@ -536,7 +536,9 @@ mod tests {
             span: Span::default(),
         };
 
-        assert!(introspector.validate_annotation("String", &annotation).is_ok());
+        assert!(introspector
+            .validate_annotation("String", &annotation)
+            .is_ok());
     }
 
     #[test]
@@ -549,7 +551,9 @@ mod tests {
             span: Span::default(),
         };
 
-        assert!(introspector.validate_annotation("String", &annotation).is_err());
+        assert!(introspector
+            .validate_annotation("String", &annotation)
+            .is_err());
     }
 
     #[test]
@@ -566,7 +570,9 @@ mod tests {
             span: Span::default(),
         };
 
-        assert!(introspector.validate_annotation("String", &annotation).is_err());
+        assert!(introspector
+            .validate_annotation("String", &annotation)
+            .is_err());
     }
 
     #[test]

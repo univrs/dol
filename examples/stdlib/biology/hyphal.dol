@@ -8,38 +8,36 @@ use biology.types.{ Vec3, Gradient, Nutrient }
 
 /// State of a hyphal tip
 pub gen HyphalTip {
-  has position: Vec3
-  has direction: Vec3
-  has age: f64
-  has branching_potential: f64
-  has nutrients_absorbed: Nutrient
+  position: Vec3
+  direction: Vec3
+  age: f64
+  branching_potential: f64
+  nutrients_absorbed: Nutrient
 
-  rule unit_direction {
-    this.direction.magnitude() >= 0.99 &&
-    this.direction.magnitude() <= 1.01
-  }
 
-  rule positive_age {
-    this.age >= 0.0
-  }
 
   docs {
     The growing tip of a fungal hypha.
     Direction is a unit vector indicating growth heading.
     Branching potential increases with nutrient absorption.
+
+  rule unit_direction {
+  this.direction.magnitude() >= 0.99 &&
+  this.direction.magnitude() <= 1.01
+  }
+  rule positive_age {
+  this.age >= 0.0
+  }
   }
 }
 
 /// Hyphal segment (between tips and branches)
 pub gen HyphalSegment {
-  has start: Vec3
-  has end: Vec3
-  has diameter: f64
-  has transport_capacity: f64
+  start: Vec3
+  end: Vec3
+  diameter: f64
+  transport_capacity: f64
 
-  rule positive_diameter {
-    this.diameter > 0.0
-  }
 
   fun length() -> f64 {
     dx = this.end.x - this.start.x
@@ -51,6 +49,10 @@ pub gen HyphalSegment {
   docs {
     A tubular segment of hypha connecting nodes.
     Transport capacity determines nutrient flow rate.
+
+  rule positive_diameter {
+  this.diameter > 0.0
+  }
   }
 }
 

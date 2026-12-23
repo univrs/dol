@@ -42,10 +42,10 @@ docs {
 }
 
 pub gen Nucleotide {
-    has base: char
-    has sugar: string
-    has has_phosphate: bool
-    has position: u64
+    base: char
+    sugar: string
+    has_phosphate: bool
+    position: u64
 }
 
 docs {
@@ -90,13 +90,13 @@ docs {
 }
 
 pub gen DNA {
-    has sequence: string
-    has length: u64
-    has gc_content: f64
-    has is_circular: bool
-    has is_double_stranded: bool
-    has methylation_sites: Vec<u64>
-    has origin_of_replication: Option<u64>
+    sequence: string
+    length: u64
+    gc_content: f64
+    is_circular: bool
+    is_double_stranded: bool
+    methylation_sites: Vec<u64>
+    origin_of_replication: Option<u64>
 }
 
 docs {
@@ -146,9 +146,9 @@ docs {
 }
 
 pub gen RNAType {
-    has name: string
-    has abbreviation: string
-    has function: string
+    name: string
+    abbreviation: string
+    function: string
 }
 
 docs {
@@ -199,13 +199,13 @@ docs {
 }
 
 pub gen RNA {
-    has sequence: string
-    has length: u64
-    has rna_type: RNAType
-    has is_coding: bool
-    has has_cap: bool
-    has has_poly_a_tail: bool
-    has half_life_hours: f64
+    sequence: string
+    length: u64
+    rna_type: RNAType
+    is_coding: bool
+    has_cap: bool
+    has_poly_a_tail: bool
+    half_life_hours: f64
 }
 
 docs {

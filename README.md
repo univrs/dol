@@ -117,9 +117,9 @@ Create `example.dol`:
 
 ```dol
 gen user.account {
-    has id: u64
-    has email: string
-    has active: bool
+    id: u64
+    email: string
+    active: bool
 }
 
 docs {
@@ -129,21 +129,26 @@ docs {
 
 trait user.authenticatable {
     uses user.account
-    each login emits auth_event
+    fun authenticate(token: string) -> bool
+    fun is_locked() -> bool
 }
 
 docs {
-    An authenticatable account emits an event on every login.
+    An authenticatable account checks a login token, and can be locked.
 }
 
-rule user.identity {
-    id never changes
-    email matches verified_address
+sex var FAILED_LOGINS: i64 = 0
+sex var LOCK_AFTER: i64 = 5
+
+rule user.lockout {
+    holds { FAILED_LOGINS >= 0 }
+    holds { FAILED_LOGINS <= LOCK_AFTER }
 }
 
 docs {
-    An account keeps its id for life, and its email must match a
-    verified address.
+    Failed logins are counted, and never pass the lockout limit: the
+    world checks both after every tick and logs a rule violation if
+    one breaks.
 }
 ```
 
@@ -175,7 +180,7 @@ Use `parse_file_all` (or `metadol::parse_dol_file`, which also returns `module`/
 
 ---
 
-## The language (v0.8)
+## The language (v0.9, unreleased)
 
 ### Keywords
 
@@ -190,13 +195,28 @@ Legacy keywords still parse but print a deprecation warning. They are planned to
 
 Other top-level declarations: `type`, `trait`, `system`, `fun`, `sex`, `const`, `use`, `mod`/`module`.
 
+### Removed in 0.9: prose statements
+
+Before 0.9 a body could hold English-like statements: `container has identity`, `container is running`, `x derives from y`, `x requires y`, `x emits e`, `x matches y`, `x never changes`, `each …` and `all …`, as well as `has` before a field. None of them compiled to anything: the Rust and TypeScript output for a rule was a validator that always returned `true`. In 0.9 each is a parse error that says what to write instead:
+
+| 0.8 | 0.9 |
+|-----|-----|
+| `has id: u64` | `id: u64` |
+| `container has identity` | a typed field `identity: string`, or a sentence in `docs` |
+| `container is running` (in a trait) | `fun is_running() -> bool` |
+| any other prose statement | a sentence in `docs`; to check it, a rule's `holds { … }` or a trait `law` |
+| a `rule` with no `holds` | an error: give it a check, or keep its sentence in `docs` |
+| a `rule` or `law` inside a gen or system | a top-level `rule`; a `law` in a trait |
+
+`dol-migrate 0.8-to-0.9` does these rewrites for you and lists the ones that need a person.
+
 ### Types
 
 Types follow Rust naming: `i8`…`i128`, `u8`…`u128`, `f32`, `f64`, `bool`, `string`, `()`, `Vec<T>`, `Option<T>`. Legacy names (`Int64`, `UInt64`, `String`, `Bool`, `Void`, `List<T>`, …) still parse with a deprecation warning.
 
 ### Ontology declarations
 
-Write each `docs { }` block **after** the closing brace of its declaration. A `gen`, `trait`, `rule`, `system` or `evo` must have one: missing docs are a warning now and an error in 0.9 (`dol-check --require-exegesis` makes them an error today). A `fun` or `const` may have docs but needs none; meaning lives in its types. Short docs are a warning.
+Write each `docs { }` block **after** the closing brace of its declaration. A `gen`, `trait`, `rule`, `system` or `evo` must have one: missing docs are an error. A `fun` or `const` may have docs but needs none; meaning lives in its types. Short docs are a warning.
 
 ```dol
 system user.directory @ 0.1.0 {
@@ -209,7 +229,7 @@ docs {
 }
 
 evo user.account @ 0.2.0 > 0.1.0 {
-    adds has display_name: string
+    adds display_name: string
     because "users asked for a visible name"
 }
 
@@ -250,13 +270,13 @@ The parser also accepts `if`/`else`, `while`, `loop`/`break`, `?`, method calls,
 ```dol
 gen chat.message {
     @crdt(lww)
-    has text: string
+    text: string
 
     @crdt(or_set)
-    has reactions: Set<string>
+    reactions: Set<string>
 
     @crdt(pn_counter)
-    has likes: i64
+    likes: i64
 }
 
 docs {
@@ -295,7 +315,7 @@ All need `--features cli`.
 | `dol-check` | Validation gate for CI: `--require-exegesis`, `--strict`, `--typecheck`, `--ci`. Parses and checks every declaration in the file; unparseable trailing content is an error. |
 | `dol-test` | Generate Rust tests from `.dol.test` files (`generate`, `validate`, `plan`). |
 | `dol-codegen` | Generate Rust, TypeScript or JSON Schema (`--target rust\|typescript\|jsonschema`). |
-| `dol-migrate` | Rewrite syntax: `0.7-to-0.8` and `0.2-to-0.3`. `--dry-run` / `--diff` preview only (add `--write` to apply with a diff); with neither flag files are rewritten in place. Comments, strings and `docs` bodies are never changed. |
+| `dol-migrate` | Rewrite syntax: `0.8-to-0.9` (fields without `has`, prose statements into `docs`, trait `is` into state queries; what it cannot rewrite it lists for a person), `0.7-to-0.8` and `0.2-to-0.3`. `--dry-run` / `--diff` preview only (add `--write` to apply with a diff); with neither flag files are rewritten in place. Comments, strings and `docs` bodies are never changed. |
 | `dol-mcp` | Model Context Protocol server over stdio (`dol-mcp serve`), plus `dol-mcp manifest` and `dol-mcp tool <name> key=value`. |
 | `dol-build` | Spirit project → Rust → `wasm32` + JS bindings. **Experimental:** it fails on all 9 example Spirits in `examples/spirits/`. |
 | `dol-build-crate` | Generate a Rust crate from DOL files (used by the self-hosting bootstrap). **Experimental.** |
@@ -307,7 +327,7 @@ All need `--features cli`.
 `compile_wasm` and `format` currently return "not yet implemented". The server handles the JSON-RPC methods `initialize` (which returns the tool manifest) and `tools/call`; it does not implement `tools/list`.
 
 ```bash
-dol-mcp tool parse 'source=gen point { has x: i64 }'
+dol-mcp tool parse 'source=gen point { x: i64 }'
 ```
 
 ---
@@ -381,8 +401,8 @@ let optimized = pipeline.run_all(decls)?;
 ## Known limitations
 
 - **`dol-parse` and `dol-check` parse the whole file** (fixed in 0.8.3): every declaration is reported and unparseable trailing content is an error. The library `metadol::parse_file`/`parse_and_validate` still return only the first declaration — use `metadol::parse_dol_file` / `parse_file_all` for whole-file parsing.
-- **Type enforcement is gradual.** `dol-check --typecheck` (and `ValidationOptions { typecheck: true }`) now checks `fun` bodies for primitive type mismatches — `let x: T = e` and `return e` against the declared type — and resolves type names declared nowhere. Not yet enforced: user-defined, generic, tuple and function types; numeric widths and signedness (`has n: u32 = -1` passes); and field access (`a.b`). Those have `#[ignore]`d tests in `tests/type_enforcement.rs`.
-- **Parsed but discarded:** `pub` visibility, generic parameters on `gen`/`trait`, a `rule` nested inside a `gen`, the contents of `mod x { … }`, and a `docs` block placed inside a `gen` body that has fields (put `docs` after the closing brace instead).
+- **Type enforcement is gradual.** `dol-check --typecheck` (and `ValidationOptions { typecheck: true }`) now checks `fun` bodies for primitive type mismatches — `let x: T = e` and `return e` against the declared type — and resolves type names declared nowhere. Not yet enforced: user-defined, generic, tuple and function types; numeric widths and signedness (`n: u32 = -1` passes); and field access (`a.b`). Those have `#[ignore]`d tests in `tests/type_enforcement.rs`.
+- **Parsed but discarded:** `pub` visibility, generic parameters on `gen`/`trait`, the contents of `mod x { … }`, and a `docs` block placed inside a `gen` body that has fields (put `docs` after the closing brace instead).
 - **Not parseable** (even though some older docs show it): `let mut`, `+=`, `&T`, `[T]`, generic functions `fun id<T>(…)`, `impl`, top-level `spirit`, `extern`, `with IO` effect annotations, quasi-quote, versioned headers like `gen name @1.0.0 {`, and float exponents such as `1e9`.
 - **WASM is a subset.** Not supported: sized integers below 64 bits (`i32` is exact only in exports), `as` casts, fixed arrays, records in free functions, patterns with a payload (`Some(x)`), or-patterns, `Map`, `sex { }` blocks, `?`, quote/eval and other meta-programming, idiom brackets and `this`. `f32` is computed as `f64`. Lists and tuples cannot be nested, passed or returned. Imports are not resolved: a `use` gives a warning and has no effect. Strings cannot be joined (`+` is a compile error). `println` is unknown. Purely declarative files compile to an empty module.
 - **Self-hosting does not work.** The bootstrap sources in `dol/` parse, but the crate generated from them fails to compile.

@@ -3,29 +3,20 @@ trait gdl.equivariant_layer {
   uses gdl.symmetry_group
 
   // Core layer operations
-  equivariant_layer has forward
-  equivariant_layer has parameters
-  equivariant_layer has set_parameters
 
   // Operation signatures
-  forward is unary
-  parameters is nullary
-  set_parameters is unary
+  fun is_unary() -> bool
+  fun is_nullary() -> bool
 
   // Symmetry properties
-  equivariant_layer has input_symmetry
-  equivariant_layer has output_symmetry
-  input_symmetry is symmetry_group
-  output_symmetry is symmetry_group
+  fun is_symmetry_group() -> bool
 
   // Layer characteristics
-  layer is differentiable
-  layer is composable
+  fun is_differentiable() -> bool
+  fun is_composable() -> bool
 
   // The fundamental equivariance law
   // G.act(g, this.forward(x)) == this.forward(G.act(g, x))
-  all transformations preserve symmetry
-  each output transforms with input
 }
 
 docs {
@@ -103,4 +94,12 @@ docs {
     Geodesics, and Gauges" (2021)
   - Cohen & Welling, "Group Equivariant Convolutional Networks" (2016)
   - Kondor & Trivedi, "On the Generalization of Equivariance" (2018)
+
+  equivariant_layer has forward
+  equivariant_layer has parameters
+  equivariant_layer has set_parameters
+  equivariant_layer has input_symmetry
+  equivariant_layer has output_symmetry
+  all transformations preserve symmetry
+  each output transforms with input
 }

@@ -1,10 +1,10 @@
 //! Integration tests for CRDT introspection
 
-use metadol::ast::{CrdtAnnotation, CrdtOption, CrdtStrategy, Expr, Literal, Span};
 use dol_reflect::crdt_introspection::{
     ConflictResolution, CrdtIntrospector, MergeSemantics, TypeCompatibility,
 };
 use dol_reflect::schema_api::SchemaRegistry;
+use metadol::ast::{CrdtAnnotation, CrdtOption, CrdtStrategy, Expr, Literal, Span};
 
 #[test]
 fn test_merge_semantics_immutable() {
@@ -132,13 +132,13 @@ fn test_analyze_crdt_field() {
     let source = r#"
 gen chat.message {
   @crdt(immutable)
-  message has id: String
+  id: String
 
   @crdt(peritext)
-  message has content: String
+  content: String
 
   @crdt(or_set)
-  message has reactions: Set<String>
+  reactions: Set<String>
 }
 
 exegesis { Chat message }
@@ -182,13 +182,13 @@ fn test_analyze_gen_all_fields() {
     let source = r#"
 gen counter.app {
   @crdt(immutable)
-  app has id: String
+  id: String
 
   @crdt(pn_counter)
-  app has counter: Int32
+  counter: Int32
 
   @crdt(lww)
-  app has name: String
+  name: String
 }
 
 exegesis { Counter app }
@@ -216,7 +216,7 @@ fn test_incompatible_crdt_strategy() {
     let source = r#"
 gen bad.counter {
   @crdt(peritext)
-  counter has value: Int32
+  value: Int32
 }
 
 exegesis { Bad counter with incompatible CRDT }
@@ -367,20 +367,20 @@ fn test_analyze_registry() {
     let source = r#"
 gen user.profile {
   @crdt(immutable)
-  user has id: String
+  id: String
 
   @crdt(lww)
-  user has name: String
+  name: String
 }
 
 exegesis { User }
 
 gen message.chat {
   @crdt(immutable)
-  message has id: String
+  id: String
 
   @crdt(peritext)
-  message has content: String
+  content: String
 }
 
 exegesis { Message }
@@ -405,7 +405,7 @@ fn test_crdt_field_with_constraint() {
     let source = r#"
 gen bounded.counter {
   @crdt(lww)
-  counter has value: Int32 = 0 where value >= 0 && value <= 100
+  value: Int32 = 0 where value >= 0 && value <= 100
 }
 
 exegesis { Bounded counter }
@@ -422,7 +422,7 @@ exegesis { Bounded counter }
 
     // LWW with constraint should have a compatibility warning
     assert!(analysis.compatible); // LWW is compatible with Int32
-    // But there might be a warning about constraint compatibility
+                                  // But there might be a warning about constraint compatibility
 }
 
 #[test]

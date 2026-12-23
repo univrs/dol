@@ -92,16 +92,7 @@ fn has_field_strategy() -> impl Strategy<Value = Statement> {
 
 /// Strategy for generating statements
 fn statement_strategy() -> impl Strategy<Value = Statement> {
-    prop_oneof![
-        has_field_strategy(),
-        (identifier_strategy(), identifier_strategy()).prop_map(|(subject, property)| {
-            Statement::Has {
-                subject,
-                property,
-                span: Span::default(),
-            }
-        }),
-    ]
+    has_field_strategy()
 }
 
 /// Strategy for generating Gen (Gene) declarations

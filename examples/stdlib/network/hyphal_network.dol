@@ -26,11 +26,8 @@ use collections.{ Map, List, Set }
 
 /// Node identifier in the hyphal network
 pub gen NodeId {
-  has value: u64
+  value: u64
 
-  rule positive {
-    this.value > 0
-  }
 
   fun to_string() -> string {
     return this.value.to_hex()
@@ -39,13 +36,17 @@ pub gen NodeId {
   docs {
     Unique identifier for network nodes.
     Zero is reserved as null/invalid.
+
+  rule positive {
+  this.value > 0
+  }
   }
 }
 
 /// Network address (endpoint identifier)
 pub gen Address {
-  has host: string
-  has port: u16
+  host: string
+  port: u16
 
   fun to_string() -> string {
     return this.host + ":" + this.port.to_string()
@@ -59,7 +60,7 @@ pub gen Address {
 
 /// Bandwidth measurement
 pub gen Bandwidth {
-  has bytes_per_second: u64
+  bytes_per_second: u64
 
   fun to_mbps() -> f64 {
     return (this.bytes_per_second as f64) / 125000.0
@@ -77,23 +78,14 @@ pub gen Bandwidth {
 
 /// Edge in the hyphal network
 pub gen NetworkEdge {
-  has source: NodeId
-  has target: NodeId
-  has capacity: f64
-  has latency: f64
-  has health: f64
+  source: NodeId
+  target: NodeId
+  capacity: f64
+  latency: f64
+  health: f64
 
-  rule positive_capacity {
-    this.capacity > 0.0
-  }
 
-  rule non_negative_latency {
-    this.latency >= 0.0
-  }
 
-  rule valid_health {
-    this.health >= 0.0 && this.health <= 1.0
-  }
 
   fun is_healthy() -> bool {
     return this.health > 0.5
@@ -108,22 +100,26 @@ pub gen NetworkEdge {
     Capacity = transport bandwidth (like segment diameter).
     Latency = communication delay.
     Health = connection quality (degrades on failures).
+
+  rule positive_capacity {
+  this.capacity > 0.0
+  }
+  rule non_negative_latency {
+  this.latency >= 0.0
+  }
+  rule valid_health {
+  this.health >= 0.0 && this.health <= 1.0
+  }
   }
 }
 
 /// Network resource availability (analogous to nutrients)
 pub gen Resources {
-  has cpu: f64       // Carbon equivalent - compute energy
-  has memory: f64    // Nitrogen equivalent - structural
-  has bandwidth: f64 // Phosphorus equivalent - scarce, high-value
-  has storage: f64   // Water equivalent - bulk transport
+  cpu: f64       // Carbon equivalent - compute energy
+  memory: f64    // Nitrogen equivalent - structural
+  bandwidth: f64 // Phosphorus equivalent - scarce, high-value
+  storage: f64   // Water equivalent - bulk transport
 
-  rule valid_ranges {
-    this.cpu >= 0.0 && this.cpu <= 1.0 &&
-    this.memory >= 0.0 && this.memory <= 1.0 &&
-    this.bandwidth >= 0.0 && this.bandwidth <= 1.0 &&
-    this.storage >= 0.0 && this.storage <= 1.0
-  }
 
   fun total_pressure() -> f64 {
     return (this.cpu + this.memory + this.bandwidth + this.storage) / 4.0
@@ -154,6 +150,13 @@ pub gen Resources {
     - Memory = Nitrogen (structure)
     - Bandwidth = Phosphorus (scarce, valuable)
     - Storage = Water (bulk transport)
+
+  rule valid_ranges {
+  this.cpu >= 0.0 && this.cpu <= 1.0 &&
+  this.memory >= 0.0 && this.memory <= 1.0 &&
+  this.bandwidth >= 0.0 && this.bandwidth <= 1.0 &&
+  this.storage >= 0.0 && this.storage <= 1.0
+  }
   }
 }
 
@@ -179,10 +182,10 @@ pub gen ResourceType {
 
 /// Resource gradient in network space
 pub gen ResourceGradient {
-  has resource_type: ResourceType
-  has intensity: Map<NodeId, f64>
-  has direction: Map<NodeId, Vec3>
-  has decay_rate: f64
+  resource_type: ResourceType
+  intensity: Map<NodeId, f64>
+  direction: Map<NodeId, Vec3>
+  decay_rate: f64
 
   fun sample_at(node_id: NodeId) -> f64 {
     return this.intensity.get(node_id).unwrap_or(0.0)
