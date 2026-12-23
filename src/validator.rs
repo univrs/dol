@@ -950,6 +950,12 @@ fn validate_function_bodies(decl: &Declaration, ctx: &TypeContext, result: &mut 
                     validate_function_types(f, &mut checker, ctx, result);
                 }
             }
+            if let Declaration::Trait(t) = decl {
+                for law in &t.laws {
+                    checker.check_law(law);
+                    flush_type_errors(&mut checker, result, law.span);
+                }
+            }
         }
         _ => {}
     }

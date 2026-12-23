@@ -106,3 +106,36 @@ docs {
         "{errors:?}"
     );
 }
+
+/// A law is a proposition over its parameters, checked like a `fun` body
+/// (roadmap L4: a law must be well typed before it is translated to Lean).
+/// Known gap, shared with `fun` bodies: an unresolved name (`y > 0` with no
+/// `y`) is `Unknown` in the gradual checker and passes, and so do fields of a
+/// `gen` record type. Lean rejects both when it builds the generated code.
+#[test]
+fn a_law_body_is_checked_by_default() {
+    let law = |body: &str| {
+        format!(
+            "trait counter.rules {{\n    fun step(x: i64) -> i64 {{\n        return x + 1\n    }}\n\n    law l(x: i64) {{\n        {body}\n    }}\n}}\n\ndocs {{\n    Laws.\n}}\n"
+        )
+    };
+    for bad in [
+        r#"x <= "ten""#,
+        "x + true",
+        r#"step(x) == "one""#,
+        "step(x, x) > x",
+    ] {
+        let errors = default_errors(&law(bad));
+        assert!(
+            errors.iter().any(|e| e.contains("type error")),
+            "{bad}: {errors:?}"
+        );
+    }
+    for good in [
+        "step(x) > x",
+        "x > 0 implies step(x) > 1",
+        "forall y: i64. y == y",
+    ] {
+        assert_eq!(default_errors(&law(good)), Vec::<String>::new(), "{good}");
+    }
+}
