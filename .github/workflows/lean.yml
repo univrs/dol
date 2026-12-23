@@ -5,10 +5,20 @@ on:
     paths:
       - 'lean/**'
       - '.github/workflows/lean.yml'
+      # The Lean generator and `dol-check --verify`, which feed the gate.
+      - 'src/codegen/lean.rs'
+      - 'src/bin/dol-check.rs'
+      - 'tests/lean_*.rs'
+      - 'examples/traits/credit.escrow.dol'
   pull_request:
     paths:
       - 'lean/**'
       - '.github/workflows/lean.yml'
+      # The Lean generator and `dol-check --verify`, which feed the gate.
+      - 'src/codegen/lean.rs'
+      - 'src/bin/dol-check.rs'
+      - 'tests/lean_*.rs'
+      - 'examples/traits/credit.escrow.dol'
 
 jobs:
   lean:
@@ -45,3 +55,24 @@ jobs:
 
       - name: Gate self-test (must reject bad fixtures)
         run: ./scripts/verify.sh --self-test
+
+      # End to end: `dol-check --verify` generates Lean from DOL and runs the
+      # gate above. These tests are ignored in the Rust jobs, which have no
+      # Lean; here elan is on PATH, so they run.
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-lean-cargo-${{ hashFiles('Cargo.toml', 'Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-lean-cargo-
+
+      - name: dol-check --verify (generator to proof gate)
+        working-directory: .
+        run: cargo test --features cli --test lean_verify_gate --test lean_codegen -- --include-ignored
