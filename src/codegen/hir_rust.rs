@@ -677,6 +677,7 @@ impl HirRustCodegen {
             HirBinaryOp::Gt => ">",
             HirBinaryOp::Ge => ">=",
             HirBinaryOp::And => "&&",
+            HirBinaryOp::BitAnd => "&",
             HirBinaryOp::Or => "||",
         }
     }

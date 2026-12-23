@@ -86,6 +86,10 @@ pub fn infix_binding_power(op: &TokenKind) -> Option<(u8, u8)> {
         // Comparison (non-assoc)
         TokenKind::Lt | TokenKind::Le | TokenKind::Greater | TokenKind::GreaterEqual => (90, 90),
 
+        // Bitwise and (left-assoc): tighter than comparisons, as in Rust,
+        // so `x & 1 == 1` is `(x & 1) == 1`
+        TokenKind::Amp => (95, 96),
+
         // Additive (left-assoc)
         TokenKind::Plus | TokenKind::Minus => (100, 101),
 

@@ -3747,7 +3747,7 @@ fun sign(x: i64) -> i64 {
             Fixture {
                 source: r#"
 fun invert(x: i64) -> i64 {
-    if !x {
+    if !(x != 0) {
         return 1
     }
     return 0
@@ -5499,7 +5499,14 @@ mod one_emitter {
         ] {
             let result = WasmCompiler::new().compile_file(&parse_dol_file(body).unwrap());
             let err = result.expect_err(body);
-            assert!(err.message.contains(want), "{body}: {}", err.message);
+            // The emitter says "text"/"boolean"; the type checker, which now
+            // runs first, says "String"/"Bool".
+            let alias = if want == "text" { "String" } else { "Bool" };
+            assert!(
+                err.message.contains(want) || err.message.contains(alias),
+                "{body}: {}",
+                err.message
+            );
         }
         // Equality, logic and arithmetic on record fields are unaffected.
         for body in [
@@ -6281,5 +6288,143 @@ fun missing_key() -> i64 {
             .map(|(_, r)| r.clone())
             .unwrap_or_default();
         assert!(reason.contains("Map.new()"), "{reason:?}");
+    }
+}
+
+/// `compile_file` runs the type checker before emitting code (2026-12-22
+/// decision): an ill-typed `fun` body is a type error naming the function,
+/// never a silently wrong module or a "compiler bug" validation failure.
+mod compile_file_type_checks {
+    use super::*;
+
+    fn type_error(src: &str) -> String {
+        let file = parse_dol_file(src).expect("parse");
+        let err = WasmCompiler::new()
+            .compile_file(&file)
+            .expect_err("ill-typed fun must not compile");
+        assert!(
+            !err.message.contains("compiler bug"),
+            "reported as a type error, not a compiler bug: {}",
+            err.message
+        );
+        assert!(err.message.contains("type"), "{}", err.message);
+        err.message
+    }
+
+    #[test]
+    fn returning_bool_from_i64_is_rejected() {
+        // Compiled silently before the type checker ran.
+        let msg = type_error("fun e(x: bool) -> i64 {\n    return x\n}\n");
+        assert!(msg.contains("`e`"), "names the function: {msg}");
+    }
+
+    #[test]
+    fn a_wrong_argument_type_is_a_type_error() {
+        type_error(
+            "fun a(x: i64) -> i64 {\n    return x\n}\nfun b() -> i64 {\n    return a(true)\n}\n",
+        );
+    }
+
+    #[test]
+    fn a_let_of_the_wrong_type_is_a_type_error() {
+        type_error("fun c() -> i64 {\n    let s: string = 5\n    return 0\n}\n");
+    }
+
+    #[test]
+    fn a_non_bool_if_condition_is_a_type_error() {
+        type_error("fun d() -> i64 {\n    if 3 {\n        return 1\n    }\n    return 0\n}\n");
+    }
+
+    #[test]
+    fn a_well_typed_body_still_compiles() {
+        let src = "fun h(x: i64) -> i64 {\n    return x + 1\n}\n";
+        let file = parse_dol_file(src).expect("parse");
+        let wasm = WasmCompiler::new().compile_file(&file).expect("compiles");
+        assert_eq!(&wasm[0..4], b"\0asm");
+    }
+}
+
+/// Rust's rules: `&` is bitwise and on integers, a non-short-circuit and on
+/// bools, and binds tighter than comparisons; `&&` is logical (short-circuit)
+/// and on bools only.
+mod bitwise_and_vs_logical_and {
+    use super::*;
+
+    fn run_i64(src: &str, func: &str, args: &[i64], hir: bool) -> i64 {
+        let file = parse_dol_file(src).expect("parse");
+        let wasm = WasmCompiler::new()
+            .with_hir_emitter(hir)
+            .compile_file(&file)
+            .unwrap_or_else(|e| panic!("hir={hir}: {}", e.message));
+        let runtime = WasmRuntime::new().expect("runtime");
+        let mut module = runtime.load(&wasm).expect("load");
+        let args: Vec<wasmtime::Val> = args.iter().map(|a| (*a).into()).collect();
+        let out = module.call(func, &args).expect("call");
+        out[0]
+            .i64()
+            .or_else(|| out[0].i32().map(i64::from))
+            .unwrap()
+    }
+
+    #[test]
+    fn ampersand_masks_bits_on_both_emitters() {
+        let src = "fun f(a: i64, b: i64) -> i64 {\n    return a & b\n}\n";
+        for hir in [true, false] {
+            assert_eq!(run_i64(src, "f", &[6, 3], hir), 2);
+            assert_eq!(run_i64(src, "f", &[-1, 0xFF], hir), 0xFF);
+        }
+    }
+
+    #[test]
+    fn ampersand_binds_tighter_than_equality() {
+        // (x & 1) == 1, not x & (1 == 1)
+        let src = "fun odd(x: i64) -> bool {\n    return x & 1 == 1\n}\n";
+        for hir in [true, false] {
+            assert_eq!(run_i64(src, "odd", &[7], hir), 1, "hir={hir}");
+            assert_eq!(run_i64(src, "odd", &[8], hir), 0, "hir={hir}");
+        }
+    }
+
+    #[test]
+    fn double_ampersand_on_integers_is_a_type_error() {
+        let src = "fun f(a: i64, b: i64) -> i64 {\n    return a && b\n}\n";
+        let err = WasmCompiler::new()
+            .compile_file(&parse_dol_file(src).unwrap())
+            .expect_err("&& on integers");
+        assert!(err.message.contains("type error"), "{}", err.message);
+    }
+
+    #[test]
+    fn single_ampersand_on_bools_is_and_on_both_emitters() {
+        let src = "fun f(a: i64, b: i64) -> bool {\n    return (a > 0) & (b > 0)\n}\n";
+        for hir in [true, false] {
+            assert_eq!(run_i64(src, "f", &[1, 1], hir), 1, "hir={hir}");
+            assert_eq!(run_i64(src, "f", &[1, 0], hir), 0, "hir={hir}");
+            assert_eq!(run_i64(src, "f", &[0, 1], hir), 0, "hir={hir}");
+        }
+    }
+
+    /// Unlike `&&`, `&` evaluates its right side even when the left is false
+    /// (Rust's non-short-circuit `&`): here the right side traps.
+    #[test]
+    fn single_ampersand_on_bools_evaluates_both_sides() {
+        let src = "fun f(a: i64) -> bool {\n    return (a > 0) & (10 / a > 1)\n}\n";
+        for hir in [true, false] {
+            let file = parse_dol_file(src).expect("parse");
+            let wasm = WasmCompiler::new()
+                .with_hir_emitter(hir)
+                .compile_file(&file)
+                .unwrap_or_else(|e| panic!("hir={hir}: {}", e.message));
+            let runtime = WasmRuntime::new().expect("runtime");
+            let mut module = runtime.load(&wasm).expect("load");
+            assert!(
+                module.call("f", &[0i64.into()]).is_err(),
+                "hir={hir}: 10 / 0 must run and trap"
+            );
+        }
+        let short = "fun g(a: i64) -> bool {\n    return a > 0 && 10 / a > 1\n}\n";
+        for hir in [true, false] {
+            assert_eq!(run_i64(short, "g", &[0], hir), 0, "&& skips the right side");
+        }
     }
 }

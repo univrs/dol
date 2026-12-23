@@ -950,12 +950,42 @@ impl TypeChecker {
                 Ok(Type::Bool)
             }
 
+            // Bitwise and: two integers of one type, giving that type
+            // Rust's `&`: bitwise and on two integers of one type, and a
+            // non-short-circuit and on two bools.
+            BinaryOp::BitAnd => {
+                let same = left_type == right_type;
+                if !(same && (left_type.is_integer() || left_type == Type::Bool)) {
+                    let unknown = left_type.is_indeterminate() || right_type.is_indeterminate();
+                    if !unknown {
+                        self.error(TypeError::new(format!(
+                            "`&` requires two integers of one type or two bools, \
+                             found {} and {}",
+                            left_type, right_type
+                        )));
+                    }
+                }
+                Ok(if left_type.is_indeterminate() {
+                    right_type
+                } else {
+                    left_type
+                })
+            }
+
             // Logical operators
             BinaryOp::And | BinaryOp::Or => {
                 if left_type != Type::Bool || right_type != Type::Bool {
+                    let hint = if op == &BinaryOp::And
+                        && left_type.is_integer()
+                        && right_type.is_integer()
+                    {
+                        "; use `&` for bitwise and"
+                    } else {
+                        ""
+                    };
                     let err = TypeError::new(format!(
-                        "logical operators require Bool, found {} and {}",
-                        left_type, right_type
+                        "logical operators require Bool, found {} and {}{}",
+                        left_type, right_type, hint
                     ));
                     // Only report an operand that is known not to be a truth
                     // value; a Prop operand makes the result a Prop.
@@ -1148,6 +1178,11 @@ impl TypeChecker {
             }
         }
         let func_type = self.infer(function)?;
+        // Name the callee in argument errors when it is a plain name.
+        let callee = match function {
+            Expr::Identifier(name) => format!(" of `{name}`"),
+            _ => String::new(),
+        };
 
         match func_type {
             Type::Function {
@@ -1157,8 +1192,9 @@ impl TypeChecker {
                 // Check argument count
                 if args.len() != params.len() {
                     self.error(TypeError::new(format!(
-                        "expected {} arguments, found {}",
+                        "expected {} arguments{}, found {}",
                         params.len(),
+                        callee,
                         args.len()
                     )));
                     return Ok(*return_type);
@@ -1169,8 +1205,9 @@ impl TypeChecker {
                     let arg_type = self.infer(arg)?;
                     if !self.types_compatible(&arg_type, param) {
                         self.error(TypeError::new(format!(
-                            "argument {} has type {}, expected {}{}",
+                            "argument {}{} has type {}, expected {}{}",
                             i,
+                            callee,
                             arg_type,
                             param,
                             prop_hint(param, &arg_type)
@@ -1905,5 +1942,46 @@ mod tests {
 
         // Should be back in pure context after inference
         assert!(!checker.in_sex_context());
+    }
+
+    /// Rust's rules: `&` is bitwise and on two integers of one type and a
+    /// non-short-circuit and on two bools; `&&` is logical and on truth
+    /// values only.
+    #[test]
+    fn bitwise_and_and_logical_and_are_different_operators() {
+        let bin = |op, l, r| Expr::Binary {
+            left: Box::new(l),
+            op,
+            right: Box::new(r),
+        };
+        let mut checker = TypeChecker::new();
+        let ty = checker
+            .infer(&bin(BinaryOp::BitAnd, int_lit(6), int_lit(3)))
+            .unwrap();
+        assert_eq!(ty, Type::Int64);
+        assert!(checker.is_ok(), "{:?}", checker.errors());
+
+        let mut checker = TypeChecker::new();
+        let ty = checker
+            .infer(&bin(BinaryOp::BitAnd, bool_lit(true), bool_lit(false)))
+            .unwrap();
+        assert_eq!(ty, Type::Bool, "& on bools is a bool, as in Rust");
+        assert!(checker.is_ok(), "{:?}", checker.errors());
+
+        for (op, l, r, why) in [
+            (BinaryOp::And, int_lit(6), int_lit(3), "&& on integers"),
+            (
+                BinaryOp::BitAnd,
+                string_lit("a"),
+                string_lit("b"),
+                "& on text",
+            ),
+            (BinaryOp::BitAnd, int_lit(6), bool_lit(true), "& mixed"),
+            (BinaryOp::Or, int_lit(6), int_lit(3), "|| on integers"),
+        ] {
+            let mut checker = TypeChecker::new();
+            let _ = checker.infer(&bin(op, l, r));
+            assert!(!checker.is_ok(), "{why} must be a type error");
+        }
     }
 }

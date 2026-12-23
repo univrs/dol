@@ -3341,8 +3341,10 @@ fn binary_op(op: HirBinaryOp, ty: Num, code: &mut Code) -> Result<Ty, WasmError>
         (Ge, ValType::F64) => (I::F64Ge, Num::Bool),
         (Eq, ValType::I32) => (I::I32Eq, ty),
         (Ne, ValType::I32) => (I::I32Ne, ty),
-        // `&` on integers parses as `And` and is bitwise.
-        (And, ValType::I64) => (I::I64And, ty),
+        // Rust's `&`: bitwise on integers, non-short-circuit on booleans
+        // (an `i32` 0/1, so `i32.and`). `&&` is logical and on booleans only.
+        (BitAnd, ValType::I64) => (I::I64And, ty),
+        (BitAnd, ValType::I32) if ty == Num::Bool => (I::I32And, ty),
         (Or, ValType::I64) => (I::I64Or, ty),
         _ => return unsupported(format!("operator {:?} on {:?}", op, ty)),
     };

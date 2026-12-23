@@ -324,6 +324,8 @@ pub enum HirBinaryOp {
     Ge,
     /// Logical and
     And,
+    /// Bitwise and `&` on two integers of one type
+    BitAnd,
     /// Logical or
     Or,
 }

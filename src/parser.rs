@@ -2871,6 +2871,7 @@ impl<'a> Parser<'a> {
             TokenKind::Greater => BinaryOp::Gt,
             TokenKind::GreaterEqual => BinaryOp::Ge,
             TokenKind::And => BinaryOp::And,
+            TokenKind::Amp => BinaryOp::BitAnd,
             TokenKind::Or => BinaryOp::Or,
             TokenKind::Pipe => BinaryOp::Pipe,
             TokenKind::Compose => BinaryOp::Compose,

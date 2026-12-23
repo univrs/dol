@@ -1316,6 +1316,7 @@ fn stringify_expr(expr: &Expr) -> String {
                 crate::ast::BinaryOp::Gt => ">",
                 crate::ast::BinaryOp::Ge => ">=",
                 crate::ast::BinaryOp::And => "&&",
+                crate::ast::BinaryOp::BitAnd => "&",
                 crate::ast::BinaryOp::Or => "||",
                 crate::ast::BinaryOp::Pipe => "|>",
                 crate::ast::BinaryOp::Compose => ">>",
