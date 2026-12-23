@@ -82,8 +82,8 @@ fun efficiency(useful_output: f64, total_input: f64) -> f64 {
 
 // Integration test gen using math functions
 gen EnergySystem {
-    has input_energy: f64
-    has output_energy: f64
+    input_energy: f64
+    output_energy: f64
 
     fun get_eroei() -> f64 {
         return eroei(output_energy, input_energy)

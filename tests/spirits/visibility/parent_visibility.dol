@@ -2,7 +2,7 @@
 // Expected: pub(parent) items accessible from direct parent module
 
 pub gen ParentType {
-    has value: i64
+    value: i64
 }
 
 mod child {

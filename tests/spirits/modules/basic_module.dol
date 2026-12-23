@@ -2,8 +2,8 @@
 // Expected: Should parse as module with two declarations
 
 pub gen Container {
-    has id: u64
-    has name: string
+    id: u64
+    name: string
 }
 
 pub fun create(name: string) -> Container {

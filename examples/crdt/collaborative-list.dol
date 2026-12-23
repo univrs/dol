@@ -1,9 +1,9 @@
 gen CollaborativeList {
   @crdt(immutable)
-  has list_id: string
+  list_id: string
 
   @crdt(rga)
-  has items: Vec<string>
+  items: Vec<string>
 }
 
 docs {

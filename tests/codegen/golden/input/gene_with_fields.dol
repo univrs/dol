@@ -1,5 +1,5 @@
 gen Container {
-    has id: u64
-    has name: string
-    has running: bool
+    id: u64
+    name: string
+    running: bool
 }

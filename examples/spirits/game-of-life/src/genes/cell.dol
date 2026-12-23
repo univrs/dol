@@ -7,16 +7,16 @@ pub gen CellState {
 }
 
 pub gen Position {
-  has x: i32
-  has y: i32
+  x: i32
+  y: i32
   rule non_negative { this.x >= 0 && this.y >= 0 }
   docs { 2D coordinate on the grid. }
 }
 
 pub gen Cell {
-  has pos: Position
-  has state: CellState
-  has neighbors: u8
+  pos: Position
+  state: CellState
+  neighbors: u8
   rule valid_neighbors { this.neighbors <= 8 }
   docs { A cell with position, state, and neighbor count. }
 }

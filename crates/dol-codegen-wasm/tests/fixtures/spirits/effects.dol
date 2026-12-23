@@ -11,9 +11,9 @@ docs {
 }
 
 pub gen EffectData {
-    has effect_type: string
-    has value: f64
-    has timestamp: i64
+    effect_type: string
+    value: f64
+    timestamp: i64
 }
 
 pub fun emit_temperature_change(temp: f64) -> bool {

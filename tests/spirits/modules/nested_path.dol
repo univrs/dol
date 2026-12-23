@@ -3,7 +3,7 @@
 // Expected module path: spirits.modules.nested_path
 
 pub gen NestedType {
-    has value: i64
+    value: i64
 
     pub fun new(v: i64) -> NestedType {
         return NestedType { value: v }

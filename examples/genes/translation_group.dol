@@ -1,6 +1,6 @@
 gen TranslationGroup<D: u64> {
-  has offset: Array<f64>
-  has dim: u64 = D
+  offset: Array<f64>
+  dim: u64 = D
 
   rule valid_dimension {
     this.offset.length == D

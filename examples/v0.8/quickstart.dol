@@ -26,8 +26,8 @@ docs {
 }
 
 gen Point {
-    has x: f64
-    has y: f64
+    x: f64
+    y: f64
 }
 
 docs {
@@ -35,11 +35,11 @@ docs {
 }
 
 gen User {
-    has id: u64
-    has name: string
-    has email: string
-    has active: bool
-    has age: u8
+    id: u64
+    name: string
+    email: string
+    active: bool
+    age: u8
 }
 
 docs {
@@ -47,10 +47,10 @@ docs {
 }
 
 gen ConfigEntry {
-    has key: string
-    has value: string
-    has priority: i32
-    has enabled: bool
+    key: string
+    value: string
+    priority: i32
+    enabled: bool
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -67,22 +67,22 @@ docs {
 
 gen NumericShowcase {
     // Signed integers
-    has tiny_signed: i8
-    has small_signed: i16
-    has normal_signed: i32
-    has large_signed: i64
-    has huge_signed: i128
+    tiny_signed: i8
+    small_signed: i16
+    normal_signed: i32
+    large_signed: i64
+    huge_signed: i128
 
     // Unsigned integers
-    has tiny_unsigned: u8
-    has small_unsigned: u16
-    has normal_unsigned: u32
-    has large_unsigned: u64
-    has huge_unsigned: u128
+    tiny_unsigned: u8
+    small_unsigned: u16
+    normal_unsigned: u32
+    large_unsigned: u64
+    huge_unsigned: u128
 
     // Floating point
-    has single_precision: f32
-    has double_precision: f64
+    single_precision: f32
+    double_precision: f64
 }
 
 // ─────────────────────────────────────────────────────────────────

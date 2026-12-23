@@ -1,10 +1,10 @@
 gen Container {
-    has id: u64
-    has name: string
-    has running: bool
-    has tags: Vec<string>
-    has exit_code: Option<i32>
-    has replicas: i32 = 1
+    id: u64
+    name: string
+    running: bool
+    tags: Vec<string>
+    exit_code: Option<i32>
+    replicas: i32 = 1
     container has image
 }
 

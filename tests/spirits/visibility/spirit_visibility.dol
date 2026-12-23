@@ -2,8 +2,8 @@
 // Expected: pub(spirit) items accessible within same Spirit only
 
 pub gen Container {
-    has id: u64
-    has name: string
+    id: u64
+    name: string
 }
 
 // Available within this Spirit only

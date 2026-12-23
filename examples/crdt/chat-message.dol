@@ -1,15 +1,15 @@
 gen ChatMessage {
   @crdt(immutable)
-  has id: string
+  id: string
 
   @crdt(peritext, formatting="full")
-  has content: string
+  content: string
 
   @crdt(or_set)
-  has reactions: Set<string>
+  reactions: Set<string>
 
   @crdt(lww)
-  has edited_at: Option<i64>
+  edited_at: Option<i64>
 }
 
 docs {

@@ -12,9 +12,9 @@ docs {
 }
 
 pub gen Buffer {
-    has ptr: i32
-    has size: u32
-    has capacity: u32
+    ptr: i32
+    size: u32
+    capacity: u32
 }
 
 pub fun allocate_buffer(size: u32) -> Buffer {

@@ -3,22 +3,22 @@
 
 gen CollaborativeDoc {
     @crdt(immutable)
-    has doc_id: string
+    doc_id: string
 
     @crdt(lww)
-    has title: string
+    title: string
 
     @crdt(peritext, formatting="full")
-    has content: string
+    content: string
 
     @crdt(or_set)
-    has collaborators: Set<string>
+    collaborators: Set<string>
 
     @crdt(rga)
-    has comments: Vec<Comment>
+    comments: Vec<Comment>
 
     @crdt(lww)
-    has last_modified: i64
+    last_modified: i64
 
     fun add_collaborator(user_id: string) {
         this.collaborators.insert(user_id)
@@ -30,9 +30,9 @@ gen CollaborativeDoc {
 }
 
 gen Comment {
-    has author: string
-    has content: string
-    has timestamp: i64
+    author: string
+    content: string
+    timestamp: i64
 }
 
 docs {

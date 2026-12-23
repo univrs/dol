@@ -92,10 +92,10 @@ pub gen TokenKind {
 // ═══════════════════════════════════════════════════════════════
 
 pub gen Span {
-    has start: u64
-    has end: u64
-    has line: u32
-    has column: u32
+    start: u64
+    end: u64
+    line: u32
+    column: u32
 
     docs {
         Tracks source location for error reporting.
@@ -107,9 +107,9 @@ pub gen Span {
 // ═══════════════════════════════════════════════════════════════
 
 pub gen Token {
-    has kind: TokenKind
-    has span: Span
-    has text: string
+    kind: TokenKind
+    span: Span
+    text: string
 
     fun is_keyword() -> bool {
         match this.kind {

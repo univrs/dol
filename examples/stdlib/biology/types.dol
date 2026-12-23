@@ -10,9 +10,9 @@ module biology.types @ 1.0.0
 
 /// 3D position vector
 pub gen Vec3 {
-  has x: f64
-  has y: f64
-  has z: f64
+  x: f64
+  y: f64
+  z: f64
 
   fun magnitude() -> f64 {
     return (this.x * this.x + this.y * this.y + this.z * this.z).sqrt()
@@ -35,10 +35,10 @@ pub gen Vec3 {
 
 /// Gradient field - maps positions to intensity
 pub gen Gradient<T> {
-  has origin: Vec3
-  has direction: Vec3
-  has intensity: T
-  has decay_rate: f64
+  origin: Vec3
+  direction: Vec3
+  intensity: T
+  decay_rate: f64
 
   fun sample_at(pos: Vec3) -> T {
     distance = (pos.x - this.origin.x).abs() +
@@ -60,10 +60,10 @@ pub gen Gradient<T> {
 
 /// Elemental nutrients (Redfield ratio)
 pub gen Nutrient {
-  has carbon: f64
-  has nitrogen: f64
-  has phosphorus: f64
-  has water: f64
+  carbon: f64
+  nitrogen: f64
+  phosphorus: f64
+  water: f64
 
   rule non_negative {
     this.carbon >= 0.0 &&
@@ -103,8 +103,8 @@ pub gen Nutrient {
 
 /// Energy quantum for trophic transfers
 pub gen Energy {
-  has joules: f64
-  has quality: f64  // 0.0 = heat, 1.0 = chemical potential
+  joules: f64
+  quality: f64  // 0.0 = heat, 1.0 = chemical potential
 
   rule positive {
     this.joules >= 0.0
@@ -134,7 +134,7 @@ pub gen Energy {
 
 /// Geological time (for evo tracking)
 pub gen GeoTime {
-  has mya: f64  // Millions of years ago
+  mya: f64  // Millions of years ago
 
   rule non_negative {
     this.mya >= 0.0
@@ -152,8 +152,8 @@ pub gen GeoTime {
 
 /// Generation counter for population dynamics
 pub gen Generation {
-  has count: u64
-  has started_at: Timestamp
+  count: u64
+  started_at: Timestamp
 
   fun next() -> Generation {
     return Generation {

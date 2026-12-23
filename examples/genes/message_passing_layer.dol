@@ -1,13 +1,13 @@
 gen MessagePassingLayer<NodeDim: u64, EdgeDim: u64, HiddenDim: u64> {
   // Learnable weight matrices for message and update functions
-  has message_mlp_weights: Array<f64>
-  has update_mlp_weights: Array<f64>
+  message_mlp_weights: Array<f64>
+  update_mlp_weights: Array<f64>
 
   // Aggregation strategy: "sum", "mean", or "max"
-  has aggregation: string
+  aggregation: string
 
   // Whether to incorporate edge features in message computation
-  has use_edge_features: bool
+  use_edge_features: bool
 
   // Constraint: aggregation must be a valid type
   rule valid_aggregation {

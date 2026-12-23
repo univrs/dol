@@ -6,13 +6,13 @@
 // === Type Definitions ===
 
 gen Vector2D {
-    has x: f64
-    has y: f64
+    x: f64
+    y: f64
 }
 
 gen Stats {
-    has count: i64
-    has total: i64
+    count: i64
+    total: i64
 }
 
 // === Pure Functions ===

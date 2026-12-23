@@ -1,10 +1,10 @@
 gen PointCloud<F: u64> {
-  has points: Vec<Vec3>
-  has features: Array<f64>
-  has num_points: u64 = points.length
-  has feature_dim: u64 = F
-  has bounds_min: Vec3
-  has bounds_max: Vec3
+  points: Vec<Vec3>
+  features: Array<f64>
+  num_points: u64 = points.length
+  feature_dim: u64 = F
+  bounds_min: Vec3
+  bounds_max: Vec3
 
   rule feature_alignment {
     this.features.length == this.points.length * F

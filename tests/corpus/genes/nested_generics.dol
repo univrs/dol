@@ -2,34 +2,34 @@ module tests.nested_generics @ 1.0.0
 
 // Simple generic
 pub gen Container<T> {
-    has item: T
+    item: T
 }
 
 // Nested generic
 pub gen Nested<T> {
-    has items: Vec<T>
-    has mapping: Map<string, T>
-    has optional: Option<T>
-    has result: Result<T, string>
+    items: Vec<T>
+    mapping: Map<string, T>
+    optional: Option<T>
+    result: Result<T, string>
 }
 
 // Deeply nested
 pub gen DeepNest<T> {
-    has deep: Map<string, Vec<Option<T>>>
-    has matrix: Vec<Vec<T>>
-    has complex: Result<Map<string, Vec<T>>, string>
+    deep: Map<string, Vec<Option<T>>>
+    matrix: Vec<Vec<T>>
+    complex: Result<Map<string, Vec<T>>, string>
 }
 
 // Multiple type params
 pub gen Multi<K, V> {
-    has key: K
-    has value: V
-    has pairs: Vec<Tuple<K, V>>
+    key: K
+    value: V
+    pairs: Vec<Tuple<K, V>>
 }
 
 // Bounded generics
 pub gen Bounded<T: Comparable> {
-    has items: Vec<T>
+    items: Vec<T>
 
     fun max() -> Option<T> {
         if this.items.is_empty() {
@@ -41,7 +41,7 @@ pub gen Bounded<T: Comparable> {
 
 // Generic with default
 pub gen WithDefault<T = i64> {
-    has value: T
+    value: T
 }
 
 docs {

@@ -12,10 +12,10 @@ docs {
 }
 
 pub gen Allocator {
-    has total_allocated: u64
-    has total_freed: u64
-    has peak_usage: u64
-    has allocation_count: u32
+    total_allocated: u64
+    total_freed: u64
+    peak_usage: u64
+    allocation_count: u32
 }
 
 pub fun create_allocator() -> Allocator {

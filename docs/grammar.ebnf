@@ -251,9 +251,10 @@ name             = identifier | ? keyword accepted by expect_identifier_or_keywo
 (* ================================================================ *)
 
 gen_statement    = { docs_block } ,        (* gen/type/rule bodies only; skipped, see header *)
-                   ( 'uses' , identifier
+                   ( field                (* first: a name followed by ':' is always a field *)
+                   | 'uses' , identifier
                    | ( 'each' | 'all' ) , quantified_phrase
-                   | { annotation } , has_field
+                   | { annotation } , has_field                  (* deprecated, see has_field *)
                    | nested_rule
                    | [ 'pub' ] , [ 'sex' ] , function_decl
                    | 'law' , identifier , [ ? balanced parens ? ] , [ balanced_braces ]
@@ -265,11 +266,21 @@ annotation       = '@' , 'crdt' , '(' , crdt_strategy , { ',' , identifier , '='
 crdt_strategy    = 'immutable' | 'lww' | 'or_set' | 'pn_counter' | 'peritext' | 'rga'
                  | 'mv_register' ;
 
+(* A field. The name may be any keyword the parser accepts as a name, including
+   docs, exegesis, law, rule, uses, each and all: the ':' after it decides. An
+   annotation must be followed by a field; it is never dropped. *)
+field            = { annotation } , name , ':' , type , [ '=' , expression ] , [ 'where' , expression ] ;
+
+(* Deprecated after 0.8.5, to be removed in 0.9: the parser records each use, and
+   `dol-check` warns. `has name: type` is the same field as `name: type`;
+   `dol-migrate 0.8-to-0.9` removes the `has`. The untyped form gives no type. *)
 has_field        = 'has' , name , ':' , type , [ '=' , expression ] , [ 'where' , expression ]
                  | 'has' , name , [ '=' , expression ] ;       (* untyped: recorded as `self has name` *)
 
 nested_rule      = ( 'rule' | 'constraint' ) , identifier , [ balanced_braces ] ;   (* body discarded *)
 
+(* `subject has property` is deprecated (no type); with ': type' it is a
+   deprecated field, as has_field. *)
 subject_statement
                  = name , 'has' , name , [ ':' , type , [ '=' , expression ] , [ 'where' , expression ] ]
                  | name , 'is' , identifier
@@ -278,7 +289,6 @@ subject_statement
                  | name , 'emits' , identifier
                  | name , 'matches' , phrase
                  | name , 'never' , identifier
-                 | name , ':' , type , [ '=' , expression ]          (* field shorthand *)
                  | name , identifier , { identifier } ,             (* multi-word subject *)
                    ( 'has' , name | 'is' , identifier | 'requires' , phrase
                    | 'emits' , identifier | 'matches' , phrase | 'never' , identifier ) ;

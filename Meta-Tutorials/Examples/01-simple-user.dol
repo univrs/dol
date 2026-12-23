@@ -3,16 +3,16 @@
 
 gen User {
     @crdt(immutable)
-    has id: string
+    id: string
 
     @crdt(lww)
-    has name: string
+    name: string
 
     @crdt(lww)
-    has email: string
+    email: string
 
     @crdt(lww)
-    has created_at: i64
+    created_at: i64
 
     fun greet() -> string {
         return "Hello, " + this.name + "!"

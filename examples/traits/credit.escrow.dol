@@ -4,10 +4,10 @@
 // The laws are proved in Lean: lean/DolLean/Proofs/Credit/Escrow.lean.
 
 gen Escrow {
-    has spendable: u64
-    has reserved: u64
-    has consumed: u64
-    has funded: u64
+    spendable: u64
+    reserved: u64
+    consumed: u64
+    funded: u64
 }
 
 docs {

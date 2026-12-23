@@ -2,8 +2,8 @@
 // Expected: pub gen should be accessible everywhere
 
 pub gen PublicContainer {
-    has id: u64
-    has name: string
+    id: u64
+    name: string
 
     pub fun new(name: string) -> PublicContainer {
         return PublicContainer { id: 0, name: name }

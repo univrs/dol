@@ -557,7 +557,7 @@ exegesis {
         let validator = SchemaValidator::new();
         let source = r#"
 gen user.schema {
-  user has name: String @crdt(lww)
+  @crdt(lww) name: String
 }
 
 exegesis {
@@ -566,7 +566,12 @@ exegesis {
 "#;
 
         let report = validator.validate_schema(source, ValidationContext::default());
-        let has_id_warning = report.issues.iter().any(|i| i.message.contains("id"));
+        // The schema must parse, and the warning must be the real one: the
+        // source once failed to parse, and "expected identifier" matched "id".
+        let has_id_warning = report
+            .issues
+            .iter()
+            .any(|i| i.message.contains("lacks an 'id' field"));
         assert!(has_id_warning);
     }
 

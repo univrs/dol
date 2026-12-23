@@ -2,16 +2,16 @@
 // Demonstrates: enum declarations, variant tags, LLVM representation
 
 gen Direction {
-    has North: i64
-    has South: i64
-    has East: i64
-    has West: i64
+    North: i64
+    South: i64
+    East: i64
+    West: i64
 }
 
 gen TrafficLight {
-    has Red: i64
-    has Yellow: i64
-    has Green: i64
+    Red: i64
+    Yellow: i64
+    Green: i64
 }
 
 // Enums compile to tagged unions: { i32 tag, i64 payload }

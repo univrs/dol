@@ -6,7 +6,7 @@ use container.state
 use internal.helpers
 
 pub gen ServiceHandler {
-    has container: container.Container
+    container: container.Container
 
     pub fun handle() -> () {
         // Uses local imports

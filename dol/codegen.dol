@@ -30,8 +30,8 @@ docs {
 
 /// Rust code generator state
 pub gen RustCodegen {
-    has output: string = ""
-    has indent: i32 = 0
+    output: string = ""
+    indent: i32 = 0
 
     // ========================================================================
     // LOW-LEVEL EMIT HELPERS

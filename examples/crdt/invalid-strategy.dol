@@ -1,9 +1,9 @@
 gen InvalidExample {
   @crdt(or_set)
-  has name: string
+  name: string
 
   @crdt(pn_counter)
-  has description: string
+  description: string
 }
 
 docs {

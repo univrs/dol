@@ -1,9 +1,9 @@
 gen Grid2D<T> {
-  has height: u64
-  has width: u64
-  has channels: u64
-  has data: Array<T>
-  has stride: u64 = width * channels
+  height: u64
+  width: u64
+  channels: u64
+  data: Array<T>
+  stride: u64 = width * channels
 
   rule valid_shape {
     this.data.length == this.height * this.width * this.channels
