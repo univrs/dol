@@ -13,7 +13,7 @@ Last checked against `main` on 2026-12-22.
 
 **One DOL source is proved:** the credit escrow trait,
 `examples/traits/credit.escrow.dol`. `dol` generates its Lean
-(`dol-check --verify`, roadmap L4), and hand-written proofs show all five of
+(`dol-check --verify`, roadmap L4), and hand-written proofs show all seven of
 its laws. The claim rests on the DOL front end and the Lean codegen
 translating it faithfully, which are trusted, not proved. The other proofs
 in `lean/` are about hand-written Lean models of DOL and Rust code; nothing
@@ -31,7 +31,7 @@ rejects one fixture for each of those cases.
 |---|---|---|
 | `DolLean.Crdt.Lww` | Last-writer-wins merge is idempotent and associative, and commutative for coherent writes. It is not commutative without coherence. | a Lean model of `@crdt(lww)` |
 | `DolLean.Economics.Conservation` | No ledger operation creates credits except a recorded `fund`. Totals are conserved through transfer, reserve, commit and release, and over any run of operations. | a Lean model of the univrs-enr credit ledger |
-| `DolLean.Proofs.Credit.Escrow` | Reserve, commit and release conserve `spendable + reserved + consumed = funded`; a reservation never raises `spendable`; none of them changes `funded`. Arithmetic is `UInt64` and wraps as in WASM, so conservation holds with overflow too. `scripts/CheckLaws.lean` checks that each theorem proves exactly the statement generated for its law. | DOL source: the generated `DolLean.Gen.Credit.Escrow` |
+| `DolLean.Proofs.Credit.Escrow` | Reserve, commit and release conserve `spendable + reserved + consumed = funded`; a reservation never raises `spendable`; none of them changes `funded`. If the real (unbounded) total of the three states is below 2^64, it stays below after each operation, so from an account that starts that way no balance ever wraps, and `reserved` in particular never does; Lean also proves that without that condition `reserved` can wrap. Arithmetic is `UInt64` and wraps as in WASM. `scripts/CheckLaws.lean` checks that each theorem proves exactly the statement generated for its law. | DOL source: the generated `DolLean.Gen.Credit.Escrow` |
 | `DolLean.Examples.Ledger` | Type-checks only. | the design doc's example |
 
 Modelling gaps these proofs do not cover:

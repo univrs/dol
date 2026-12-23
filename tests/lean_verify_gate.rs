@@ -50,7 +50,7 @@ fn replace(path: &Path, from: &str, to: &str) {
 fn the_escrow_laws_are_proved() {
     let (ok, out) = verify_with(|_| {});
     assert!(ok, "{out}");
-    assert!(out.contains("5 law(s) proved"), "{out}");
+    assert!(out.contains("7 law(s) proved"), "{out}");
 }
 
 #[test]
