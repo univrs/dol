@@ -545,6 +545,26 @@ impl TypeChecker {
         self.env = old_env;
     }
 
+    /// Checks a `law`: its body, with the parameters in scope, must be a
+    /// `Prop` (a `Bool` is accepted, as everywhere a `Prop` is expected).
+    pub fn check_law(&mut self, law: &crate::ast::LawDecl) {
+        let old_env = std::mem::take(&mut self.env);
+        self.env = old_env.child();
+        for p in &law.params {
+            let ty = self.annotation_type(&p.type_ann);
+            self.env.bind(p.name.clone(), ty);
+        }
+        match self.infer(&law.body) {
+            Ok(ty) if is_truth(&ty) => {}
+            Ok(ty) => self.error(TypeError::new(format!(
+                "law `{}` must state a Prop or Bool, found {ty}",
+                law.name
+            ))),
+            Err(e) => self.error(e),
+        }
+        self.env = old_env;
+    }
+
     /// Returns collected errors.
     pub fn errors(&self) -> &[TypeError] {
         &self.errors

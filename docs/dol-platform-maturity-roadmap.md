@@ -33,7 +33,9 @@ Phase 0 is done (its last piece, `Map` in L1, merged in dol #117 at 17:32 UTC), 
 | D2 Hosting ledger | Done | network #82 |
 | V2 Record events in the world log | Done: VCIL v3 event records and `vcil_record_event` | dol #113, vudo #47 |
 | D3 Surface rule and norm events | Done: events stored, sent and shown with their ticks | network #85 |
-| L3, V3, L4, L13, C2 to C4 | Not started |  |
+| L3 Rules that run | Done: `holds { … }` checks run after each committed tick; a broken rule is a recorded event | dol #123 |
+| L4 Lean codegen and proof gate | Done: `dol-check --verify`; the credit escrow trait is proved in Lean with no `sorry` | dol #130 |
+| V3, L13, C2 to C4 | V3 in progress (vudo #49); the rest not started |  |
 
 **Blocked or worth watching.**
 

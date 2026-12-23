@@ -1,0 +1,215 @@
+//! Roadmap L4 (Lean plan L1/L2): DOL to Lean 4.
+//!
+//! Decisions 2026-12-22: integers keep their exact widths in Lean (`u64` is
+//! `UInt64`, wrapping as WASM does, also inside laws); a law becomes
+//! `def <law>_stmt : Prop`, proved in a separate Lean file that must prove
+//! exactly that name. What the generator cannot translate faithfully it
+//! refuses with a note that says why.
+
+use metadol::codegen::LeanCodegen;
+use metadol::parse_dol_file;
+
+fn lean(src: &str) -> (String, Vec<String>) {
+    let file = parse_dol_file(src).expect("parse");
+    let out = LeanCodegen::generate(&file, "test.dol");
+    (
+        out.source,
+        out.notes.iter().map(|n| n.to_string()).collect(),
+    )
+}
+
+/// Lean source with no notes.
+fn clean(src: &str) -> String {
+    let (code, notes) = lean(src);
+    assert!(notes.is_empty(), "unexpected notes: {notes:?}\n{code}");
+    code
+}
+
+/// The notes, which must not be empty.
+fn refused(src: &str) -> String {
+    let (code, notes) = lean(src);
+    assert!(!notes.is_empty(), "expected a refusal, got:\n{code}");
+    notes.join("\n")
+}
+
+const GEN: &str = "gen Account {\n    has owner: string\n    has balance: u64\n    has delta: i32\n    has active: bool\n}\n\ndocs {\n    An account.\n}\n";
+
+#[test]
+fn a_gen_is_a_structure_with_exact_widths() {
+    let code = clean(GEN);
+    assert!(
+        code.contains("/-- An account. -/\nstructure Account where\n"),
+        "{code}"
+    );
+    for field in [
+        "  owner : String\n",
+        "  balance : UInt64\n",
+        "  delta : Int32\n",
+        "  active : Bool\n",
+    ] {
+        assert!(code.contains(field), "{field}\n{code}");
+    }
+}
+
+#[test]
+fn dotted_names_are_namespaces() {
+    let code = clean("gen ledger.account {\n    has balance: u64\n}\n\ndocs {\n    A.\n}\n");
+    assert!(code.contains("structure Ledger.Account where"), "{code}");
+}
+
+#[test]
+fn a_pure_function_is_a_def_with_its_branches() {
+    let code = clean(
+        "fun clamp(n: u64, hi: u64) -> u64 {\n    let k: u64 = n + 1\n    if k <= hi {\n        return k\n    }\n    return hi\n}\n",
+    );
+    assert!(
+        code.contains("def clamp (n : UInt64) (hi : UInt64) : UInt64 :=\n"),
+        "{code}"
+    );
+    assert!(code.contains("let k : UInt64 := n + 1\n"), "{code}");
+    assert!(code.contains("if k ≤ hi then\n"), "{code}");
+    assert!(code.contains("else\n"), "{code}");
+}
+
+#[test]
+fn an_unannotated_let_gets_its_dol_type_not_nat() {
+    // Lean would make `let k := 5` a `Nat`; DOL makes it an `i64`.
+    let code = clean("fun f() -> i64 {\n    let k = 5\n    return k\n}\n");
+    assert!(code.contains("let k : Int64 := 5\n"), "{code}");
+}
+
+#[test]
+fn a_law_is_a_named_statement_over_its_parameters() {
+    let code = clean(
+        "trait counter.step {\n    fun step(x: i64) -> i64 {\n        return x + 1\n    }\n\n    law grows(x: i64) {\n        x < 100 implies step(x) > x\n    }\n}\n\ndocs {\n    Steps.\n}\n",
+    );
+    assert!(code.contains("namespace Counter.Step\n"), "{code}");
+    assert!(code.contains("def step (x : Int64) : Int64 :=\n"), "{code}");
+    assert!(
+        code.contains("def grows_stmt : Prop :=\n  ∀ (x : Int64), x < 100 → step x > x\n"),
+        "{code}"
+    );
+    assert!(code.contains("end Counter.Step\n"), "{code}");
+}
+
+#[test]
+fn bool_values_and_propositions_stay_apart() {
+    let code = clean(
+        "fun small(x: u8) -> bool {\n    return x < 10 && x != 3\n}\n\ntrait t.small {\n    law l(x: u8) {\n        small(x) || x >= 10\n    }\n}\n\ndocs {\n    T.\n}\n",
+    );
+    assert!(code.contains("decide (x < 10 ∧ x ≠ 3)"), "{code}");
+    assert!(code.contains("small x = true ∨ x ≥ 10"), "{code}");
+}
+
+#[test]
+fn quantifiers_and_literals_without_a_type_are_i64() {
+    let code = clean("trait t.q {\n    law l {\n        forall y: i16. exists z: i16. z == y\n    }\n\n    law m {\n        1 + 2 == 3\n    }\n}\n\ndocs {\n    Q.\n}\n");
+    assert!(code.contains("∀ y : Int16, ∃ z : Int16, z = y"), "{code}");
+    assert!(code.contains("(1 : Int64) + 2 = 3"), "{code}");
+}
+
+#[test]
+fn a_record_literal_names_its_type() {
+    let code = clean(&format!(
+        "{GEN}\nfun open_new(o: string) -> Account {{\n    return Account {{ owner: o, balance: 0, delta: 0, active: true }}\n}}\n"
+    ));
+    assert!(
+        code.contains("({ owner := o, balance := 0, delta := 0, active := true } : Account)"),
+        "{code}"
+    );
+}
+
+#[test]
+fn a_rule_is_a_decidable_predicate_over_the_world_state() {
+    let code = clean(
+        "sex var COUNT: i64 = 0\n\nrule counter.in_range {\n    holds { COUNT >= 0 && COUNT < 10 }\n}\n\ndocs {\n    In range.\n}\n",
+    );
+    assert!(
+        code.contains("structure State where\n  COUNT : Int64\n"),
+        "{code}"
+    );
+    assert!(
+        code.contains(
+            "def Counter.InRange.holds (s : State) : Prop :=\n  s.COUNT ≥ 0 ∧ s.COUNT < 10\n"
+        ),
+        "{code}"
+    );
+    assert!(code.contains("instance Counter.InRange.instDecidable (s : State) : Decidable (Counter.InRange.holds s)"), "{code}");
+}
+
+#[test]
+fn lean_keywords_are_escaped() {
+    let code = clean("fun f(at: i64, end: i64) -> i64 {\n    return at + end\n}\n");
+    assert!(code.contains("(«at» : Int64)"), "{code}");
+    assert!(code.contains("«at» + «end»"), "{code}");
+}
+
+/// Each refusal names the reason, so a reader knows what was not translated.
+#[test]
+fn what_lean_cannot_model_faithfully_is_refused_with_a_reason() {
+    let cases: &[(&str, &str)] = &[
+        // WASM traps on division by zero; Lean defines x / 0 = 0.
+        ("fun f(a: u64, b: u64) -> u64 {\n    return a / b\n}\n", "division"),
+        ("fun f(a: u64, b: u64) -> u64 {\n    return a % b\n}\n", "division"),
+        // Lean's Float is opaque to proofs.
+        ("fun f(a: f64) -> f64 {\n    return a\n}\n", "f64"),
+        // Loops need a termination proof.
+        ("fun f(n: i64) -> i64 {\n    let s: i64 = 0\n    while s < n {\n        s = s + 1\n    }\n    return s\n}\n", "loop"),
+        // Effects are not modelled yet.
+        ("sex fun f() -> i64 {\n    return 1\n}\n", "sex fun"),
+        // Recursion needs a termination proof.
+        ("fun f(n: i64) -> i64 {\n    if n <= 0 {\n        return 0\n    }\n    return f(n - 1)\n}\n", "recursive"),
+        // A call to something this file does not define.
+        ("fun f(n: i64) -> i64 {\n    return g(n)\n}\n", "`g`"),
+        // A branch that falls through.
+        ("fun f(n: i64) -> i64 {\n    if n > 0 {\n        let k: i64 = 1\n    }\n    return n\n}\n", "every branch"),
+        // A trait function without a body has nothing to prove laws about.
+        ("trait t.a {\n    fun op(x: i64) -> i64\n\n    law l(x: i64) {\n        op(x) == x\n    }\n}\n\ndocs {\n    A.\n}\n", "no body"),
+        // `_stmt` is reserved for law statements.
+        ("fun a_stmt() -> i64 {\n    return 1\n}\n", "_stmt"),
+    ];
+    for (src, why) in cases {
+        let notes = refused(src);
+        assert!(
+            notes.contains(why),
+            "expected `{why}` in:\n{notes}\nfor:\n{src}"
+        );
+    }
+}
+
+#[test]
+fn a_law_over_a_refused_function_is_refused_too() {
+    let notes = refused(
+        "trait t.d {\n    fun half(x: u64) -> u64 {\n        return x / 2\n    }\n\n    law l(x: u64) {\n        half(x) <= x\n    }\n}\n\ndocs {\n    D.\n}\n",
+    );
+    assert!(notes.contains("law `l`"), "{notes}");
+}
+
+/// The committed Lean for the credit escrow trait is exactly what the
+/// generator produces; its proofs are in lean/DolLean/Proofs, checked by the
+/// Lean CI job. Regenerate with `dol-check --verify examples/traits/credit.escrow.dol`.
+#[test]
+fn the_committed_escrow_lean_is_current() {
+    let src = std::fs::read_to_string("examples/traits/credit.escrow.dol").unwrap();
+    let file = parse_dol_file(&src).unwrap();
+    let out = LeanCodegen::generate(&file, "examples/traits/credit.escrow.dol");
+    assert!(out.notes.is_empty(), "{:?}", out.notes);
+    let committed = std::fs::read_to_string("lean/DolLean/Gen/Credit/Escrow.lean")
+        .expect("lean/DolLean/Gen/Credit/Escrow.lean");
+    assert_eq!(
+        out.source, committed,
+        "regenerate with: dol-check --verify examples/traits/credit.escrow.dol"
+    );
+}
+
+#[test]
+fn module_names_come_from_the_file_name() {
+    assert_eq!(
+        LeanCodegen::module_name("examples/traits/credit.escrow.dol"),
+        "DolLean.Gen.Credit.Escrow"
+    );
+    assert_eq!(
+        LeanCodegen::module_name("x/my_world.state.dol"),
+        "DolLean.Gen.MyWorld.State"
+    );
+}

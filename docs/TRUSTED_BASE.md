@@ -7,14 +7,18 @@ must be true under this page. Roadmap step L4 keeps it current; issue #116
 asked for it, after the threat model of Anthropic's Rattle
 (`rattle/docs/THREAT_MODEL.md`).
 
-Last checked against `main` on 2026-12-21.
+Last checked against `main` on 2026-12-22.
 
 ## The short version
 
-**No DOL source is proved today.** The proofs in `lean/` are about
-hand-written Lean models of DOL and Rust code. Nothing checks that the
-models match the code, except a person reading both. Generating Lean from
-DOL is roadmap step L4. Contracts on `fun` are step L14.
+**One DOL source is proved:** the credit escrow trait,
+`examples/traits/credit.escrow.dol`. `dol` generates its Lean
+(`dol-check --verify`, roadmap L4), and hand-written proofs show all five of
+its laws. The claim rests on the DOL front end and the Lean codegen
+translating it faithfully, which are trusted, not proved. The other proofs
+in `lean/` are about hand-written Lean models of DOL and Rust code; nothing
+checks that those models match the code, except a person reading both.
+Contracts on `fun` are step L14.
 
 ## What is proved
 
@@ -27,6 +31,7 @@ rejects one fixture for each of those cases.
 |---|---|---|
 | `DolLean.Crdt.Lww` | Last-writer-wins merge is idempotent and associative, and commutative for coherent writes. It is not commutative without coherence. | a Lean model of `@crdt(lww)` |
 | `DolLean.Economics.Conservation` | No ledger operation creates credits except a recorded `fund`. Totals are conserved through transfer, reserve, commit and release, and over any run of operations. | a Lean model of the univrs-enr credit ledger |
+| `DolLean.Proofs.Credit.Escrow` | Reserve, commit and release conserve `spendable + reserved + consumed = funded`; a reservation never raises `spendable`; none of them changes `funded`. Arithmetic is `UInt64` and wraps as in WASM, so conservation holds with overflow too. `scripts/CheckLaws.lean` checks that each theorem proves exactly the statement generated for its law. | DOL source: the generated `DolLean.Gen.Credit.Escrow` |
 | `DolLean.Examples.Ledger` | Type-checks only. | the design doc's example |
 
 Modelling gaps these proofs do not cover:
@@ -40,7 +45,8 @@ Modelling gaps these proofs do not cover:
 | Lean kernel, toolchain v4.36.0 (`lean/lean-toolchain`), and the three standard axioms: `propext`, `Classical.choice`, `Quot.sound` | Every proof rests on them | Nothing planned; the kernel is small and widely used |
 | The Lean models in `lean/` | Matched to the DOL and Rust code by hand | L4 generates them from DOL; differential tests run each model against its code |
 | DOL front end: lexer, parser, validator, typechecker, HIR lowering | Not proved; parses and checks every claim's source | Tests below. A second front end is not planned |
-| Lean codegen (L4, not yet written) | Will be trusted to translate faithfully | Differential tests between the generated Lean's executable definitions and the WASM output on the same inputs |
+| Lean codegen, `src/codegen/lean.rs` (L4) | Trusted to translate faithfully. It keeps exact integer widths, and refuses, with a reason, what Lean would model differently: division (WASM traps on zero, Lean gives 0), floats, loops, recursion, effects, casts | Readable output with one Lean name per DOL name; a golden test pins the escrow output; the refusal tests in `tests/lean_codegen.rs`. Not yet: differential tests between the generated Lean and the WASM output on the same inputs |
+| The gate scripts, `lean/scripts/CheckAxioms.lean` and `CheckLaws.lean` | They decide what counts as proved | Their self-test (`verify.sh --self-test`) rejects one fixture per case: `sorry`, a custom axiom, `native_decide`, `@[implemented_by]`, `@[extern]`, a law with no proof, a theorem that proves another statement, a generated module that nothing imports |
 | The `bool`/`prop` boundary (#110) | A `prop` becomes a `bool` only through `decide`. Rust, TypeScript and JSON Schema output treat a `prop` as a plain boolean, so outside Lean a `prop` is only checked, never proved | Nothing: by design |
 
 ## What is only tested
@@ -62,13 +68,21 @@ T". No proof covers them.
   fallback report show where. Removing the AST emitter is planned.
 - **Floats across hosts.** NaN bit patterns can differ between hosts, and
   matter if a world hashes a NaN.
-- **Integer widths.** `i32` and the other sized integers are held as
-  `i64` until roadmap step L1b. Overflow at those widths is not modelled
-  yet.
+- **Integer widths on the old emitter.** The HIR emitter wraps `i8` to
+  `u32` at their widths (L1b, #127); the AST emitter refuses them.
+- **Record types in the checker.** The DOL type checker is gradual: a
+  `gen` record's fields and an unresolved name are `Unknown`, so it accepts
+  some ill-typed code that Rust and Lean reject. Lean rejects such code
+  when it builds the generated module, so a proof cannot rest on it.
+- **Lean and WASM are not compared.** The escrow laws are proved about
+  the generated Lean definitions. Nothing yet runs the same DOL functions
+  in WASM against them.
 - **Example files.** 48 files under `examples/` do not pass `dol-check`,
   so examples are not evidence of anything.
-- **Unproved laws.** `law` and `rule` declarations in DOL source are
-  parsed and type-checked but neither proved (L4) nor run (L3).
+- **Unproved laws and rules.** Except the escrow laws, `law`
+  declarations are type-checked but not proved. A `rule` with `holds`
+  checks runs in a world (L3) and is stated in Lean as a decidable
+  predicate over the world state; no proof yet says a rule keeps holding.
 
 ## Not part of the base
 
