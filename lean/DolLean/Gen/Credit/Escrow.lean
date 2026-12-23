@@ -18,7 +18,9 @@ structure Escrow where
 Reserving, committing and releasing credits move them between states.
 None of them creates or destroys credits: if the three states add up to
 `funded` before, they add up to `funded` after. A reservation never
-spends credits the account does not have. -/
+spends credits the account does not have. If the real total of the three
+states fits in 64 bits, it still fits after any of them, so no balance
+ever wraps around; in particular `reserved` never does. -/
 
 namespace Credit.Escrow
 
@@ -40,6 +42,9 @@ def release (e : Escrow) (n : UInt64) : Escrow :=
   else
     e
 
+def fits (e : Escrow) : Bool :=
+  decide (e.spendable + e.reserved ≥ e.spendable ∧ e.spendable + e.reserved + e.consumed ≥ e.spendable + e.reserved)
+
 def reserve_conserves_stmt : Prop :=
   ∀ (e : Escrow) (n : UInt64), e.spendable + e.reserved + e.consumed = e.funded → (reserve e n).spendable + (reserve e n).reserved + (reserve e n).consumed = e.funded
 
@@ -54,5 +59,11 @@ def reserve_never_overdraws_stmt : Prop :=
 
 def funded_never_changes_stmt : Prop :=
   ∀ (e : Escrow) (n : UInt64), ((reserve e n).funded = e.funded ∧ (commit e n).funded = e.funded) ∧ (release e n).funded = e.funded
+
+def total_never_overflows_stmt : Prop :=
+  ∀ (e : Escrow) (n : UInt64), fits e = true → (fits (reserve e n) = true ∧ fits (commit e n) = true) ∧ fits (release e n) = true
+
+def reserved_never_wraps_stmt : Prop :=
+  ∀ (e : Escrow) (n : UInt64), fits e = true → ((reserve e n).reserved ≥ e.reserved ∧ (commit e n).reserved ≤ e.reserved) ∧ (release e n).reserved ≤ e.reserved
 
 end Credit.Escrow

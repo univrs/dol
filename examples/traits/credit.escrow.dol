@@ -37,6 +37,13 @@ trait credit.escrow {
         return e
     }
 
+    // Whether the real (unbounded) total spendable + reserved + consumed
+    // fits in 64 bits: a wrapping u64 addition overflowed exactly when its
+    // result is smaller than an operand.
+    fun fits(e: Escrow) -> bool {
+        return e.spendable + e.reserved >= e.spendable && e.spendable + e.reserved + e.consumed >= e.spendable + e.reserved
+    }
+
     law reserve_conserves(e: Escrow, n: u64) {
         e.spendable + e.reserved + e.consumed == e.funded implies
             reserve(e, n).spendable + reserve(e, n).reserved + reserve(e, n).consumed == e.funded
@@ -59,11 +66,21 @@ trait credit.escrow {
     law funded_never_changes(e: Escrow, n: u64) {
         reserve(e, n).funded == e.funded && commit(e, n).funded == e.funded && release(e, n).funded == e.funded
     }
+
+    law total_never_overflows(e: Escrow, n: u64) {
+        fits(e) implies fits(reserve(e, n)) && fits(commit(e, n)) && fits(release(e, n))
+    }
+
+    law reserved_never_wraps(e: Escrow, n: u64) {
+        fits(e) implies reserve(e, n).reserved >= e.reserved && commit(e, n).reserved <= e.reserved && release(e, n).reserved <= e.reserved
+    }
 }
 
 docs {
     Reserving, committing and releasing credits move them between states.
     None of them creates or destroys credits: if the three states add up to
     `funded` before, they add up to `funded` after. A reservation never
-    spends credits the account does not have.
+    spends credits the account does not have. If the real total of the three
+    states fits in 64 bits, it still fits after any of them, so no balance
+    ever wraps around; in particular `reserved` never does.
 }
