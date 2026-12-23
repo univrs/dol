@@ -31,10 +31,10 @@ docs {
 }
 
 pub gen ElectronShell {
-    has n: u8
-    has electrons: u8
-    has max_electrons: u8
-    has subshells: string
+    n: u8
+    electrons: u8
+    max_electrons: u8
+    subshells: string
 }
 
 docs {
@@ -42,10 +42,10 @@ docs {
 }
 
 pub gen ElectronConfig {
-    has shells: Vec<ElectronShell>
-    has valence_electrons: u8
-    has core_electrons: u8
-    has notation: string
+    shells: Vec<ElectronShell>
+    valence_electrons: u8
+    core_electrons: u8
+    notation: string
 }
 
 docs {
@@ -53,9 +53,9 @@ docs {
 }
 
 pub gen OxidationStates {
-    has common: Vec<i8>
-    has possible: Vec<i8>
-    has most_stable: i8
+    common: Vec<i8>
+    possible: Vec<i8>
+    most_stable: i8
 }
 
 docs {
@@ -63,11 +63,11 @@ docs {
 }
 
 pub gen PhysicalProperties {
-    has melting_point: Option<f64>
-    has boiling_point: Option<f64>
-    has density: Option<f64>
-    has phase_at_stp: string
-    has crystal_structure: Option<string>
+    melting_point: Option<f64>
+    boiling_point: Option<f64>
+    density: Option<f64>
+    phase_at_stp: string
+    crystal_structure: Option<string>
 }
 
 docs {
@@ -90,23 +90,23 @@ docs {
 }
 
 pub gen Element {
-    has atomic_number: u8
-    has symbol: string
-    has name: string
-    has atomic_mass: f64
-    has electron_config: ElectronConfig
-    has electronegativity: Option<f64>
-    has ionization_energy: f64
-    has electron_affinity: f64
-    has atomic_radius: f64
-    has covalent_radius: f64
-    has van_der_waals_radius: Option<f64>
-    has group: u8
-    has period: u8
-    has block: string
-    has category: string
-    has oxidation_states: OxidationStates
-    has physical: PhysicalProperties
+    atomic_number: u8
+    symbol: string
+    name: string
+    atomic_mass: f64
+    electron_config: ElectronConfig
+    electronegativity: Option<f64>
+    ionization_energy: f64
+    electron_affinity: f64
+    atomic_radius: f64
+    covalent_radius: f64
+    van_der_waals_radius: Option<f64>
+    group: u8
+    period: u8
+    block: string
+    category: string
+    oxidation_states: OxidationStates
+    physical: PhysicalProperties
 }
 
 docs {
@@ -124,15 +124,15 @@ docs {
 }
 
 pub gen Isotope {
-    has element: Element
-    has mass_number: u16
-    has neutron_count: u16
-    has atomic_mass: f64
-    has abundance: f64
-    has half_life: Option<f64>
-    has decay_mode: Option<string>
-    has spin: string
-    has is_stable: bool
+    element: Element
+    mass_number: u16
+    neutron_count: u16
+    atomic_mass: f64
+    abundance: f64
+    half_life: Option<f64>
+    decay_mode: Option<string>
+    spin: string
+    is_stable: bool
 }
 
 // =============================================================================

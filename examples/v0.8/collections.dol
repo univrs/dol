@@ -27,9 +27,9 @@ docs {
 }
 
 gen Person {
-    has id: u64
-    has name: string
-    has age: u8
+    id: u64
+    name: string
+    age: u8
 }
 
 docs {

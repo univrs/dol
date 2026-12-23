@@ -136,11 +136,9 @@ impl<'a> ImportEmitter<'a> {
 
         // Import the function from the WASM module
         let func_ty = self.module.types.add(&params, &results);
-        let (func_id, import_id) = self.module.add_import_func(
-            IMPORT_MODULE,
-            &import_name,
-            func_ty,
-        );
+        let (func_id, import_id) =
+            self.module
+                .add_import_func(IMPORT_MODULE, &import_name, func_ty);
 
         // Store import info
         let info = ImportInfo {

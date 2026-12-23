@@ -19,6 +19,11 @@ gen Counter {
     }
 }
 
+docs {
+    A counter Spirit: `value` is its state, `increment` and `add` change it,
+    and `get` reads it. The compiler infers the mutation effects.
+}
+
 fun main() {
     let c = Counter { value: 0 }
     c.increment()

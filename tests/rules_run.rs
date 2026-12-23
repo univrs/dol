@@ -24,19 +24,10 @@ docs {
 rule counter.bounded {
     holds { COUNT <= 3 }
     holds { COUNT != 99 }
-    count never overflows
 }
 
 docs {
     The counter stays at or below three. It breaks on purpose at tick 4.
-}
-
-rule counter.prose {
-    count never wraps
-}
-
-docs {
-    A rule with no checks: documentation only.
 }
 
 sex fun tick() -> i32 {
@@ -48,7 +39,7 @@ sex fun tick() -> i32 {
 "#;
 
 #[test]
-fn holds_clauses_are_parsed_and_prose_is_kept() {
+fn holds_clauses_are_parsed() {
     let decls = parse_file_all(COUNTER).expect("parses");
     let rules: Vec<_> = decls
         .iter()
@@ -57,11 +48,21 @@ fn holds_clauses_are_parsed_and_prose_is_kept() {
             _ => None,
         })
         .collect();
-    assert_eq!(rules.len(), 3);
+    assert_eq!(rules.len(), 2);
     assert_eq!(rules[0].checks.len(), 1);
     assert_eq!(rules[1].checks.len(), 2);
-    assert_eq!(rules[1].statements.len(), 1, "prose stays a statement");
-    assert!(rules[2].checks.is_empty());
+}
+
+/// 0.9: a rule must check something; prose beside a check is an error.
+#[test]
+fn a_rule_without_a_check_or_with_prose_is_rejected() {
+    for src in [
+        "rule counter.prose {\n    count never wraps\n}\n\ndocs {\n    D.\n}\n",
+        "rule counter.prose {\n}\n\ndocs {\n    D.\n}\n",
+        "rule c.b {\n    holds { COUNT <= 3 }\n    count never overflows\n}\n\ndocs {\n    D.\n}\n",
+    ] {
+        assert!(parse_file_all(src).is_err(), "accepted: {src}");
+    }
 }
 
 fn compile(src: &str) -> Vec<u8> {

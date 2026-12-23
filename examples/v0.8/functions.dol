@@ -31,15 +31,15 @@ docs {
 // ═══════════════════════════════════════════════════════════════
 
 gen Vector3 {
-    has x: f64
-    has y: f64
-    has z: f64
+    x: f64
+    y: f64
+    z: f64
 }
 
 gen Matrix3x3 {
-    has m00: f64  has m01: f64  has m02: f64
-    has m10: f64  has m11: f64  has m12: f64
-    has m20: f64  has m21: f64  has m22: f64
+    m00: f64  m01: f64  m02: f64
+    m10: f64  m11: f64  m12: f64
+    m20: f64  m21: f64  m22: f64
 }
 
 gen LogEntry {

@@ -37,9 +37,9 @@ docs {
 }
 
 pub gen ReactionSpecies {
-    has molecule: Molecule
-    has coefficient: u32
-    has phase: string
+    molecule: Molecule
+    coefficient: u32
+    phase: string
 }
 
 docs {
@@ -59,11 +59,11 @@ docs {
 }
 
 pub gen ThermodynamicData {
-    has standard_enthalpy_formation: f64
-    has standard_entropy: f64
-    has standard_gibbs_formation: f64
-    has heat_capacity_cp: f64
-    has heat_capacity_cv: f64
+    standard_enthalpy_formation: f64
+    standard_entropy: f64
+    standard_gibbs_formation: f64
+    heat_capacity_cp: f64
+    heat_capacity_cv: f64
 }
 
 docs {
@@ -82,16 +82,16 @@ docs {
 }
 
 pub gen Reaction {
-    has reactants: Vec<ReactionSpecies>
-    has products: Vec<ReactionSpecies>
-    has enthalpy_change: f64
-    has entropy_change: f64
-    has gibbs_change: f64
-    has activation_energy: f64
-    has rate_constant: f64
-    has is_reversible: bool
-    has catalyst: Option<Molecule>
-    has reaction_type: string
+    reactants: Vec<ReactionSpecies>
+    products: Vec<ReactionSpecies>
+    enthalpy_change: f64
+    entropy_change: f64
+    gibbs_change: f64
+    activation_energy: f64
+    rate_constant: f64
+    is_reversible: bool
+    catalyst: Option<Molecule>
+    reaction_type: string
 }
 
 docs {
@@ -107,12 +107,12 @@ docs {
 }
 
 pub gen Equilibrium {
-    has forward_reaction: Reaction
-    has reverse_reaction: Reaction
-    has equilibrium_constant: f64
-    has temperature: f64
-    has concentrations: Vec<(Molecule, f64)>
-    has quotient: f64
+    forward_reaction: Reaction
+    reverse_reaction: Reaction
+    equilibrium_constant: f64
+    temperature: f64
+    concentrations: Vec<(Molecule, f64)>
+    quotient: f64
 }
 
 docs {
@@ -120,10 +120,10 @@ docs {
 }
 
 pub gen RateLaw {
-    has rate_constant: f64
-    has orders: Vec<(Molecule, f64)>
-    has overall_order: f64
-    has rate_expression: string
+    rate_constant: f64
+    orders: Vec<(Molecule, f64)>
+    overall_order: f64
+    rate_expression: string
 }
 
 docs {
@@ -131,10 +131,10 @@ docs {
 }
 
 pub gen TransitionState {
-    has structure: Molecule
-    has energy: f64
-    has imaginary_frequency: f64
-    has lifetime: f64
+    structure: Molecule
+    energy: f64
+    imaginary_frequency: f64
+    lifetime: f64
 }
 
 docs {
@@ -142,11 +142,11 @@ docs {
 }
 
 pub gen ElectrochemicalCell {
-    has anode: HalfReaction
-    has cathode: HalfReaction
-    has cell_potential: f64
-    has electrons_transferred: u8
-    has cell_type: string
+    anode: HalfReaction
+    cathode: HalfReaction
+    cell_potential: f64
+    electrons_transferred: u8
+    cell_type: string
 }
 
 docs {
@@ -154,10 +154,10 @@ docs {
 }
 
 pub gen HalfReaction {
-    has species: Vec<ReactionSpecies>
-    has electrons: u8
-    has standard_potential: f64
-    has is_reduction: bool
+    species: Vec<ReactionSpecies>
+    electrons: u8
+    standard_potential: f64
+    is_reduction: bool
 }
 
 docs {
@@ -165,10 +165,10 @@ docs {
 }
 
 pub gen Mechanism {
-    has steps: Vec<ElementaryStep>
-    has rate_determining_step: u32
-    has intermediates: Vec<Molecule>
-    has overall_reaction: Reaction
+    steps: Vec<ElementaryStep>
+    rate_determining_step: u32
+    intermediates: Vec<Molecule>
+    overall_reaction: Reaction
 }
 
 docs {
@@ -176,11 +176,11 @@ docs {
 }
 
 pub gen ElementaryStep {
-    has reactants: Vec<ReactionSpecies>
-    has products: Vec<ReactionSpecies>
-    has molecularity: u8
-    has rate_constant: f64
-    has is_fast: bool
+    reactants: Vec<ReactionSpecies>
+    products: Vec<ReactionSpecies>
+    molecularity: u8
+    rate_constant: f64
+    is_fast: bool
 }
 
 // =============================================================================

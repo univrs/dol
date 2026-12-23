@@ -23,8 +23,8 @@
 //!
 //! let input = r#"
 //! gen container.exists {
-//!   container has identity
-//!   container has status
+//!   identity: string
+//!   status: string
 //! }
 //!
 //! docs {
@@ -233,7 +233,7 @@ pub use lsp::{
 ///
 /// let source = r#"
 /// gene example.thing {
-///   thing has property
+///   property: string
 /// }
 ///
 /// exegesis {
@@ -274,7 +274,7 @@ pub fn parse_file(source: &str) -> Result<Declaration, ParseError> {
 ///
 /// let source = r#"
 /// gene Container.exists {
-///   container has ports
+///   ports: string
 /// }
 ///
 /// fun helper() -> Int32 { 42 }
@@ -332,7 +332,7 @@ pub fn parse_dol_file(source: &str) -> Result<ast::DolFile, ParseError> {
 ///
 /// let source = r#"
 /// gene example.thing {
-///   thing has property
+///   property: string
 /// }
 ///
 /// exegesis {
@@ -358,7 +358,7 @@ mod tests {
     fn test_parse_simple_gene() {
         let source = r#"
 gene container.exists {
-  container has identity
+  identity: string
 }
 
 exegesis {
@@ -374,7 +374,7 @@ exegesis {
         // DOL 2.0 tolerant: missing exegesis defaults to empty string
         let source = r#"
 gene container.exists {
-  container has identity
+  identity: string
 }
 "#;
         let result = parse_file(source);

@@ -11,7 +11,7 @@
 //!
 //! let source = r#"
 //! gene container.exists {
-//!   container has identity
+//!   identity: string
 //! }
 //!
 //! exegesis {
@@ -33,7 +33,7 @@
 //!
 //! let source = r#"
 //! gene typed.example {
-//!   example has property
+//!   property: string
 //! }
 //!
 //! exegesis {
@@ -182,7 +182,8 @@ fn validate_in_context(
     match decl {
         Declaration::Gene(gene) => validate_gene(gene, &mut result),
         Declaration::Trait(trait_decl) => validate_trait(trait_decl, &mut result),
-        Declaration::Constraint(constraint) => validate_constraint(constraint, &mut result),
+        // A rule's `holds` checks are required by the parser.
+        Declaration::Constraint(_) => {}
         Declaration::System(system) => validate_system(system, &mut result),
         Declaration::Evolution(evolution) => validate_evolution(evolution, &mut result),
         Declaration::Function(_) => {} // Top-level functions don't need special validation yet
@@ -514,10 +515,24 @@ fn validate_exegesis(decl: &Declaration, result: &mut ValidationResult) {
     let exegesis = decl.exegesis();
     let span = decl.span();
 
-    // A gen, trait, rule, system or evo must have docs (an error in 0.9); a
-    // fun or const may have them. Present but very short docs get a warning.
+    // A gen, trait, rule, system or evo must have docs; a fun or const may
+    // have them. Present but very short docs get a warning.
     let trimmed_len = exegesis.trim().len();
-    if trimmed_len == 0 && !decl.requires_docs() {
+    if trimmed_len == 0 {
+        if decl.requires_docs() {
+            let kind = match decl {
+                Declaration::Gene(_) => "gen",
+                Declaration::Trait(_) => "trait",
+                Declaration::Constraint(_) => "rule",
+                Declaration::System(_) => "system",
+                _ => "evo",
+            };
+            result.add_error(ValidationError::MissingDocs {
+                kind,
+                name: decl.name().to_string(),
+                span,
+            });
+        }
         return;
     }
     if trimmed_len < 20 {
@@ -620,9 +635,9 @@ fn validate_statements(decl: &Declaration, result: &mut ValidationResult) {
     let statements = match decl {
         Declaration::Gene(g) => &g.statements,
         Declaration::Trait(t) => &t.statements,
-        Declaration::Constraint(c) => &c.statements,
         Declaration::System(s) => &s.statements,
-        Declaration::Evolution(_)
+        Declaration::Constraint(_)
+        | Declaration::Evolution(_)
         | Declaration::Function(_)
         | Declaration::Const(_)
         | Declaration::SexVar(_) => return, // Different structure
@@ -646,13 +661,8 @@ fn validate_statements(decl: &Declaration, result: &mut ValidationResult) {
 
 /// Validates gene-specific rules.
 fn validate_gene(gene: &Gen, result: &mut ValidationResult) {
-    // Genes should only contain has, is, derives from, requires statements
     for stmt in &gene.statements {
         match stmt {
-            Statement::Has { .. }
-            | Statement::Is { .. }
-            | Statement::DerivesFrom { .. }
-            | Statement::Requires { .. } => {}
             Statement::HasField(field) => {
                 // Validate CRDT annotations if present
                 if let Some(ref crdt) = field.crdt_annotation {
@@ -682,31 +692,16 @@ fn validate_trait(trait_decl: &Trait, result: &mut ValidationResult) {
         .iter()
         .any(|s| matches!(s, Statement::Uses { .. }));
 
-    let has_behavior = trait_decl
-        .statements
-        .iter()
-        .any(|s| matches!(s, Statement::Is { .. }));
+    let has_behavior = !trait_decl.laws.is_empty()
+        || trait_decl
+            .statements
+            .iter()
+            .any(|s| matches!(s, Statement::Function(_)));
 
     if !has_uses && !has_behavior {
         result.add_warning(ValidationWarning::NamingConvention {
             name: trait_decl.name.clone(),
-            suggestion: "traits typically include 'uses' or behavior statements".to_string(),
-        });
-    }
-}
-
-/// Validates constraint-specific rules.
-fn validate_constraint(constraint: &Rule, result: &mut ValidationResult) {
-    // Constraints should have matches or never statements
-    let has_constraint_stmts = constraint
-        .statements
-        .iter()
-        .any(|s| matches!(s, Statement::Matches { .. } | Statement::Never { .. }));
-
-    if !has_constraint_stmts {
-        result.add_warning(ValidationWarning::NamingConvention {
-            name: constraint.name.clone(),
-            suggestion: "constraints typically include 'matches' or 'never' statements".to_string(),
+            suggestion: "traits typically include 'uses', a `fun` or a `law`".to_string(),
         });
     }
 }
@@ -879,7 +874,6 @@ fn validate_types(decl: &Declaration, ctx: &TypeContext, result: &mut Validation
     match decl {
         Declaration::Gene(Gen { statements, .. })
         | Declaration::Trait(Trait { statements, .. })
-        | Declaration::Constraint(Rule { statements, .. })
         | Declaration::System(System { statements, .. }) => {
             // Fields and sibling functions are visible inside method bodies.
             for stmt in statements {
@@ -895,6 +889,7 @@ fn validate_types(decl: &Declaration, ctx: &TypeContext, result: &mut Validation
                 validate_statement_types(stmt, &mut checker, ctx, result);
             }
         }
+        Declaration::Constraint(_) => {}
         Declaration::Evolution(evolution) => {
             for stmt in evolution.additions.iter().chain(&evolution.deprecations) {
                 validate_statement_types(stmt, &mut checker, ctx, result);
@@ -937,7 +932,6 @@ fn validate_function_bodies(decl: &Declaration, ctx: &TypeContext, result: &mut 
         Declaration::Function(f) => validate_function_types(f, &mut checker, ctx, result),
         Declaration::Gene(Gen { statements, .. })
         | Declaration::Trait(Trait { statements, .. })
-        | Declaration::Constraint(Rule { statements, .. })
         | Declaration::System(System { statements, .. }) => {
             // Fields and sibling functions are visible inside method bodies.
             for stmt in statements {
@@ -1555,11 +1549,10 @@ mod tests {
             visibility: Visibility::default(),
             name: name.to_string(),
             extends: None,
-            statements: vec![Statement::Has {
-                subject: "test".to_string(),
-                property: "property".to_string(),
-                span: Span::default(),
-            }],
+            statements: vec![Statement::HasField(Box::new(crate::ast::HasField::new(
+                "property".to_string(),
+                crate::ast::TypeExpr::Named("string".to_string()),
+            )))],
             exegesis: exegesis.to_string(),
             span: Span::default(),
         })
@@ -1577,10 +1570,14 @@ mod tests {
 
     #[test]
     fn test_empty_exegesis() {
+        // A gen without docs is an error (0.9).
         let decl = make_gene("container.exists", "");
         let result = validate(&decl);
-        assert!(result.is_valid());
-        assert!(result.has_warnings());
+        assert!(!result.is_valid());
+        assert!(result
+            .errors
+            .iter()
+            .any(|e| matches!(e, ValidationError::MissingDocs { kind: "gen", .. })));
     }
 
     #[test]

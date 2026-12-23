@@ -62,12 +62,12 @@ pub fn generate_automerge_struct(
 /// Generate a field declaration with CRDT attributes
 fn generate_field_with_crdt(field: &HasField) -> Result<proc_macro2::TokenStream, CodegenError> {
     let field_name = dol::codegen::to_snake_case(&field.name);
-    let field_ident =
-        parse_str::<syn::Ident>(&field_name).map_err(|e| CodegenError::TypeMapping(e.to_string()))?;
+    let field_ident = parse_str::<syn::Ident>(&field_name)
+        .map_err(|e| CodegenError::TypeMapping(e.to_string()))?;
 
     let field_type_str = type_mapper::map_type_expr(&field.type_);
-    let field_type =
-        parse_str::<syn::Type>(&field_type_str).map_err(|e| CodegenError::TypeMapping(e.to_string()))?;
+    let field_type = parse_str::<syn::Type>(&field_type_str)
+        .map_err(|e| CodegenError::TypeMapping(e.to_string()))?;
 
     // Generate autosurgeon attribute based on CRDT strategy
     let crdt_attr = if let Some(crdt) = &field.crdt_annotation {
@@ -154,9 +154,7 @@ fn generate_merge_impl(
 ///
 /// This is a placeholder for future implementation. It should extract
 /// constraint logic from DOL Rule declarations and generate validation code.
-fn generate_constraint_checks(
-    _gen: &Gen,
-) -> Result<Vec<proc_macro2::TokenStream>, CodegenError> {
+fn generate_constraint_checks(_gen: &Gen) -> Result<Vec<proc_macro2::TokenStream>, CodegenError> {
     // TODO: Extract constraint checks from associated Rule declarations
     // For now, return empty vec
     Ok(vec![])

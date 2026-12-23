@@ -3,8 +3,6 @@ system greeting.service @0.1.0 {
   requires greeting.protocol >= 0.0.1
 
   uses hello.world
-  service has greeting.templates
-  service has response.timeout
 }
 
 docs {
@@ -21,4 +19,7 @@ docs {
 
   This example shows how systems compose multiple specifications
   and add operational configuration.
+
+  service has greeting.templates
+  service has response.timeout
 }

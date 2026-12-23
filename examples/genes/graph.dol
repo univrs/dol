@@ -5,20 +5,8 @@ gen Graph<N, E> {
   node_count: u64 = nodes.length
   edge_count: u64 = edges.length
 
-  rule valid_edges {
-    forall edge in this.edges.
-      edge.0 < this.nodes.length && edge.1 < this.nodes.length
-  }
 
-  rule no_self_loops {
-    forall edge in this.edges.
-      edge.0 != edge.1
-  }
 
-  law undirected_symmetry {
-    forall (i, j, e) in this.edges.
-      (j, i, e) in this.edges
-  }
 
   fun neighbors(node_idx: u64) -> Vec<u64> {
     return this.edges
@@ -154,4 +142,17 @@ docs {
   GDL Blueprint Reference:
   Domain type in the three-pillar ontology: Domain (Omega) -> Graph
   Inherent symmetry group: Permutation Group S_n
+
+  rule valid_edges {
+  forall edge in this.edges.
+  edge.0 < this.nodes.length && edge.1 < this.nodes.length
+  }
+  rule no_self_loops {
+  forall edge in this.edges.
+  edge.0 != edge.1
+  }
+  law undirected_symmetry {
+  forall (i, j, e) in this.edges.
+  (j, i, e) in this.edges
+  }
 }

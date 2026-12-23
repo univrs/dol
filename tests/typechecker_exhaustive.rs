@@ -317,8 +317,8 @@ mod genes {
     #[test]
     fn gene_with_fields() {
         let input = r#"gene Container {
-            has id: UInt64
-            has name: String
+            id: UInt64
+            name: String
         }"#;
         let file = Parser::new(input).parse_file().unwrap();
         let mut tc = TypeChecker::new();
@@ -348,7 +348,7 @@ mod traits {
     fn trait_with_predicate() {
         // DOL traits use predicate statements, not method declarations
         let input = r#"trait Runnable {
-            entity is runnable
+            fun is_runnable() -> bool
         }"#;
         let file = Parser::new(input).parse_file().unwrap();
         let mut tc = TypeChecker::new();

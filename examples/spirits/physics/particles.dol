@@ -33,9 +33,9 @@ docs {
 }
 
 pub gen Position {
-    has x: f64
-    has y: f64
-    has z: f64
+    x: f64
+    y: f64
+    z: f64
 }
 
 docs {
@@ -43,9 +43,9 @@ docs {
 }
 
 pub gen Velocity {
-    has vx: f64
-    has vy: f64
-    has vz: f64
+    vx: f64
+    vy: f64
+    vz: f64
 }
 
 docs {
@@ -53,9 +53,9 @@ docs {
 }
 
 pub gen Momentum {
-    has px: f64
-    has py: f64
-    has pz: f64
+    px: f64
+    py: f64
+    pz: f64
 }
 
 docs {
@@ -65,7 +65,7 @@ docs {
 }
 
 pub gen Spin {
-    has spin_twice: i32
+    spin_twice: i32
 }
 
 docs {
@@ -80,11 +80,11 @@ docs {
 }
 
 pub gen Particle {
-    has mass: f64
-    has charge: f64
-    has spin: Spin
-    has position: Position
-    has velocity: Velocity
+    mass: f64
+    charge: f64
+    spin: Spin
+    position: Position
+    velocity: Velocity
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════

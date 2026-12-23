@@ -41,7 +41,11 @@ pub fn generate(file: &DolFile, context: &CodegenContext) -> Result<String> {
 /// Generate imports
 fn generate_imports(output: &mut String, file: &DolFile, _context: &CodegenContext) -> Result<()> {
     writeln!(output, "from dataclasses import dataclass").unwrap();
-    writeln!(output, "from typing import List, Optional, Dict, Set, Tuple, Any\n").unwrap();
+    writeln!(
+        output,
+        "from typing import List, Optional, Dict, Set, Tuple, Any\n"
+    )
+    .unwrap();
 
     // Generate use declarations from file
     for use_decl in &file.uses {
@@ -128,12 +132,7 @@ fn generate_field(output: &mut String, field: &HasField, _context: &CodegenConte
 
     // Add CRDT annotation as a comment if present
     if let Some(crdt) = &field.crdt_annotation {
-        writeln!(
-            output,
-            "    # CRDT strategy: {}",
-            crdt.strategy.as_str()
-        )
-        .unwrap();
+        writeln!(output, "    # CRDT strategy: {}", crdt.strategy.as_str()).unwrap();
     }
 
     // Add personal data annotation
@@ -173,7 +172,10 @@ fn map_type_expr(type_expr: &TypeExpr) -> String {
                 other => format!("{}[{}]", other.to_pascal_case(), arg_strs.join(", ")),
             }
         }
-        TypeExpr::Function { params, return_type } => {
+        TypeExpr::Function {
+            params,
+            return_type,
+        } => {
             let param_strs: Vec<_> = params.iter().map(map_type_expr).collect();
             let ret_str = map_type_expr(return_type);
             format!("Callable[[{}], {}]", param_strs.join(", "), ret_str)

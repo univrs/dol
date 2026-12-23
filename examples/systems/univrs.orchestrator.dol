@@ -2,9 +2,6 @@ system univrs.orchestrator @ 0.1.0 {
   requires container.lifecycle >= 0.0.1
   requires node.discovery >= 0.0.1
 
-  all operations is authenticated
-  all events is logged
-  all errors is reported
 }
 
 docs {
@@ -17,4 +14,8 @@ docs {
   and alerting systems to enable rapid response. This system depends on both container
   lifecycle management and node discovery capabilities to maintain a coherent view of the
   distributed infrastructure and orchestrate workloads effectively across available resources.
+
+  all operations is authenticated
+  all events is logged
+  all errors is reported
 }

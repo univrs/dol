@@ -2,10 +2,6 @@ system univrs.scheduler @ 0.1.0 {
   requires container.lifecycle >= 0.0.1
   requires node.discovery >= 0.0.1
 
-  scheduler has queue
-  scheduler has policy
-  all containers is scheduled
-  each scheduling emits event
 }
 
 docs {
@@ -19,4 +15,9 @@ docs {
   placement activities and integration with observability systems. By depending on both
   container lifecycle management and node discovery, the scheduler maintains an accurate
   understanding of cluster state and available capacity for making informed placement decisions.
+
+  scheduler has queue
+  scheduler has policy
+  all containers is scheduled
+  each scheduling emits event
 }

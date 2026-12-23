@@ -173,42 +173,6 @@ fn test_codegen_gene_with_multiple_types() {
     );
 }
 
-#[test]
-fn test_codegen_gene_with_legacy_has_statement() {
-    let gene = Gen {
-        type_params: None,
-        visibility: Visibility::default(),
-        extends: None,
-        name: "Legacy".to_string(),
-        statements: vec![
-            Statement::Has {
-                subject: "legacy".to_string(),
-                property: "prop1".to_string(),
-                span: Span::default(),
-            },
-            Statement::Has {
-                subject: "legacy".to_string(),
-                property: "prop2".to_string(),
-                span: Span::default(),
-            },
-        ],
-        exegesis: "Legacy gene using old syntax".to_string(),
-        span: Span::default(),
-    };
-
-    let code = RustCodegen::generate(&Declaration::Gene(gene));
-
-    // Untyped (legacy) fields never get an invented type: each is a
-    // compile error that names the field.
-    for prop in ["prop1", "prop2"] {
-        assert!(
-            code.contains(&format!("compile_error!(\"DOL field `{prop}` has no type")),
-            "{code}"
-        );
-        assert!(!code.contains(&format!("pub {prop}: String")), "{code}");
-    }
-}
-
 // ============================================
 // 2. Trait → Trait Generation Tests
 // ============================================
@@ -220,21 +184,18 @@ fn test_codegen_simple_trait() {
         visibility: Visibility::default(),
         name: "Lifecycle".to_string(),
         statements: vec![
-            Statement::Is {
-                subject: "entity".to_string(),
-                state: "created".to_string(),
-                span: Span::default(),
-            },
-            Statement::Is {
-                subject: "entity".to_string(),
-                state: "active".to_string(),
-                span: Span::default(),
-            },
-            Statement::Is {
-                subject: "entity".to_string(),
-                state: "terminated".to_string(),
-                span: Span::default(),
-            },
+            Statement::Function(Box::new(metadol::ast::FunctionDecl::signature(
+                "is_created",
+                metadol::ast::TypeExpr::Named("bool".to_string()),
+            ))),
+            Statement::Function(Box::new(metadol::ast::FunctionDecl::signature(
+                "is_active",
+                metadol::ast::TypeExpr::Named("bool".to_string()),
+            ))),
+            Statement::Function(Box::new(metadol::ast::FunctionDecl::signature(
+                "is_terminated",
+                metadol::ast::TypeExpr::Named("bool".to_string()),
+            ))),
         ],
         laws: vec![],
         exegesis: "Lifecycle state machine".to_string(),
@@ -280,11 +241,10 @@ fn test_codegen_trait_with_supertraits() {
                 reference: "Extended".to_string(),
                 span: Span::default(),
             },
-            Statement::Is {
-                subject: "entity".to_string(),
-                state: "ready".to_string(),
-                span: Span::default(),
-            },
+            Statement::Function(Box::new(metadol::ast::FunctionDecl::signature(
+                "is_ready",
+                metadol::ast::TypeExpr::Named("bool".to_string()),
+            ))),
         ],
         laws: vec![],
         exegesis: "Advanced trait with multiple supertraits".to_string(),
@@ -309,11 +269,12 @@ fn test_codegen_trait_no_supertraits() {
         type_params: None,
         visibility: Visibility::default(),
         name: "Simple".to_string(),
-        statements: vec![Statement::Is {
-            subject: "entity".to_string(),
-            state: "active".to_string(),
-            span: Span::default(),
-        }],
+        statements: vec![Statement::Function(Box::new(
+            metadol::ast::FunctionDecl::signature(
+                "is_active",
+                metadol::ast::TypeExpr::Named("bool".to_string()),
+            ),
+        ))],
         laws: vec![],
         exegesis: "Simple trait".to_string(),
         span: Span::default(),
@@ -411,65 +372,30 @@ fn test_codegen_system_no_requirements() {
 // ============================================
 
 #[test]
-fn test_codegen_constraint() {
+fn test_codegen_constraint_is_docs_not_a_fake_validator() {
     let constraint = Rule {
         visibility: Visibility::default(),
         name: "data.integrity".to_string(),
-        statements: vec![
-            Statement::Matches {
-                subject: "checksum".to_string(),
-                target: "computed_checksum".to_string(),
-                span: Span::default(),
-            },
-            Statement::Never {
-                subject: "data".to_string(),
-                action: "corrupted".to_string(),
-                span: Span::default(),
-            },
-        ],
-        checks: vec![],
+        checks: vec![metadol::ast::Expr::Literal(metadol::ast::Literal::Bool(
+            true,
+        ))],
         exegesis: "Ensures data integrity through checksums".to_string(),
         span: Span::default(),
     };
 
     let code = RustCodegen::generate(&Declaration::Constraint(constraint));
 
-    assert!(
-        code.contains("fn validate_data_integrity"),
-        "Should generate validation function"
-    );
-    assert!(
-        code.contains("// checksum matches computed_checksum"),
-        "Should include matches comment"
-    );
-    assert!(
-        code.contains("// data never corrupted"),
-        "Should include never comment"
-    );
+    // Its checks run in the world and are proved in Lean; Rust gets no
+    // validator that could only return `true`.
+    assert!(!code.contains("fn validate_"), "{code}");
     assert!(
         code.contains("/// Ensures data integrity"),
         "Should include doc comment"
     );
-}
-
-#[test]
-fn test_codegen_constraint_empty() {
-    let constraint = Rule {
-        visibility: Visibility::default(),
-        name: "empty".to_string(),
-        statements: vec![],
-        checks: vec![],
-        exegesis: "Empty constraint".to_string(),
-        span: Span::default(),
-    };
-
-    let code = RustCodegen::generate(&Declaration::Constraint(constraint));
-
     assert!(
-        code.contains("fn validate_empty"),
-        "Should generate validation function"
+        code.contains("// rule data.integrity: 1 check(s)"),
+        "{code}"
     );
-    assert!(code.contains("true"), "Should return true by default");
 }
 
 // ============================================
@@ -482,16 +408,14 @@ fn test_codegen_evolution() {
         name: "Container".to_string(),
         version: "2.0.0".to_string(),
         parent_version: "1.0.0".to_string(),
-        additions: vec![Statement::Has {
-            subject: "container".to_string(),
-            property: "gpu_support".to_string(),
-            span: Span::default(),
-        }],
-        deprecations: vec![Statement::Has {
-            subject: "container".to_string(),
-            property: "legacy_api".to_string(),
-            span: Span::default(),
-        }],
+        additions: vec![Statement::HasField(Box::new(metadol::ast::HasField::new(
+            "gpu_support".to_string(),
+            metadol::ast::TypeExpr::Named("string".to_string()),
+        )))],
+        deprecations: vec![Statement::HasField(Box::new(metadol::ast::HasField::new(
+            "legacy_api".to_string(),
+            metadol::ast::TypeExpr::Named("string".to_string()),
+        )))],
         removals: vec!["old_field".to_string()],
         rationale: Some("GPU support is now standard".to_string()),
         exegesis: "Version 2.0 adds GPU capabilities".to_string(),
@@ -860,11 +784,12 @@ fn test_codegen_generate_all() {
         type_params: None,
         visibility: Visibility::default(),
         name: "Drawable".to_string(),
-        statements: vec![Statement::Is {
-            subject: "entity".to_string(),
-            state: "visible".to_string(),
-            span: Span::default(),
-        }],
+        statements: vec![Statement::Function(Box::new(
+            metadol::ast::FunctionDecl::signature(
+                "is_visible",
+                metadol::ast::TypeExpr::Named("bool".to_string()),
+            ),
+        ))],
         laws: vec![],
         exegesis: "Can be drawn".to_string(),
         span: Span::default(),
@@ -922,12 +847,6 @@ fn test_codegen_type_info() {
                 personal: false,
                 span: Span::default(),
             })),
-            // Untyped: no type to record, so it is left out.
-            Statement::Has {
-                subject: "user".to_string(),
-                property: "email".to_string(),
-                span: Span::default(),
-            },
         ],
         exegesis: "A user entity".to_string(),
         span: Span::default(),
@@ -943,7 +862,6 @@ fn test_codegen_type_info() {
         output.contains(".with_field(FieldInfo::new(\"age\", \"u32\"))"),
         "{output}"
     );
-    assert!(!output.contains("\"email\""), "{output}");
     assert!(output.contains(".with_doc(\"A user entity\")"));
 }
 

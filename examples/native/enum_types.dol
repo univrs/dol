@@ -8,10 +8,20 @@ gen Direction {
     West: i64
 }
 
+docs {
+    The four compass directions, as integer tags: North 0, South 1, East 2,
+    West 3.
+}
+
 gen TrafficLight {
     Red: i64
     Yellow: i64
     Green: i64
+}
+
+docs {
+    The three traffic light colours, as integer tags: Red 0, Yellow 1,
+    Green 2.
 }
 
 // Enums compile to tagged unions: { i32 tag, i64 payload }

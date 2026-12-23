@@ -187,7 +187,8 @@ impl EffectTracker {
     ///
     /// Identifies common patterns that indicate side effects.
     fn track_statement(&mut self, statement: &Statement, effects: &mut Vec<Effect>) {
-        if let Statement::Has { property, span, .. } = statement {
+        if let Statement::HasField(field) = statement {
+            let (property, span) = (&field.name, &field.span);
             // Check for I/O-related properties
             if self.is_io_property(property) {
                 effects.push(Effect::with_context(
@@ -439,11 +440,10 @@ mod tests {
             visibility: Visibility::default(),
             name: "io.gene".to_string(),
             extends: None,
-            statements: vec![Statement::Has {
-                subject: "io".to_string(),
-                property: "file_read".to_string(),
-                span: Span::default(),
-            }],
+            statements: vec![Statement::HasField(Box::new(crate::ast::HasField::new(
+                "file_read".to_string(),
+                crate::ast::TypeExpr::Named("string".to_string()),
+            )))],
             exegesis: "Test".to_string(),
             span: Span::default(),
         };

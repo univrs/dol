@@ -34,23 +34,14 @@ pub const DEFAULT_FREQUENCY: f64 = 1.0
 // ============================================================================
 
 pub gen NoiseConfig {
-    has seed: u64                   // Random seed
-    has octaves: u32                // Number of noise layers
-    has lacunarity: f64             // Frequency multiplier per octave
-    has persistence: f64            // Amplitude multiplier per octave
-    has frequency: f64              // Base frequency
+    seed: u64                   // Random seed
+    octaves: u32                // Number of noise layers
+    lacunarity: f64             // Frequency multiplier per octave
+    persistence: f64            // Amplitude multiplier per octave
+    frequency: f64              // Base frequency
 
-    rule valid_octaves {
-        this.octaves >= 1 && this.octaves <= 16
-    }
 
-    rule valid_lacunarity {
-        this.lacunarity > 0.0
-    }
 
-    rule valid_persistence {
-        this.persistence > 0.0 && this.persistence <= 1.0
-    }
 
     fun with_octaves(octaves: u32) -> NoiseConfig {
         return NoiseConfig {
@@ -81,6 +72,16 @@ pub gen NoiseConfig {
         - lacunarity: Frequency multiplier between octaves (typically 2.0)
         - persistence: Amplitude multiplier between octaves (typically 0.5)
         - frequency: Base sampling frequency
+
+  rule valid_octaves {
+  this.octaves >= 1 && this.octaves <= 16
+  }
+  rule valid_lacunarity {
+  this.lacunarity > 0.0
+  }
+  rule valid_persistence {
+  this.persistence > 0.0 && this.persistence <= 1.0
+  }
     }
 }
 

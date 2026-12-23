@@ -32,9 +32,9 @@
 //! let code = generate(&file, &context).unwrap();
 //! ```
 
+pub mod targets;
 pub mod template_engine;
 pub mod transforms;
-pub mod targets;
 
 use dol::ast::DolFile;
 use thiserror::Error;

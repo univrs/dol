@@ -535,11 +535,10 @@ mod tests {
             visibility: Visibility::default(),
             name: "test.gene".to_string(),
             extends: None,
-            statements: vec![Statement::Has {
-                subject: "test".to_string(),
-                property: "property".to_string(),
-                span: Span::default(),
-            }],
+            statements: vec![Statement::HasField(Box::new(crate::ast::HasField::new(
+                "property".to_string(),
+                crate::ast::TypeExpr::Named("string".to_string()),
+            )))],
             exegesis: "Test gene".to_string(),
             span: Span::default(),
         };
@@ -557,11 +556,10 @@ mod tests {
             visibility: Visibility::default(),
             name: "io.gene".to_string(),
             extends: None,
-            statements: vec![Statement::Has {
-                subject: "io".to_string(),
-                property: "file_read".to_string(),
-                span: Span::default(),
-            }],
+            statements: vec![Statement::HasField(Box::new(crate::ast::HasField::new(
+                "file_read".to_string(),
+                crate::ast::TypeExpr::Named("string".to_string()),
+            )))],
             exegesis: "Test gene".to_string(),
             span: Span::default(),
         };
@@ -577,10 +575,11 @@ mod tests {
         let linter = SexLinter::new(SexContext::Pure).with_max_block_size(5);
 
         let statements: Vec<Statement> = (0..10)
-            .map(|i| Statement::Has {
-                subject: "test".to_string(),
-                property: format!("prop{}", i),
-                span: Span::default(),
+            .map(|i| {
+                Statement::HasField(Box::new(crate::ast::HasField::new(
+                    format!("prop{}", i),
+                    crate::ast::TypeExpr::Named("string".to_string()),
+                )))
             })
             .collect();
 

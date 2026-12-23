@@ -11,8 +11,8 @@
 use dol_test::generators::*;
 use dol_test::properties::*;
 use dol_test::TestResult;
-use proptest::prelude::*;
 use proptest::collection::vec;
+use proptest::prelude::*;
 use std::collections::{HashMap, HashSet};
 
 /// A vertex in the RGA (Replicated Growable Array)
@@ -85,11 +85,8 @@ impl Mergeable for Document {
             .extend(other.paragraph_tombstones.clone());
 
         // Sort paragraphs by timestamp (simplified RGA ordering)
-        self.paragraphs.sort_by(|a, b| {
-            a.timestamp
-                .cmp(&b.timestamp)
-                .then_with(|| a.id.cmp(&b.id))
-        });
+        self.paragraphs
+            .sort_by(|a, b| a.timestamp.cmp(&b.timestamp).then_with(|| a.id.cmp(&b.id)));
 
         // Merge tags (OR-Set)
         for (tag, ids) in &other.tags {
@@ -124,7 +121,9 @@ impl Mergeable for Document {
 impl Operable<CrdtOperation> for Document {
     fn apply(&mut self, op: CrdtOperation) -> TestResult<()> {
         match op {
-            CrdtOperation::ImmutableSet { value, timestamp, .. } => {
+            CrdtOperation::ImmutableSet {
+                value, timestamp, ..
+            } => {
                 if self.id.is_none() {
                     self.id = Some(value);
                     self.id_timestamp = timestamp;
@@ -154,7 +153,10 @@ impl Operable<CrdtOperation> for Document {
                     .or_insert_with(HashSet::new)
                     .insert(tag);
             }
-            CrdtOperation::OrSetRemove { element, observed_tags } => {
+            CrdtOperation::OrSetRemove {
+                element,
+                observed_tags,
+            } => {
                 self.tag_tombstones.extend(observed_tags.clone());
                 if let Some(ids) = self.tags.get_mut(&element) {
                     ids.retain(|id| !self.tag_tombstones.contains(id));

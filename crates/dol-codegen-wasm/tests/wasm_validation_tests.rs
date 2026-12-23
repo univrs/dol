@@ -11,13 +11,10 @@
 // (module `vudo`, `host_*`) is tracked by Spirit Hosting Plan H0.
 #![allow(deprecated)]
 
-use dol_abi::{
-    standard_host_functions, HostFunctionCategory,
-    IMPORT_MODULE, WasmType,
-};
+use dol_abi::{standard_host_functions, HostFunctionCategory, WasmType, IMPORT_MODULE};
+use dol_codegen_wasm::{ImportEmitter, ImportTracker};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use dol_codegen_wasm::{ImportEmitter, ImportTracker};
 use walrus::Module;
 
 // =============================================================================
@@ -602,9 +599,5 @@ fn test_no_duplicate_function_names() {
         );
     }
 
-    assert_eq!(
-        seen_names.len(),
-        22,
-        "Should have 22 unique function names"
-    );
+    assert_eq!(seen_names.len(), 22, "Should have 22 unique function names");
 }

@@ -8,41 +8,43 @@ use biology.types.{ Nutrient, Energy }
 
 /// A node in the transport network
 pub gen TransportNode<T> {
-  has id: u64
-  has content: T
-  has capacity: f64
-  has is_source: bool
-  has is_sink: bool
+  id: u64
+  content: T
+  capacity: f64
+  is_source: bool
+  is_sink: bool
 
-  rule valid_role {
-    true
-  }
 
-  rule within_capacity {
-    this.content.total_mass() <= this.capacity
-  }
 
   docs {
     A node in the transport network.
     Sources produce resources, sinks consume them,
     relays just pass resources through.
+
+  rule valid_role {
+  true
+  }
+  rule within_capacity {
+  this.content.total_mass() <= this.capacity
+  }
   }
 }
 
 /// Flow between nodes
 pub gen Flow<T> {
-  has from_id: u64
-  has to_id: u64
-  has amount: T
-  has rate: f64
+  from_id: u64
+  to_id: u64
+  amount: T
+  rate: f64
 
-  rule positive_rate {
-    this.rate > 0.0
-  }
 
   docs {
     Directed flow of resources between nodes.
     Rate determines transport speed.
+
+  rule positive_rate {
+  this.rate > 0.0
+  }
   }
 }
 

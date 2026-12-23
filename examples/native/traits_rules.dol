@@ -1,29 +1,38 @@
-// Traits and Rules - Ontological composition
-// Demonstrates: trait declarations, rule constraints, system composition
+// Traits and systems - ontological composition
+// Demonstrates: typed gens, a trait that composes them, system versioning
 
 gen container.exists {
-    container has identity
-    container has status
-    container has boundaries
-    container has resources
+  identity: string
+  status: string
+  boundaries: u64
+  resources: u64
+}
+
+docs {
+  A container: its identity, its status, how far its boundaries reach and
+  the resources it holds.
 }
 
 gen container.lifecycle {
-    container has created_at
-    container has started_at
-    container has health
+  created_at: i64
+  started_at: i64
+  health: u8
+}
+
+docs {
+  When a container was created and started (Unix seconds), and its health
+  from 0 (failed) to 100 (healthy).
 }
 
 trait container.managed {
     uses container.exists
     uses container.lifecycle
-    container has supervisor
-    container has restart_policy
+    fun is_supervised() -> bool
 }
 
-rule container.valid {
-    container has identity
-    container has status
+docs {
+  A managed container: it exists, it has a lifecycle, and it can say
+  whether a supervisor watches it.
 }
 
 system container.runtime @ 0.1.0 {
@@ -32,13 +41,12 @@ system container.runtime @ 0.1.0 {
 }
 
 docs {
-    Traits compose genes into higher-level abstractions.
-    Rules declare invariants that must hold at compile time.
-    Systems version and package compositions.
+    Traits compose genes into higher-level abstractions, and systems
+    version and package compositions.
 
-    In native compilation, traits and rules are compile-time
-    constructs that don't generate runtime code — they guide
-    type checking and validation.
+    In native compilation, traits and systems are compile-time
+    constructs that don't generate runtime code: they guide type
+    checking and validation.
 }
 
 fun main() {
@@ -46,6 +54,5 @@ fun main() {
     println("  gen container.exists: { identity, status, boundaries, resources }")
     println("  gen container.lifecycle: { created_at, started_at, health }")
     println("  trait container.managed: compose exists + lifecycle")
-    println("  rule container.valid: requires identity + status")
     println("  system container.runtime @ 0.1.0")
 }

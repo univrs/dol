@@ -7,7 +7,7 @@
 //!
 //! ```dol
 //! evo user.profile @ 2.0.0 > 1.0.0 {
-//!   adds email: String
+//!   email: String
 //!   renames username -> display_name
 //!   removes legacy_id
 //!
@@ -144,7 +144,8 @@ impl MigrationCodegen {
         let operations = self.analyze_evolution(evolution)?;
 
         // Generate migration struct name
-        let migration_name = self.generate_migration_name(&evolution.name, &from_version, &to_version);
+        let migration_name =
+            self.generate_migration_name(&evolution.name, &from_version, &to_version);
         let migration_ident = syn::Ident::new(&migration_name, proc_macro2::Span::call_site());
 
         // Generate migration operations
@@ -279,9 +280,10 @@ impl MigrationCodegen {
                     old_type: _,
                     new_type: _,
                 } => {
-                    return Err(MigrationCodegenError::UnsupportedOperation(
-                        format!("Type changes not yet supported for field: {}", name),
-                    ))
+                    return Err(MigrationCodegenError::UnsupportedOperation(format!(
+                        "Type changes not yet supported for field: {}",
+                        name
+                    )))
                 }
             };
 

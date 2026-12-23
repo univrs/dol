@@ -340,7 +340,7 @@ See `examples/native/` for programs that compile through the native pipeline:
 | `variables.dol` | val bindings, local scope, temperature conversion |
 | `gene_structs.dol` | Genes → LLVM struct types |
 | `enum_types.dol` | Tagged unions, variant constants |
-| `traits_rules.dol` | Trait composition, rule constraints, system versioning |
+| `traits_rules.dol` | Trait composition and system versioning |
 | `string_ops.dol` | String literals, print/println |
 | `vudo_host.dol` | VUDO ABI, message passing patterns |
 | `multi_target.dol` | Cross-compilation to all 5 targets |

@@ -236,7 +236,7 @@ fn p0_03_f32_arith_on_ast_emits_invalid_module_bug() {
 /// returning it is typed f64, on both paths (methods always use the AST).
 #[test]
 fn p0_03_f32_gene_field_read_emits_invalid_module_bug() {
-    let src = "gen V { has x: f32\n fun gx() -> f32 { return x } }\n";
+    let src = "gen V { x: f32\n fun gx() -> f32 { return x } }\n";
     for path in [Path::Hir, Path::Ast] {
         let err = invalid_module(src, path);
         assert!(err.contains("expected f64, found f32"), "{path:?}: {err}");
@@ -324,8 +324,8 @@ fn p0_03_if_else_both_return_only_valid_on_hir() {
 fn p0_04_emitter_path_per_function() {
     let src = r#"
 gen Transform {
-    has x: i64
-    has vx: i64
+    x: i64
+    vx: i64
 
     fun integrate(dt: i64) -> i64 {
         return x + vx * dt
@@ -504,7 +504,7 @@ fn p0_05_hir_allocations_are_per_call_and_never_freed() {
 /// fallback) and allocate one gene per evaluation.
 #[test]
 fn p0_05_gene_struct_literal_runs_on_hir_and_allocates_per_call() {
-    let src = "gen Point { has x: i64\n has y: i64 }\n\
+    let src = "gen Point { x: i64\n y: i64 }\n\
                fun f() -> i64 { let p = Point { x: 1, y: 2 }\n return p.x + p.y }";
     let c = build(src, Path::Hir);
     assert_eq!(
@@ -659,7 +659,7 @@ fn p0_07_heap_end_is_not_tied_to_memory_pages() {
 /// survives (§6.5 item 2: the caller MUST NOT dereference a null pointer).
 #[test]
 fn p0_06_gene_constructor_traps_on_null() {
-    let src = "gen Point { has x: i64\n has y: i64 }\n\
+    let src = "gen Point { x: i64\n y: i64 }\n\
                sex fun host_log(level: i64, msg: string) -> i64\n\
                sex fun hello() -> i64 { return host_log(1, \"static string data\") }";
     let c = build(src, Path::Hir);
@@ -743,7 +743,7 @@ fn p0_07_heap_and_pages_are_configurable() {
 fn p0_07_heap_base_follows_large_string_data() {
     let long = "x".repeat(2000);
     let src = format!(
-        "gen Point {{ has x: i64\n has y: i64 }}\n\
+        "gen Point {{ x: i64\n y: i64 }}\n\
          sex fun host_log(level: i64, msg: string) -> i64\n\
          sex fun hello() -> i64 {{ return host_log(1, \"{long}\") }}"
     );
@@ -1092,7 +1092,7 @@ fn p0_13_no_shift_or_bitwise_operators() {
 /// `bytes[8k..8k+8] = limb_k.to_le_bytes()`.
 #[test]
 fn p0_14_u64_limbs_are_little_endian_in_declaration_order() {
-    let src = "gen Hash32 { has l0: u64\n has l1: u64\n has l2: u64\n has l3: u64 }\n";
+    let src = "gen Hash32 { l0: u64\n l1: u64\n l2: u64\n l3: u64 }\n";
     let c = build(src, Path::Hir);
     let (mut s, i) = instantiate(&c.wasm);
     let limbs: [u64; 4] = [

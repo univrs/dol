@@ -105,7 +105,9 @@ pub fn function_json(args: Vec<Expr>) -> ProcMacroResult<Vec<Expr>> {
 /// ```
 pub fn function_regex(args: Vec<Expr>) -> ProcMacroResult<Vec<Expr>> {
     if args.len() != 1 {
-        return Err(ProcMacroError::invalid_input("regex! requires exactly one argument"));
+        return Err(ProcMacroError::invalid_input(
+            "regex! requires exactly one argument",
+        ));
     }
 
     if let Expr::Literal(Literal::String(_pattern)) = &args[0] {

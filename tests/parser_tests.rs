@@ -2,7 +2,7 @@
 //!
 //! These tests verify correct parsing of all DOL language constructs.
 
-use metadol::ast::{Declaration, Quantifier, Statement};
+use metadol::ast::{Declaration, Statement};
 use metadol::error::ParseError;
 use metadol::parser::Parser;
 
@@ -19,11 +19,11 @@ fn parse(input: &str) -> Result<Declaration, ParseError> {
 #[test]
 fn test_parse_simple_gene() {
     let input = r#"
-gene container.exists {
-  container has identity
+gen container.exists {
+  identity: string
 }
 
-exegesis {
+docs {
   A container is fundamental.
 }
 "#;
@@ -41,14 +41,14 @@ exegesis {
 #[test]
 fn test_parse_gene_multiple_statements() {
     let input = r#"
-gene container.exists {
-  container has identity
-  container has status
-  container has boundaries
-  container has resources
+gen container.exists {
+  identity: string
+  status: string
+  boundaries: Vec<string>
+  resources: u64
 }
 
-exegesis {
+docs {
   Container properties.
 }
 "#;
@@ -62,90 +62,64 @@ exegesis {
     }
 }
 
+/// Every 0.8 prose form is an error in 0.9, and the message says what to
+/// write instead.
 #[test]
-fn test_parse_gene_is_statement() {
-    let input = r#"
-gene container.states {
-  container is immutable
-}
-
-exegesis {
-  Container state property.
-}
-"#;
-    let result = parse(input);
-    assert!(result.is_ok());
-
-    if let Declaration::Gene(gene) = result.unwrap() {
-        match &gene.statements[0] {
-            Statement::Is { subject, state, .. } => {
-                assert_eq!(subject, "container");
-                assert_eq!(state, "immutable");
-            }
-            _ => panic!("Expected Is statement"),
-        }
-    } else {
-        panic!("Expected Gene");
-    }
-}
-
-#[test]
-fn test_parse_gene_derives_from() {
-    let input = r#"
-gene identity.cryptographic {
-  identity derives from ed25519 keypair
-}
-
-exegesis {
-  Cryptographic identity derivation.
-}
-"#;
-    let result = parse(input);
-    assert!(result.is_ok());
-
-    if let Declaration::Gene(gene) = result.unwrap() {
-        match &gene.statements[0] {
-            Statement::DerivesFrom {
-                subject, origin, ..
-            } => {
-                assert_eq!(subject, "identity");
-                assert_eq!(origin, "ed25519 keypair");
-            }
-            _ => panic!("Expected DerivesFrom statement"),
-        }
-    } else {
-        panic!("Expected Gene");
-    }
-}
-
-#[test]
-fn test_parse_gene_requires() {
-    let input = r#"
-gene identity.authority {
-  identity requires no external authority
-}
-
-exegesis {
-  Self-sovereign identity.
-}
-"#;
-    let result = parse(input);
-    assert!(result.is_ok(), "Parse error: {:?}", result.err());
-
-    if let Declaration::Gene(gene) = result.unwrap() {
-        match &gene.statements[0] {
-            Statement::Requires {
-                subject,
-                requirement,
-                ..
-            } => {
-                assert_eq!(subject, "identity");
-                assert!(requirement.contains("external"));
-            }
-            _ => panic!("Expected Requires statement"),
-        }
-    } else {
-        panic!("Expected Gene");
+fn test_prose_statements_are_rejected() {
+    let cases = [
+        (
+            "gen g { container is immutable }",
+            "removed `is` statements",
+        ),
+        (
+            "gen g { identity derives from ed25519 keypair }",
+            "removed `derives from`",
+        ),
+        (
+            "gen g { identity requires no external authority }",
+            "removed `requires`",
+        ),
+        (
+            "gen g { container has identity }",
+            "gives `identity` no type",
+        ),
+        ("gen g { has identity }", "gives `identity` no type"),
+        ("gen g { has n: i64 }", "write `n: i64`"),
+        ("gen g { counter has n: i64 }", "write `n: i64`"),
+        ("trait t { transition emits event }", "removed `emits`"),
+        (
+            "trait t { each transition emits event }",
+            "removed `each` and `all`",
+        ),
+        (
+            "trait t { container is created }",
+            "fun is_created() -> bool",
+        ),
+        (
+            "system s @ 1.0.0 { all nodes are peers }",
+            "removed `each` and `all`",
+        ),
+        (
+            "rule r { identity never changes holds { true } }",
+            "removed `never`",
+        ),
+        (
+            "rule r { runtime matches declared status holds { true } }",
+            "removed `matches`",
+        ),
+        (
+            "evo e @ 0.0.2 > 0.0.1 { adds container is paused }",
+            "removed `is` statements",
+        ),
+        ("gen g { law l { true } }", "laws belong in a trait"),
+        (
+            "gen g { rule r { holds { true } } }",
+            "a rule is a top-level declaration",
+        ),
+    ];
+    for (src, expected) in cases {
+        let err = parse(src).expect_err(src).to_string();
+        assert!(err.contains(expected), "{src}: {err}");
     }
 }
 
@@ -158,19 +132,22 @@ fn test_parse_simple_trait() {
     let input = r#"
 trait container.lifecycle {
   uses container.exists
-  container is created
+  fun is_created() -> bool
 }
 
-exegesis {
+docs {
   Lifecycle management.
 }
 "#;
     let result = parse(input);
-    assert!(result.is_ok());
+    assert!(result.is_ok(), "{:?}", result.err());
 
     if let Declaration::Trait(trait_decl) = result.unwrap() {
         assert_eq!(trait_decl.name, "container.lifecycle");
         assert_eq!(trait_decl.statements.len(), 2);
+        assert!(
+            matches!(&trait_decl.statements[1], Statement::Function(f) if f.name == "is_created")
+        );
     } else {
         panic!("Expected Trait");
     }
@@ -185,7 +162,7 @@ trait container.networking {
   uses identity.cryptographic
 }
 
-exegesis {
+docs {
   Container networking composition.
 }
 "#;
@@ -204,140 +181,46 @@ exegesis {
     }
 }
 
-#[test]
-fn test_parse_trait_with_quantified() {
-    let input = r#"
-trait container.lifecycle {
-  uses container.exists
-  container is started
-  each transition emits event
-}
-
-exegesis {
-  Lifecycle with events.
-}
-"#;
-    let result = parse(input);
-    assert!(result.is_ok());
-
-    if let Declaration::Trait(trait_decl) = result.unwrap() {
-        let has_quantified = trait_decl
-            .statements
-            .iter()
-            .any(|s| matches!(s, Statement::Quantified { .. }));
-        assert!(has_quantified);
-    } else {
-        panic!("Expected Trait");
-    }
-}
-
-#[test]
-fn test_parse_trait_emits() {
-    let input = r#"
-trait container.events {
-  uses container.exists
-  transition emits event
-}
-
-exegesis {
-  Event emission.
-}
-"#;
-    let result = parse(input);
-    assert!(result.is_ok());
-
-    if let Declaration::Trait(trait_decl) = result.unwrap() {
-        let has_emits = trait_decl
-            .statements
-            .iter()
-            .any(|s| matches!(s, Statement::Emits { .. }));
-        assert!(has_emits);
-    } else {
-        panic!("Expected Trait");
-    }
-}
-
 // ============================================
-// 3. Constraint Declaration Tests
+// 3. Rule Declaration Tests
 // ============================================
 
 #[test]
 fn test_parse_simple_constraint() {
     let input = r#"
-constraint container.integrity {
-  status matches declared
+rule container.integrity {
+  holds { 1 <= 2 }
 }
 
-exegesis {
+docs {
   Container integrity rules.
 }
 "#;
     let result = parse(input);
-    assert!(result.is_ok());
+    assert!(result.is_ok(), "{:?}", result.err());
 
     if let Declaration::Constraint(constraint) = result.unwrap() {
         assert_eq!(constraint.name, "container.integrity");
+        assert_eq!(constraint.checks.len(), 1);
     } else {
         panic!("Expected Constraint");
     }
 }
 
 #[test]
-fn test_parse_constraint_never() {
-    let input = r#"
-constraint identity.immutable {
-  identity never changes
-}
-
-exegesis {
-  Identity immutability constraint.
-}
-"#;
-    let result = parse(input);
-    assert!(result.is_ok());
-
-    if let Declaration::Constraint(constraint) = result.unwrap() {
-        match &constraint.statements[0] {
-            Statement::Never {
-                subject, action, ..
-            } => {
-                assert_eq!(subject, "identity");
-                assert_eq!(action, "changes");
-            }
-            _ => panic!("Expected Never statement"),
-        }
-    } else {
-        panic!("Expected Constraint");
-    }
+fn test_rule_must_check_something() {
+    let err = parse("rule identity.immutable { }\ndocs { D. }")
+        .expect_err("a rule with no check")
+        .to_string();
+    assert!(err.contains("checks nothing"), "{err}");
 }
 
 #[test]
-fn test_parse_constraint_matches() {
-    let input = r#"
-constraint status.consistency {
-  runtime matches declared status
-}
-
-exegesis {
-  Status consistency constraint.
-}
-"#;
-    let result = parse(input);
-    assert!(result.is_ok());
-
-    if let Declaration::Constraint(constraint) = result.unwrap() {
-        match &constraint.statements[0] {
-            Statement::Matches {
-                subject, target, ..
-            } => {
-                assert_eq!(subject, "runtime");
-                assert!(target.contains("declared"));
-            }
-            _ => panic!("Expected Matches statement"),
-        }
-    } else {
-        panic!("Expected Constraint");
-    }
+fn test_rule_holds_only_checks() {
+    let err = parse("rule r { n: i64 holds { true } }")
+        .expect_err("a field in a rule")
+        .to_string();
+    assert!(err.contains("may hold only `holds"), "{err}");
 }
 
 // ============================================
@@ -398,18 +281,19 @@ fn test_parse_system_with_statements() {
     let input = r#"
 system univrs.api @ 1.0.0 {
   requires container.lifecycle >= 0.0.2
-  all operations is authenticated
+  uses auth.session
 }
 
-exegesis {
+docs {
   API system with authentication.
 }
 "#;
     let result = parse(input);
-    assert!(result.is_ok());
+    assert!(result.is_ok(), "{:?}", result.err());
 
     if let Declaration::System(system) = result.unwrap() {
-        assert!(!system.statements.is_empty());
+        assert_eq!(system.requirements.len(), 1);
+        assert_eq!(system.statements.len(), 1);
     } else {
         panic!("Expected System");
     }
@@ -423,7 +307,7 @@ exegesis {
 fn test_parse_simple_evolution() {
     let input = r#"
 evolves container.lifecycle @ 0.0.2 > 0.0.1 {
-  adds container is paused
+  adds fun is_paused() -> bool
 }
 
 exegesis {
@@ -447,8 +331,8 @@ exegesis {
 fn test_parse_evolution_with_deprecates() {
     let input = r#"
 evolves api.endpoints @ 2.0.0 > 1.0.0 {
-  adds response has pagination
-  deprecates response is unlimited
+  adds page_size: u32 = 50
+  deprecates fun is_unlimited() -> bool
 }
 
 exegesis {
@@ -492,7 +376,7 @@ exegesis {
 fn test_parse_evolution_with_because() {
     let input = r#"
 evolves container.lifecycle @ 0.0.2 > 0.0.1 {
-  adds container is paused
+  adds paused_at: i64
   because "migration requires state preservation"
 }
 
@@ -512,85 +396,6 @@ exegesis {
 }
 
 // ============================================
-// 6. Statement Type Tests
-// ============================================
-
-#[test]
-fn test_has_statement_parsing() {
-    let input = r#"
-gene test.has {
-  subject has property
-}
-
-exegesis {
-  Has statement test.
-}
-"#;
-    let result = parse(input);
-    assert!(result.is_ok());
-}
-
-#[test]
-fn test_is_statement_parsing() {
-    let input = r#"
-gene test.is {
-  subject is active
-}
-
-exegesis {
-  Is statement test.
-}
-"#;
-    let result = parse(input);
-    assert!(result.is_ok());
-}
-
-#[test]
-fn test_quantified_each() {
-    let input = r#"
-trait test.each {
-  uses container.exists
-  each item emits event
-}
-
-exegesis {
-  Each quantifier test.
-}
-"#;
-    let result = parse(input);
-    assert!(result.is_ok());
-
-    if let Declaration::Trait(trait_decl) = result.unwrap() {
-        let quantified = trait_decl.statements.iter().find(|s| {
-            matches!(
-                s,
-                Statement::Quantified {
-                    quantifier: Quantifier::Each,
-                    ..
-                }
-            )
-        });
-        assert!(quantified.is_some());
-    }
-}
-
-#[test]
-fn test_quantified_all() {
-    let input = r#"
-trait test.all {
-  uses container.exists
-  all operations is authenticated
-}
-
-exegesis {
-  All quantifier test.
-}
-"#;
-    let result = parse(input);
-    assert!(result.is_ok());
-}
-
-// ============================================
 // 7. Error Case Tests
 // ============================================
 
@@ -598,12 +403,14 @@ exegesis {
 fn test_missing_exegesis_is_tolerated() {
     // DOL 2.0 tolerant: missing exegesis defaults to empty string
     let input = r#"
-gene container.exists {
-  container has identity
+gen container.exists {
+  identity: string
 }
 "#;
+    // The parser accepts it; the validator (dol-check) rejects a gen
+    // without docs.
     let result = parse(input);
-    assert!(result.is_ok(), "DOL 2.0 should tolerate missing exegesis");
+    assert!(result.is_ok(), "the parser leaves docs to the validator");
 
     if let Declaration::Gene(gene) = result.unwrap() {
         // Exegesis should be empty when not provided
@@ -624,7 +431,7 @@ fn test_error_invalid_declaration() {
 fn test_error_missing_brace() {
     let input = r#"
 gene container.exists
-  container has identity
+  identity: string
 }
 
 exegesis {
@@ -678,7 +485,7 @@ fn test_parse_with_comments() {
 // This is a comment
 gene container.exists {
   // Comment inside
-  container has identity
+  identity: string
 }
 
 exegesis {
@@ -693,7 +500,7 @@ exegesis {
 fn test_parse_multiline_exegesis() {
     let input = r#"
 gene container.exists {
-  container has identity
+  identity: string
 }
 
 exegesis {
@@ -711,7 +518,7 @@ exegesis {
 fn test_parse_deeply_qualified_name() {
     let input = r#"
 gene domain.subdomain.component.property {
-  subject has property
+  property: string
 }
 
 exegesis {
@@ -795,7 +602,7 @@ exegesis {
 fn test_declaration_name_method() {
     let input = r#"
 gene test.name {
-  subject has property
+  property: string
 }
 
 exegesis {
@@ -810,7 +617,7 @@ exegesis {
 fn test_declaration_exegesis_method() {
     let input = r#"
 gene test.exegesis {
-  subject has property
+  property: string
 }
 
 exegesis {
@@ -827,7 +634,7 @@ fn test_collect_dependencies() {
 trait test.deps {
   uses dep.one
   uses dep.two
-  subject is active
+  fun is_active() -> bool
 }
 
 exegesis {

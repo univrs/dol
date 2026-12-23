@@ -10,8 +10,8 @@ use visual.geometry.{ Point2D, Vector2D, Line2D, Polygon, Transform2D }
 // ============================================================================
 
 pub gen Complex {
-    has re: f64  // Real part
-    has im: f64  // Imaginary part
+    re: f64  // Real part
+    im: f64  // Imaginary part
 
     fun magnitude() -> f64 {
         return sqrt(this.re * this.re + this.im * this.im)

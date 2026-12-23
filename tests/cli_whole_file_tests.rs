@@ -9,7 +9,7 @@ const THREE_DECLS: &str = r#"
 use shared.types
 
 gen a.first {
-  has id: i64
+  id: i64
   docs {
     The first declaration in the file.
   }
@@ -23,7 +23,7 @@ trait a.second {
 }
 
 rule a.third {
-  id never negative
+  holds { true }
   docs {
     The third declaration in the file.
   }
@@ -32,7 +32,7 @@ rule a.third {
 
 const TRAILING_GARBAGE: &str = r#"
 gen a.first {
-  has id: i64
+  id: i64
   docs {
     A valid first declaration.
   }
@@ -127,14 +127,14 @@ fn dol_check_validates_later_declarations() {
     // A missing exegesis on the *second* declaration must be reported.
     let src = r#"
 gen a.first {
-  has id: i64
+  id: i64
   docs {
     The first declaration has documentation.
   }
 }
 
 gen a.second {
-  has id: i64
+  id: i64
 }
 "#;
     let f = write_dol(src);

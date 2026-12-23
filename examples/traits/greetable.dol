@@ -1,8 +1,6 @@
 trait entity.greetable {
   uses entity.identity
-  greetable can greet
-  greetable can receive.greeting
-  greeting is polite
+  fun is_polite() -> bool
 }
 
 docs {

@@ -119,12 +119,7 @@ fn generate_field(output: &mut String, field: &HasField, _context: &CodegenConte
 
     // Add CRDT annotation as a comment if present
     if let Some(crdt) = &field.crdt_annotation {
-        writeln!(
-            output,
-            "  /// CRDT strategy: {}",
-            crdt.strategy.as_str()
-        )
-        .unwrap();
+        writeln!(output, "  /// CRDT strategy: {}", crdt.strategy.as_str()).unwrap();
     }
 
     writeln!(output, "  {}: {},", field_name, field_type).unwrap();

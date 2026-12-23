@@ -2,10 +2,6 @@
 // genes/network.core.dol
 
 gen network.core {
-  network has address
-  network has port
-  network has protocol
-  network has encryption
 }
 
 docs {
@@ -38,4 +34,9 @@ docs {
   load balancing, service discovery, and network policy enforcement. Without
   these core network properties, distributed systems cannot achieve the
   security and reliability guarantees required by the Univrs platform.
+
+  network has address
+  network has port
+  network has protocol
+  network has encryption
 }

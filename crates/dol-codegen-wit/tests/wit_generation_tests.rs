@@ -3,12 +3,12 @@
 //! These tests verify that all CRDT strategies generate valid WIT interfaces,
 //! complex types are handled correctly, and the generated WIT validates with wasm-tools.
 
+use dol_codegen_wit::{generate_gen_interface, generate_wit, generate_world, WitOptions};
+use indoc::indoc;
 use metadol::ast::{
     CrdtAnnotation, CrdtStrategy, Declaration, DolFile, Gen, HasField, Span, Statement, TypeExpr,
     Visibility,
 };
-use dol_codegen_wit::{generate_gen_interface, generate_wit, generate_world, WitOptions};
-use indoc::indoc;
 
 /// Helper to create a Gen with CRDT-annotated fields
 fn create_gen_with_crdt(
@@ -49,13 +49,21 @@ fn create_gen_with_crdt(
 /// Helper to parse simple type strings
 fn parse_type(type_str: &str) -> TypeExpr {
     if type_str.starts_with("Set<") {
-        let inner = type_str.strip_prefix("Set<").unwrap().strip_suffix(">").unwrap();
+        let inner = type_str
+            .strip_prefix("Set<")
+            .unwrap()
+            .strip_suffix(">")
+            .unwrap();
         TypeExpr::Generic {
             name: "Set".to_string(),
             args: vec![parse_type(inner)],
         }
     } else if type_str.starts_with("List<") {
-        let inner = type_str.strip_prefix("List<").unwrap().strip_suffix(">").unwrap();
+        let inner = type_str
+            .strip_prefix("List<")
+            .unwrap()
+            .strip_suffix(">")
+            .unwrap();
         TypeExpr::Generic {
             name: "List".to_string(),
             args: vec![parse_type(inner)],
@@ -71,7 +79,11 @@ fn parse_type(type_str: &str) -> TypeExpr {
             args: vec![parse_type(inner)],
         }
     } else if type_str.starts_with("Map<") {
-        let inner = type_str.strip_prefix("Map<").unwrap().strip_suffix(">").unwrap();
+        let inner = type_str
+            .strip_prefix("Map<")
+            .unwrap()
+            .strip_suffix(">")
+            .unwrap();
         let parts: Vec<&str> = inner.split(',').map(|s| s.trim()).collect();
         TypeExpr::Generic {
             name: "Map".to_string(),

@@ -3,8 +3,9 @@
 // build.rs reads this file with metadol and generates the Rust consts in
 // $OUT_DIR/world_dol.rs (module `cube_spirit::world_dol`). Each `gen` whose
 // fields all have values becomes one Rust module of consts; a `gen` without
-// values is a shape (a component or record). Rules and the system are
-// descriptive. See worlds/spirits/world-dol for the rules.
+// values is a shape (a component or record). The system is
+// descriptive, and its laws are in its docs. See worlds/spirits/world-dol
+// for the rules that map this file to Rust.
 //
 // Changing a value here changes the world: the golden state hash in
 // worlds/conformance/spirit_cube/ will no longer match.
@@ -124,27 +125,6 @@ docs {
   directional sun.
 }
 
-// ---- Laws -----------------------------------------------------------------
-
-rule cube.bounded {
-  cube never escapes
-}
-
-docs {
-  The kernel clamps the cube's position to the manifest bounds on every
-  axis, so it never leaves the ground.
-}
-
-rule cube.deterministic {
-  state_hash matches replay
-}
-
-docs {
-  The state hash depends only on the kernel, this world definition and the
-  logged input. Replaying the kernel-input log headlessly reproduces it bit
-  for bit; rendering and the camera never change it.
-}
-
 // ---- System ---------------------------------------------------------------
 
 system spirit.cube @ 0.1.0 {
@@ -156,4 +136,15 @@ docs {
   The cube Spirit: one gold cube on a teal ground, moved by WASD through
   the kernel's SetVelocity command, with an orbit camera. Track A: the
   behaviour is Rust (worlds/spirits/cube/src) on the shared Spirit runtime.
+
+  Laws. The behaviour is Rust, so DOL has no world state here to check
+  them with `holds`; the Rust code and its tests keep them:
+
+  cube.bounded: the kernel clamps the cube's position to the manifest
+  bounds on every axis, so it never leaves the ground.
+
+  cube.deterministic: the state hash depends only on the kernel, this
+  world definition and the logged input. Replaying the kernel-input log
+  headlessly reproduces it bit for bit; rendering and the camera never
+  change it.
 }

@@ -198,7 +198,8 @@ impl AstManipulator {
             }
             Expr::Unary { operand, .. } => 1 + self.count_nodes(operand),
             Expr::Call { callee, args } => {
-                1 + self.count_nodes(callee) + args.iter().map(|a| self.count_nodes(a)).sum::<usize>()
+                1 + self.count_nodes(callee)
+                    + args.iter().map(|a| self.count_nodes(a)).sum::<usize>()
             }
             Expr::List(elements) | Expr::Tuple(elements) => {
                 1 + elements.iter().map(|e| self.count_nodes(e)).sum::<usize>()

@@ -226,8 +226,8 @@ impl SchemaLoader {
         let registry = Arc::clone(&self.registry);
         let dir = dir.to_path_buf();
 
-        let mut watcher = notify::recommended_watcher(move |res: Result<Event, notify::Error>| {
-            match res {
+        let mut watcher =
+            notify::recommended_watcher(move |res: Result<Event, notify::Error>| match res {
                 Ok(event) => {
                     if let EventKind::Modify(_) | EventKind::Create(_) | EventKind::Remove(_) =
                         event.kind
@@ -254,8 +254,7 @@ impl SchemaLoader {
                 Err(e) => {
                     eprintln!("Watch error: {}", e);
                 }
-            }
-        })?;
+            })?;
 
         watcher.watch(&dir, RecursiveMode::Recursive)?;
 
@@ -294,11 +293,7 @@ impl SchemaLoader {
     /// Migrates schemas from one version to another.
     ///
     /// This is a placeholder for future migration logic.
-    pub async fn migrate(
-        &mut self,
-        _from_version: &str,
-        _to_version: &str,
-    ) -> LoadResult<()> {
+    pub async fn migrate(&mut self, _from_version: &str, _to_version: &str) -> LoadResult<()> {
         // TODO: Implement schema migration logic
         Ok(())
     }
@@ -351,7 +346,7 @@ mod tests {
 
         let content = r#"
 gen test.gen {
-  test has field: String
+  field: String
 }
 
 exegesis { Test gen }
@@ -372,8 +367,14 @@ exegesis { Test gen }
 
         // Create multiple schema files
         let files = vec![
-            ("schema1.dol", "gen test1.gen { test1 has field: String } exegesis { Test }"),
-            ("schema2.dol", "gen test2.gen { test2 has field: String } exegesis { Test }"),
+            (
+                "schema1.dol",
+                "gen test1.gen { field: String } exegesis { Test }",
+            ),
+            (
+                "schema2.dol",
+                "gen test2.gen { field: String } exegesis { Test }",
+            ),
         ];
 
         for (name, content) in files {
@@ -399,7 +400,7 @@ exegesis { Test gen }
 
         let content_v1 = r#"
 gen test.gen {
-  test has field1: String
+  field1: String
 }
 
 exegesis { Version 1 }
@@ -415,8 +416,8 @@ exegesis { Version 1 }
 
         let content_v2 = r#"
 gen test.gen {
-  test has field1: String
-  test has field2: Int32
+  field1: String
+  field2: Int32
 }
 
 exegesis { Version 2 }
@@ -439,7 +440,7 @@ exegesis { Version 2 }
 
         let content = r#"
 gen test.gen {
-  test has field: String
+  field: String
 }
 
 exegesis { Test }

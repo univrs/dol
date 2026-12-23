@@ -2,8 +2,8 @@ module tests.evolution_chain @ 1.0.0
 
 // Base type
 pub gen EntityV1 {
-    has id: u32
-    has name: string
+    id: u32
+    name: string
 }
 
 // First evo - add fields

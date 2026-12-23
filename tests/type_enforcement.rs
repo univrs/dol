@@ -44,7 +44,7 @@ fn rejects_string_default_for_u32_field() {
     assert_type_error(
         r#"
 gen counter.state {
-  has count: u32 = "zero"
+  count: u32 = "zero"
   docs { A counter whose default is the wrong type. }
 }
 "#,
@@ -73,7 +73,7 @@ fn rejects_undefined_field_type() {
     assert_type_error(
         r#"
 gen order.line {
-  has price: Moneyy
+  price: Moneyy
   docs { Refers to a type that is declared nowhere. }
 }
 "#,
@@ -140,10 +140,10 @@ fn accepts_well_typed_gene_defaults() {
     assert_well_typed(
         r#"
 gen counter.state {
-  has count: u32 = 0
-  has label: string = "counter"
-  has enabled: bool = true
-  has ratio: f64 = 0.5
+  count: u32 = 0
+  label: string = "counter"
+  enabled: bool = true
+  ratio: f64 = 0.5
   docs { A counter with correctly typed defaults. }
 }
 "#,
@@ -171,13 +171,13 @@ fn accepts_user_defined_field_types() {
     assert_well_typed(
         r#"
 gen money.amount {
-  has cents: i64
+  cents: i64
   docs { An amount of money. }
 }
 
 gen order.line {
-  has price: money.amount
-  has quantity: u32 = 1
+  price: money.amount
+  quantity: u32 = 1
   docs { A line of an order. }
 }
 "#,
@@ -205,7 +205,7 @@ fn types_from_use_imports_are_not_reported_as_undefined() {
 use shared.types
 
 gen order.line {
-  has price: Money
+  price: Money
   docs { Money comes from an import the validator cannot resolve. }
 }
 "#,
@@ -218,7 +218,7 @@ fn typecheck_off_by_default() {
     let file = parse_dol_file(
         r#"
 gen counter.state {
-  has count: u32 = "zero"
+  count: u32 = "zero"
   docs { Type checking is opt-in. }
 }
 "#,
@@ -238,7 +238,7 @@ fn rejects_negative_default_for_unsigned_field() {
     assert_type_error(
         r#"
 gen counter.state {
-  has count: u32 = -1
+  count: u32 = -1
   docs { Negative default for an unsigned field. }
 }
 "#,
@@ -252,8 +252,8 @@ fn rejects_field_access_of_wrong_type() {
     assert_type_error(
         r#"
 gen point.xy {
-  has x: i64
-  has label: string
+  x: i64
+  label: string
   fun bad() -> i64 {
     return this.label
   }
@@ -292,7 +292,7 @@ mod cli {
 
     const BAD: &str = r#"
 gen counter.state {
-  has count: u32 = "zero"
+  count: u32 = "zero"
   docs { A counter whose default is the wrong type. }
 }
 "#;
@@ -324,12 +324,12 @@ gen counter.state {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("money.dol"),
-            "gen Money {\n  has cents: i64\n  docs { An amount of money. }\n}\n",
+            "gen Money {\n  cents: i64\n  docs { An amount of money. }\n}\n",
         )
         .unwrap();
         std::fs::write(
             dir.path().join("order.dol"),
-            "gen OrderLine {\n  has price: Money\n  docs { Uses Money from money.dol. }\n}\n",
+            "gen OrderLine {\n  price: Money\n  docs { Uses Money from money.dol. }\n}\n",
         )
         .unwrap();
         let dir_path = dir.path().to_str().unwrap();

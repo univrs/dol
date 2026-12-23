@@ -4,33 +4,24 @@ trait gdl.invariant_layer {
   uses gdl.equivariant_layer
 
   // Core layer operations
-  invariant_layer has forward
-  invariant_layer has parameters
-  invariant_layer has set_parameters
 
   // Operation signatures
-  forward is unary
-  parameters is nullary
-  set_parameters is unary
+  fun is_unary() -> bool
+  fun is_nullary() -> bool
 
   // Input symmetry property
-  invariant_layer has input_symmetry
-  input_symmetry is symmetry_group
+  fun is_symmetry_group() -> bool
 
   // Output has trivial (identity) action
-  invariant_layer has output_action
-  output_action is trivial
-  output_action is identity
+  fun is_trivial() -> bool
+  fun is_identity() -> bool
 
   // Layer characteristics
-  layer is differentiable
-  layer is composable
+  fun is_differentiable() -> bool
+  fun is_composable() -> bool
 
   // The fundamental invariance law
   // this.forward(G.act(g, x)) == this.forward(x)
-  all transformations preserve output
-  output is constant under symmetry
-  transformations produce identical results
 }
 
 docs {
@@ -165,4 +156,13 @@ docs {
   SEE ALSO:
   - gdl.symmetry_group: Defines the group structure and action
   - gdl.equivariant_layer: The more general equivariant case
+
+  invariant_layer has forward
+  invariant_layer has parameters
+  invariant_layer has set_parameters
+  invariant_layer has input_symmetry
+  invariant_layer has output_action
+  all transformations preserve output
+  output is constant under symmetry
+  transformations produce identical results
 }

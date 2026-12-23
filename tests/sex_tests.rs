@@ -157,11 +157,10 @@ fn test_effect_tracker_gene_with_io() {
         visibility: Visibility::default(),
         extends: None,
         name: "io.gene".to_string(),
-        statements: vec![Statement::Has {
-            subject: "io".to_string(),
-            property: "file_read".to_string(),
-            span: Span::default(),
-        }],
+        statements: vec![Statement::HasField(Box::new(metadol::ast::HasField::new(
+            "file_read".to_string(),
+            metadol::ast::TypeExpr::Named("string".to_string()),
+        )))],
         exegesis: "Test".to_string(),
         span: Span::default(),
     };
@@ -183,11 +182,10 @@ fn test_effect_tracker_gene_with_ffi() {
         visibility: Visibility::default(),
         extends: None,
         name: "ffi.gene".to_string(),
-        statements: vec![Statement::Has {
-            subject: "ffi".to_string(),
-            property: "extern_call".to_string(),
-            span: Span::default(),
-        }],
+        statements: vec![Statement::HasField(Box::new(metadol::ast::HasField::new(
+            "extern_call".to_string(),
+            metadol::ast::TypeExpr::Named("string".to_string()),
+        )))],
         exegesis: "Test".to_string(),
         span: Span::default(),
     };
@@ -209,11 +207,10 @@ fn test_effect_tracker_gene_with_global() {
         visibility: Visibility::default(),
         extends: None,
         name: "global.gene".to_string(),
-        statements: vec![Statement::Has {
-            subject: "state".to_string(),
-            property: "global_counter".to_string(),
-            span: Span::default(),
-        }],
+        statements: vec![Statement::HasField(Box::new(metadol::ast::HasField::new(
+            "global_counter".to_string(),
+            metadol::ast::TypeExpr::Named("string".to_string()),
+        )))],
         exegesis: "Test".to_string(),
         span: Span::default(),
     };
@@ -235,11 +232,10 @@ fn test_effect_tracker_pure_gene() {
         visibility: Visibility::default(),
         extends: None,
         name: "pure.gene".to_string(),
-        statements: vec![Statement::Has {
-            subject: "thing".to_string(),
-            property: "property".to_string(),
-            span: Span::default(),
-        }],
+        statements: vec![Statement::HasField(Box::new(metadol::ast::HasField::new(
+            "property".to_string(),
+            metadol::ast::TypeExpr::Named("string".to_string()),
+        )))],
         exegesis: "Test".to_string(),
         span: Span::default(),
     };
@@ -298,11 +294,10 @@ fn test_linter_pure_gene_no_effects() {
         visibility: Visibility::default(),
         extends: None,
         name: "test.gene".to_string(),
-        statements: vec![Statement::Has {
-            subject: "test".to_string(),
-            property: "property".to_string(),
-            span: Span::default(),
-        }],
+        statements: vec![Statement::HasField(Box::new(metadol::ast::HasField::new(
+            "property".to_string(),
+            metadol::ast::TypeExpr::Named("string".to_string()),
+        )))],
         exegesis: "Test gene with sufficient documentation for linting".to_string(),
         span: Span::default(),
     };
@@ -320,11 +315,10 @@ fn test_linter_io_in_pure_context() {
         visibility: Visibility::default(),
         extends: None,
         name: "io.gene".to_string(),
-        statements: vec![Statement::Has {
-            subject: "io".to_string(),
-            property: "file_read".to_string(),
-            span: Span::default(),
-        }],
+        statements: vec![Statement::HasField(Box::new(metadol::ast::HasField::new(
+            "file_read".to_string(),
+            metadol::ast::TypeExpr::Named("string".to_string()),
+        )))],
         exegesis: "Test gene with I/O operations in pure context".to_string(),
         span: Span::default(),
     };
@@ -344,11 +338,10 @@ fn test_linter_ffi_in_pure_context() {
         visibility: Visibility::default(),
         extends: None,
         name: "ffi.gene".to_string(),
-        statements: vec![Statement::Has {
-            subject: "ffi".to_string(),
-            property: "extern_func".to_string(),
-            span: Span::default(),
-        }],
+        statements: vec![Statement::HasField(Box::new(metadol::ast::HasField::new(
+            "extern_func".to_string(),
+            metadol::ast::TypeExpr::Named("string".to_string()),
+        )))],
         exegesis: "Test gene with FFI in pure context".to_string(),
         span: Span::default(),
     };
@@ -368,11 +361,10 @@ fn test_linter_mutable_global_in_pure_context() {
         visibility: Visibility::default(),
         extends: None,
         name: "global.gene".to_string(),
-        statements: vec![Statement::Has {
-            subject: "state".to_string(),
-            property: "global_var".to_string(),
-            span: Span::default(),
-        }],
+        statements: vec![Statement::HasField(Box::new(metadol::ast::HasField::new(
+            "global_var".to_string(),
+            metadol::ast::TypeExpr::Named("string".to_string()),
+        )))],
         exegesis: "Test gene with global state in pure context".to_string(),
         span: Span::default(),
     };
@@ -388,10 +380,11 @@ fn test_linter_large_block_warning() {
     let linter = SexLinter::new(SexContext::Pure).with_max_block_size(5);
 
     let statements: Vec<Statement> = (0..10)
-        .map(|i| Statement::Has {
-            subject: "test".to_string(),
-            property: format!("prop{}", i),
-            span: Span::default(),
+        .map(|i| {
+            Statement::HasField(Box::new(metadol::ast::HasField::new(
+                format!("prop{}", i),
+                metadol::ast::TypeExpr::Named("string".to_string()),
+            )))
         })
         .collect();
 
@@ -439,11 +432,10 @@ fn test_linter_sex_context_allows_effects() {
         visibility: Visibility::default(),
         extends: None,
         name: "io.gene".to_string(),
-        statements: vec![Statement::Has {
-            subject: "io".to_string(),
-            property: "file_read".to_string(),
-            span: Span::default(),
-        }],
+        statements: vec![Statement::HasField(Box::new(metadol::ast::HasField::new(
+            "file_read".to_string(),
+            metadol::ast::TypeExpr::Named("string".to_string()),
+        )))],
         exegesis: "Test gene with I/O operations in sex context - this is allowed".to_string(),
         span: Span::default(),
     };

@@ -6,7 +6,7 @@
 use crate::error::{ProcMacroError, ProcMacroResult};
 use metadol::ast::{Declaration, Expr, Gen, Literal, Statement, TypeExpr};
 use proc_macro2::TokenStream;
-use quote::{quote, format_ident};
+use quote::{format_ident, quote};
 
 /// Code generator for procedural macros.
 pub struct CodeGenerator {
@@ -59,8 +59,8 @@ impl CodeGenerator {
 
         let mut fields = Vec::new();
         for stmt in &gen.statements {
-            if let Statement::Has { property, .. } = stmt {
-                fields.push(format_ident!("{}", property));
+            if let Statement::HasField(field) = stmt {
+                fields.push(format_ident!("{}", field.name));
             }
         }
 
@@ -95,8 +95,8 @@ impl CodeGenerator {
         let mut wit = format!("/// {}\nrecord {} {{\n", gen.exegesis, name);
 
         for stmt in &gen.statements {
-            if let Statement::Has { property, .. } = stmt {
-                wit.push_str(&format!("  {}: unit,\n", property));
+            if let Statement::HasField(field) = stmt {
+                wit.push_str(&format!("  {}: unit,\n", field.name));
             }
         }
 
@@ -119,8 +119,8 @@ impl CodeGenerator {
         ts.push_str(&format!("export interface {} {{\n", name));
 
         for stmt in &gen.statements {
-            if let Statement::Has { property, .. } = stmt {
-                ts.push_str(&format!("  {}: any;\n", property));
+            if let Statement::HasField(field) = stmt {
+                ts.push_str(&format!("  {}: any;\n", field.name));
             }
         }
 
@@ -137,8 +137,8 @@ impl CodeGenerator {
                 doc.push_str("## Properties\n\n");
 
                 for stmt in &gen.statements {
-                    if let Statement::Has { subject, property, .. } = stmt {
-                        doc.push_str(&format!("- **{}**: {}\n", property, subject));
+                    if let Statement::HasField(field) = stmt {
+                        doc.push_str(&format!("- **{}**\n", field.name));
                     }
                 }
 
@@ -225,11 +225,10 @@ mod tests {
             visibility: Visibility::default(),
             name: "test.gene".to_string(),
             extends: None,
-            statements: vec![Statement::Has {
-                subject: "test".to_string(),
-                property: "field".to_string(),
-                span: Span::default(),
-            }],
+            statements: vec![Statement::HasField(Box::new(metadol::ast::HasField::new(
+                "field",
+                metadol::ast::TypeExpr::Named("i64".to_string()),
+            )))],
             exegesis: "Test gene".to_string(),
             span: Span::default(),
         }

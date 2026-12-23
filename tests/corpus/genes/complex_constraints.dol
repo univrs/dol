@@ -1,39 +1,42 @@
 module tests.complex_constraints @ 1.0.0
 
 pub gen OrderedList {
-    has items: Vec<i64>
+    items: Vec<i64>
 
     // Simple rule
-    rule non_empty {
-        this.items.length() > 0
-    }
 
     // Forall rule
-    rule sorted {
-        forall i: u64.
-            i < this.items.length() - 1 implies
-                this.items[i] <= this.items[i + 1]
-    }
 
     // Exists rule
-    rule has_positive {
-        exists x: i64. x in this.items && x > 0
-    }
 
     // Nested quantifiers
-    rule unique {
-        forall i: u64. forall j: u64.
-            i != j implies this.items[i] != this.items[j]
-    }
 
     // Complex implication chain
-    rule bounded {
-        this.items.length() > 0 implies (
-            forall x: i64. x in this.items implies (
-                x >= this.min() && x <= this.max()
-            )
-        )
-    }
+}
+
+docs {
+  rule non_empty {
+  this.items.length() > 0
+  }
+  rule sorted {
+  forall i: u64.
+  i < this.items.length() - 1 implies
+  this.items[i] <= this.items[i + 1]
+  }
+  rule has_positive {
+  exists x: i64. x in this.items && x > 0
+  }
+  rule unique {
+  forall i: u64. forall j: u64.
+  i != j implies this.items[i] != this.items[j]
+  }
+  rule bounded {
+  this.items.length() > 0 implies (
+  forall x: i64. x in this.items implies (
+  x >= this.min() && x <= this.max()
+  )
+  )
+  }
 }
 
 pub trait Ordered {

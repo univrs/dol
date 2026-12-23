@@ -5,7 +5,7 @@ gen Container {
     tags: Vec<string>
     exit_code: Option<i32>
     replicas: i32 = 1
-    container has image
+    image: string
 }
 
 docs {

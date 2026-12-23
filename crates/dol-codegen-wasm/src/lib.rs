@@ -11,7 +11,9 @@
 pub mod imports;
 
 // Re-export key types
-pub use imports::{ImportEmitter, ImportError, ImportInfo, ImportSection, ImportTracker, UsedImports};
+pub use imports::{
+    ImportEmitter, ImportError, ImportInfo, ImportSection, ImportTracker, UsedImports,
+};
 
 #[cfg(test)]
 mod tests {

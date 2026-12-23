@@ -8,5 +8,5 @@ export interface Container {
   tags: string[];
   exitCode: number | undefined;
   replicas: number;
-  image: unknown;
+  image: string;
 }

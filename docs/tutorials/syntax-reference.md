@@ -48,7 +48,7 @@ The dot is part of the identifier, so `container.exists` and `self.count` are ea
 
 ```dol
 gen container.exists {
-    container has identity
+    identity: string
 }
 ```
 
@@ -77,7 +77,7 @@ Line comments start with `//` or `--`. There are no block comments.
 // a comment
 -- also a comment
 gen Example {
-    has x: i64 // trailing comment
+    x: i64 // trailing comment
 }
 ```
 
@@ -85,13 +85,13 @@ gen Example {
 
 ## Keywords
 
-Preferred (v0.8) keywords:
+Preferred (v0.9) keywords:
 
 | Group | Keywords |
 |-------|----------|
 | Declarations | `gen`, `trait`, `rule`, `system`, `evo`, `docs`, `type`, `fun`, `const`, `module` / `mod`, `use` |
-| Ontology predicates | `has`, `is`, `derives from`, `requires`, `uses`, `emits`, `matches`, `never`, `extends` |
-| Quantifiers | `each`, `all` |
+| Ontology | `uses`, `requires` (system versions), `extends`, `holds` (in a rule) |
+| Removed in 0.9 | `has`, `is`, `derives from`, `emits`, `matches`, `never`, `each`, `all`: still lexed, so a prose statement is a clear error |
 | Evolution | `adds`, `deprecates`, `removes`, `because`, `migrate` |
 | Control flow | `if`, `else`, `match`, `for`, `in`, `while`, `loop`, `break`, `continue`, `return`, `where` |
 | Bindings | `let`, `val`, `var`, `const` |
@@ -107,7 +107,7 @@ causes a parse error: `impl`, `spirit` (except inside `pub(spirit)`), `config`, 
 (`given`, `when` and `then` belong to the separate `.dol.test` format that `dol-test` reads.)
 
 Many keywords can still be used as field names, parameter names and struct-field names, for
-example `has type: string` or `fun test()`. `docs`, `gen` and `evo` cannot be used this way.
+example `type: string` or `fun test()`. `docs`, `gen` and `evo` cannot be used this way.
 
 ---
 
@@ -130,16 +130,16 @@ example `has type: string` or `fun test()`. `docs`, `gen` and `evo` cannot be us
 
 ```dol
 gen TypeShowcase {
-    has id: u64
-    has name: string
-    has ratio: f64
-    has active: bool
-    has tags: Vec<string>
-    has parent: Option<u64>
-    has lookup: Map<string, Vec<i64>>
-    has pair: (i64, string)
-    has predicate: (i64) -> bool
-    has status: enum { Pending, Running, Stopped }
+    id: u64
+    name: string
+    ratio: f64
+    active: bool
+    tags: Vec<string>
+    parent: Option<u64>
+    lookup: Map<string, Vec<i64>>
+    pair: (i64, string)
+    predicate: (i64) -> bool
+    status: enum { Pending, Running, Stopped }
 }
 ```
 
@@ -167,8 +167,8 @@ early.
 
 ```dol
 gen point {
-    has x: f64
-    has y: f64
+    x: f64
+    y: f64
 }
 
 docs {
@@ -176,8 +176,8 @@ docs {
 }
 
 gen size {
-    has width: f64
-    has height: f64
+    width: f64
+    height: f64
 
     docs {
         Docs can also be the last item inside the body.
@@ -185,21 +185,19 @@ gen size {
 }
 ```
 
-The parser does not require `docs`. The validator requires them on a `gen`, `trait`, `rule`,
-`system` or `evo`: missing docs are a warning now and an error in 0.9, and
-`dol-check --require-exegesis` makes them an error today, on every declaration in the file.
+The parser does not require `docs`. The validator does, on a `gen`, `trait`, `rule`,
+`system` or `evo`: missing docs are an error.
 A `fun` or `const` may have docs but needs none.
 
 ### `gen` (genes) and `type`
 
 ```dol
 gen container.exists {
-    container has identity
-    container has state
-    container is persistent
-    has id: u64
-    has name: string = "unnamed"
-    has replicas: u32 = 1 where replicas > 0
+    identity: string
+    state: string
+    id: u64
+    name: string = "unnamed"
+    replicas: u32 = 1 where replicas > 0
 }
 
 docs {
@@ -207,7 +205,7 @@ docs {
 }
 
 gen managed.container extends container.exists {
-    has owner: string
+    owner: string
 }
 
 docs {
@@ -215,7 +213,7 @@ docs {
 }
 
 type Meters {
-    has value: f64
+    value: f64
 }
 ```
 
@@ -224,7 +222,7 @@ functions (`fun`, `pub fun`, `sex fun`).
 
 ```dol
 gen counter {
-    has value: i64 = 0
+    value: i64 = 0
 
     fun get() -> i64 {
         return value
@@ -245,10 +243,9 @@ docs {
 ```dol
 trait container.lifecycle {
     uses container.exists
-    container is created
-    container is started
-    container is stopped
-    each transition emits event
+    fun is_created() -> bool
+    fun is_started() -> bool
+    fun is_stopped() -> bool
     law idempotent_stop(x: i64) { x == x }
 }
 
@@ -257,22 +254,31 @@ docs {
 }
 ```
 
-A `law name(params) { expr }` inside a trait is parsed. The law's body must be a single
-expression.
+A trait holds `uses`, `fun` signatures (or default bodies) and laws. A state the
+trait can be in is a query: `fun is_started() -> bool` (0.8's `container is started`).
+A `law name(params) { expr }` must have a single expression as its body; `dol-check --verify`
+proves it in Lean.
 
 ### `rule` (constraints)
 
 ```dol
+sex var RESTARTS: i64 = 0
+sex var MAX_RESTARTS: i64 = 5
+
 rule container.integrity {
-    identity never changes
-    state matches declared
-    has max_restarts: u32 = 5
+    holds { RESTARTS >= 0 }
+    holds { RESTARTS <= MAX_RESTARTS }
 }
 
 docs {
-    Integrity guarantees for containers.
+    A container never restarts more than its limit.
 }
 ```
+
+A rule holds one or more `holds { <bool expression> }` checks over world state, and
+docs; nothing else. A world runs every check after each committed tick and logs a broken
+one as a rule-violation event. A rule with no check is an error, because it would compile
+to nothing: put its sentence in a `docs` block instead.
 
 ### `system`
 
@@ -280,8 +286,8 @@ docs {
 system univrs.orchestrator @ 0.1.0 {
     requires container.lifecycle >= 0.0.1
     requires node.discovery >= 0.0.1
+    uses auth.gate
     state tick: u64 = 0
-    all operations is authenticated
 }
 
 docs {
@@ -290,16 +296,15 @@ docs {
 ```
 
 The `@ version` after a system name is optional. Inside a system body, a line that starts with
-`requires` must be a versioned requirement: `requires name >= | > | = X.Y.Z`. To write a
-phrase requirement, start the line with a subject: `x requires y`.
+`requires` must be a versioned requirement: `requires name >= | > | = X.Y.Z`.
 
 ### `evo` (evolutions)
 
 ```dol
 evo container.lifecycle @ 0.0.2 > 0.0.1 {
-    adds container is paused
-    adds has pause_reason: string
-    deprecates container is zombie
+    adds fun is_paused() -> bool
+    adds pause_reason: string
+    deprecates fun is_zombie() -> bool
     removes legacy_flag
     because "Operators need to pause containers without stopping them"
     migrate {
@@ -313,7 +318,7 @@ docs {
 ```
 
 The form is `evo Name @ new_version > parent_version { ... }`. Both versions are required.
-`adds` and `deprecates` take a statement. `removes` takes a name. `because` takes a string.
+`adds` and `deprecates` take a field, a `fun` or a `uses`. `removes` takes a name. `because` takes a string.
 
 ### `fun`
 
@@ -343,41 +348,43 @@ const GREETING = "hello"
 
 ## Ontology statements
 
-These statements can appear in `gen`, `trait`, `rule` and `system` bodies, and after
-`adds`/`deprecates` in `evo`.
+A `gen` or `type` body holds fields and functions; a `trait` adds `uses` and laws; a
+`system` holds `requires`, `uses` and `state`; an `evo` holds `adds`/`deprecates` (each
+followed by a field, `fun` or `uses`), `removes`, `because` and `migrate`.
 
 | Statement | Form |
 |-----------|------|
-| Has (property) | `subject has property` |
-| Has (typed field) | `has name: Type [= default] [where expr]` or `subject has name: Type ...` |
-| Field (short form) | `name: Type [= default]` |
-| Is | `subject is state` |
-| Derives | `subject derives from phrase` |
-| Requires | `subject requires phrase` |
-| Uses | `uses qualified.name` (no subject) |
-| Emits | `action emits event` |
-| Matches | `subject matches phrase` |
-| Never | `subject never action` |
-| Quantified | `each ...` / `all ...` followed by a phrase |
+| Field | `name: Type [= default] [where expr]`, with optional `@crdt(...)` / `@personal` |
+| Uses | `uses qualified.name` |
+| Function | `fun name(params) [-> T] [{ body }]` |
+| Law (trait) | `law name(params) { expr }` |
+| Check (rule) | `holds { bool expression }` |
 
-Subjects can be multi-word phrases, such as `identity never changes`. A quantified statement
-(`each`/`all`) consumes words and predicates until the next `}`, `uses`, `each` or `all`, so
-put it last in the body or follow it with another quantifier.
+### Removed in 0.9
+
+The prose statements (`subject has property`, `subject is state`, `derives from`,
+`requires` with a phrase, `emits`, `matches`, `never`, `each …`, `all …`) and `has` before
+a field compiled to nothing, so 0.9 removed them. Each is a parse error that names what to
+write instead; `dol-migrate 0.8-to-0.9` rewrites them:
+
+| 0.8 | 0.9 |
+|-----|-----|
+| `has created_at: u64 = 0` | `created_at: u64 = 0` |
+| `identity has public_key` | `public_key: string` (a typed field), or a sentence in `docs` |
+| `container is started` (trait) | `fun is_started() -> bool` |
+| `private_key never leaves` | a sentence in `docs`; to check it, a rule's `holds { … }` or a trait `law` |
 
 ```dol
 gen identity.cryptographic {
-    identity derives from ed25519 keypair
-    identity requires secure randomness
-    identity has public_key
-    signature matches public_key
-    private_key never leaves
-    rotation emits key_rotated
+    public_key: string
+    fingerprint: string
     created_at: u64 = 0
-    each identity has fingerprint
 }
 
 docs {
-    A cryptographic identity.
+    A cryptographic identity. It derives from an ed25519 keypair made with
+    secure randomness; signatures match the public key; the private key
+    never leaves; a rotation emits key_rotated.
 }
 ```
 
@@ -604,12 +611,12 @@ pub fun add(a: i64, b: i64) -> i64 {
 }
 
 gen document {
-    @crdt(immutable) has id: string
-    @crdt(lww) has title: string
-    @crdt(peritext) has body: string
-    @crdt(or_set) has tags: Vec<string>
-    @crdt(pn_counter, min_value=0) has views: i64
-    @personal has author_email: string
+    @crdt(immutable) id: string
+    @crdt(lww) title: string
+    @crdt(peritext) body: string
+    @crdt(or_set) tags: Vec<string>
+    @crdt(pn_counter, min_value=0) views: i64
+    @personal author_email: string
 }
 
 docs {

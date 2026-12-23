@@ -65,9 +65,9 @@
 //! - Associativity: `merge(merge(a, b), c) = merge(a, merge(b, c))`
 //! - Idempotency: `merge(a, a) = a`
 
-pub mod properties;
 pub mod generators;
 pub mod harness;
+pub mod properties;
 
 use thiserror::Error;
 
@@ -76,10 +76,7 @@ use thiserror::Error;
 pub enum TestError {
     /// CRDT property violation detected
     #[error("Property violation: {property} - {details}")]
-    PropertyViolation {
-        property: String,
-        details: String,
-    },
+    PropertyViolation { property: String, details: String },
 
     /// Convergence failure after merge
     #[error("Convergence failure: replicas did not reach same state")]
@@ -87,9 +84,7 @@ pub enum TestError {
 
     /// Invalid operation sequence
     #[error("Invalid operation sequence: {reason}")]
-    InvalidOperationSequence {
-        reason: String,
-    },
+    InvalidOperationSequence { reason: String },
 
     /// Serialization error
     #[error("Serialization error: {0}")]

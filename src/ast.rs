@@ -29,20 +29,17 @@
 //! # Example
 //!
 //! ```rust
-//! use metadol::ast::{Declaration, Gen, Statement, Span, Visibility};
+//! use metadol::ast::{Declaration, Gen, HasField, Statement, Span, TypeExpr, Visibility};
 //!
 //! let gen = Gen {
 //!     type_params: None,
 //!     visibility: Visibility::default(),
 //!     name: "container.exists".to_string(),
 //!     extends: None,
-//!     statements: vec![
-//!         Statement::Has {
-//!             subject: "container".to_string(),
-//!             property: "identity".to_string(),
-//!             span: Span::default(),
-//!         },
-//!     ],
+//!     statements: vec![Statement::HasField(Box::new(HasField::new(
+//!         "identity",
+//!         TypeExpr::Named("string".to_string()),
+//!     )))],
 //!     exegesis: "A container is the fundamental unit.".to_string(),
 //!     span: Span::default(),
 //! };
@@ -407,9 +404,9 @@ impl Declaration {
         let statements = match self {
             Declaration::Gene(g) => &g.statements,
             Declaration::Trait(t) => &t.statements,
-            Declaration::Constraint(c) => &c.statements,
             Declaration::System(s) => &s.statements,
-            Declaration::Evolution(_)
+            Declaration::Constraint(_)
+            | Declaration::Evolution(_)
             | Declaration::Function(_)
             | Declaration::Const(_)
             | Declaration::SexVar(_) => return ids,
@@ -417,18 +414,8 @@ impl Declaration {
 
         for stmt in statements {
             match stmt {
-                Statement::Has {
-                    subject, property, ..
-                } => {
-                    ids.push(subject.clone());
-                    ids.push(property.clone());
-                }
                 Statement::HasField(field) => {
                     ids.push(field.name.clone());
-                }
-                Statement::Is { subject, state, .. } => {
-                    ids.push(subject.clone());
-                    ids.push(state.clone());
                 }
                 Statement::Uses { reference, .. } => {
                     ids.push(reference.clone());
@@ -547,9 +534,9 @@ impl ExegesisReference {
 ///
 /// ```dol
 /// gen container.exists {
-///   container has identity
-///   container has state
-///   container has boundaries
+///   identity: string
+///   state: string
+///   boundaries: string
 /// }
 ///
 /// docs {
@@ -677,12 +664,9 @@ pub struct Rule {
     /// The fully qualified name
     pub name: String,
 
-    /// The rule statements (matches, never, etc.)
-    pub statements: Vec<Statement>,
-
     /// `holds { … }` checks (RFC 0007): boolean expressions that run in
     /// the world after each committed tick. Their conjunction is the rule.
-    /// Empty for a rule written only in prose.
+    /// Never empty in source that parses: since 0.9 a rule must check something.
     #[cfg_attr(feature = "serde", serde(default))]
     pub checks: Vec<Expr>,
 
@@ -817,68 +801,22 @@ pub struct Evo {
 #[deprecated(since = "0.8.0", note = "Use `Evo` instead")]
 pub type Evolution = Evo;
 
-/// A statement within a DOL declaration.
+/// A statement in the body of a gen, trait, system or evo.
 ///
-/// Statements use simple predicates to declare relationships and properties.
-/// The predicate determines the semantic meaning of the statement.
-///
-/// # Predicates
+/// DOL 0.9 keeps only statements a compiler gives meaning to; the 0.8
+/// prose forms (`has`, `is`, `derives from`, `requires`, `emits`,
+/// `matches`, `never`, `each`/`all`) were removed.
 ///
 /// | Statement | Syntax | Example |
 /// |-----------|--------|---------|
-/// | Has | `subject has property` | `container has identity` |
-/// | Is | `subject is state` | `container is created` |
-/// | DerivesFrom | `subject derives from origin` | `identity derives from ed25519 keypair` |
-/// | Requires | `subject requires requirement` | `identity requires no authority` |
+/// | HasField | `name: Type [= default]` | `ticks: u32 = 360` |
 /// | Uses | `uses reference` | `uses container.exists` |
-/// | Emits | `action emits event` | `transition emits event` |
-/// | Matches | `subject matches target` | `state matches declared state` |
-/// | Never | `subject never action` | `identity never changes` |
+/// | Function | `fun name(...) -> Type` | `fun is_created() -> bool` |
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum Statement {
-    /// Property possession: `subject has property`
-    Has {
-        /// The entity that has the property
-        subject: String,
-        /// The property being possessed
-        property: String,
-        /// Source location
-        span: Span,
-    },
-
-    /// Typed field declaration: `subject has field: Type [= default] [where constraint]`
+    /// A field: `name: Type [= default] [where constraint]`
     HasField(Box<HasField>),
-
-    /// State or behavior: `subject is state`
-    Is {
-        /// The entity in the state
-        subject: String,
-        /// The state or behavior
-        state: String,
-        /// Source location
-        span: Span,
-    },
-
-    /// Origin relationship: `subject derives from origin`
-    DerivesFrom {
-        /// The entity that derives
-        subject: String,
-        /// The origin or source
-        origin: String,
-        /// Source location
-        span: Span,
-    },
-
-    /// Dependency: `subject requires requirement`
-    Requires {
-        /// The entity with the requirement
-        subject: String,
-        /// What is required
-        requirement: String,
-        /// Source location
-        span: Span,
-    },
 
     /// Composition: `uses reference`
     Uses {
@@ -888,67 +826,8 @@ pub enum Statement {
         span: Span,
     },
 
-    /// Event production: `action emits event`
-    Emits {
-        /// The action that produces the event
-        action: String,
-        /// The event being emitted
-        event: String,
-        /// Source location
-        span: Span,
-    },
-
-    /// Equivalence constraint: `subject matches target`
-    Matches {
-        /// The actual value
-        subject: String,
-        /// The expected value
-        target: String,
-        /// Source location
-        span: Span,
-    },
-
-    /// Negative constraint: `subject never action`
-    Never {
-        /// The entity being constrained
-        subject: String,
-        /// The forbidden action
-        action: String,
-        /// Source location
-        span: Span,
-    },
-
-    /// Quantified statement: `each|all subject predicate`
-    Quantified {
-        /// The quantifier (each, all)
-        quantifier: Quantifier,
-        /// The rest of the statement
-        phrase: String,
-        /// Source location
-        span: Span,
-    },
-
     /// Function declaration inside a gene or trait: `fun name(...) -> Type { ... }`
     Function(Box<FunctionDecl>),
-}
-
-/// Quantifier for statements.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-pub enum Quantifier {
-    /// "each" - applies to every individual
-    Each,
-    /// "all" - applies universally
-    All,
-}
-
-impl std::fmt::Display for Quantifier {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Quantifier::Each => write!(f, "each"),
-            Quantifier::All => write!(f, "all"),
-        }
-    }
 }
 
 // === DOL 2.0 Expression Types ===
@@ -1849,6 +1728,24 @@ pub struct FunctionDecl {
     pub attributes: Vec<String>,
 }
 
+impl FunctionDecl {
+    /// A bodyless signature `fun name() -> return_type`, as in a trait.
+    pub fn signature(name: impl Into<String>, return_type: TypeExpr) -> Self {
+        FunctionDecl {
+            visibility: Visibility::Private,
+            purity: Purity::Pure,
+            name: name.into(),
+            type_params: None,
+            params: Vec::new(),
+            return_type: Some(return_type),
+            body: Vec::new(),
+            exegesis: String::new(),
+            span: Span::default(),
+            attributes: Vec::new(),
+        }
+    }
+}
+
 /// State declaration in a system.
 ///
 /// Represents a stateful variable in a system declaration with optional default value.
@@ -2012,6 +1909,21 @@ pub struct HasField {
     pub span: Span,
 }
 
+impl HasField {
+    /// A plain field `name: type_`: no default, constraint or annotation.
+    pub fn new(name: impl Into<String>, type_: TypeExpr) -> Self {
+        HasField {
+            name: name.into(),
+            type_,
+            default: None,
+            constraint: None,
+            crdt_annotation: None,
+            personal: false,
+            span: Span::default(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2064,11 +1976,10 @@ mod tests {
                     reference: "dep.two".to_string(),
                     span: Span::default(),
                 },
-                Statement::Is {
-                    subject: "test".to_string(),
-                    state: "active".to_string(),
-                    span: Span::default(),
-                },
+                Statement::Function(Box::new(crate::ast::FunctionDecl::signature(
+                    "is_active",
+                    crate::ast::TypeExpr::Named("bool".to_string()),
+                ))),
             ],
             laws: vec![],
             exegesis: "Test".to_string(),

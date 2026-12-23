@@ -212,7 +212,11 @@ impl HygieneContext {
                 arms: arms.clone(), // TODO: Apply hygiene to match arms
             },
 
-            Expr::Lambda { params, return_type, body } => Expr::Lambda {
+            Expr::Lambda {
+                params,
+                return_type,
+                body,
+            } => Expr::Lambda {
                 params: params.clone(), // TODO: Apply hygiene to params
                 return_type: return_type.clone(),
                 body: Box::new(self.apply_hygiene_to_expr(body)),
@@ -245,7 +249,10 @@ impl HygieneContext {
                 .iter()
                 .map(|s| self.apply_hygiene_to_stmt(s))
                 .collect(),
-            final_expr: block.final_expr.as_ref().map(|e| Box::new(self.apply_hygiene_to_expr(e))),
+            final_expr: block
+                .final_expr
+                .as_ref()
+                .map(|e| Box::new(self.apply_hygiene_to_expr(e))),
             span: block.span,
         }
     }
@@ -268,9 +275,9 @@ impl HygieneContext {
 
             Stmt::Expr(expr) => Stmt::Expr(self.apply_hygiene_to_expr(expr)),
 
-            Stmt::Return(value_opt) => Stmt::Return(
-                value_opt.as_ref().map(|v| self.apply_hygiene_to_expr(v))
-            ),
+            Stmt::Return(value_opt) => {
+                Stmt::Return(value_opt.as_ref().map(|v| self.apply_hygiene_to_expr(v)))
+            }
 
             Stmt::Assign { target, value } => Stmt::Assign {
                 target: self.apply_hygiene_to_expr(target),
@@ -282,7 +289,11 @@ impl HygieneContext {
                 body: body.iter().map(|s| self.apply_hygiene_to_stmt(s)).collect(),
             },
 
-            Stmt::For { binding, iterable, body } => {
+            Stmt::For {
+                binding,
+                iterable,
+                body,
+            } => {
                 let hygienic_var = self.make_hygienic(binding);
                 Stmt::For {
                     binding: hygienic_var,

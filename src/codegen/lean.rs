@@ -448,7 +448,7 @@ impl Gen {
                 _ => {
                     self.note(
                         &item,
-                        "prose statements (`has` without a type, `is`, `uses`, …) have no Lean meaning",
+                        "`uses` has no Lean meaning yet: a Lean structure cannot include another gen",
                         g.span,
                     );
                     return;
@@ -593,7 +593,7 @@ impl Gen {
                 }
                 _ => self.note(
                     &item,
-                    "prose statements (`uses`, `is`, …) have no Lean meaning",
+                    "`uses` and fields in a trait have no Lean meaning yet; its `fun`s and laws are translated",
                     t.span,
                 ),
             }
@@ -661,7 +661,7 @@ impl Gen {
         if r.checks.is_empty() {
             self.note(
                 item,
-                "a rule written only in prose has no Lean meaning; give it `holds { … }` checks",
+                "a rule with no `holds { … }` check has no Lean meaning (and since 0.9 it does not parse)",
                 r.span,
             );
             return;

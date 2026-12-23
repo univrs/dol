@@ -235,7 +235,7 @@ jobs:
 
         run: |
 
-          echo 'gene test.example { thing has property } exegesis { Test. }' > /tmp/test.dol
+          echo 'gen test.example { property: string } docs { A test example with one property. }' > /tmp/test.dol
 
           ./target/release/dol-parse /tmp/test.dol
 

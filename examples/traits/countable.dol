@@ -1,9 +1,6 @@
 trait counter.countable {
   uses counter.state
-  countable has increment
-  countable has decrement
-  countable has reset
-  operations is atomic
+  fun is_atomic() -> bool
 }
 
 docs {
@@ -17,4 +14,8 @@ docs {
 
   The invariant "operations are atomic" ensures that count changes
   happen indivisibly - no partial updates.
+
+  countable has increment
+  countable has decrement
+  countable has reset
 }

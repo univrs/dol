@@ -48,7 +48,7 @@ mod tests {
     fn test_lower_simple_gene() {
         let source = r#"
 gene test.simple {
-    entity has identity
+    identity: string
 }
 
 exegesis {
@@ -68,7 +68,7 @@ exegesis {
 module my.test.module
 
 gene test.gene {
-    entity has property
+    property: string
 }
 
 exegesis {
@@ -87,7 +87,7 @@ exegesis {
         let source = r#"
 trait test.lifecycle {
     uses test.exists
-    entity is created
+    fun is_created() -> bool
 }
 
 exegesis {
@@ -106,7 +106,7 @@ exegesis {
         // Use a simpler constraint body that the parser supports
         let source = r#"
 constraint test.integrity {
-    entity has integrity
+    integrity: string
 }
 
 exegesis {
@@ -142,9 +142,9 @@ exegesis {
         // Verify that gene statements are actually lowered
         let source = r#"
 gene container.exists {
-    container has identity
-    container has state
-    container has boundaries
+    identity: string
+    state: string
+    boundaries: string
 }
 
 exegesis {
@@ -183,8 +183,8 @@ exegesis {
         let source = r#"
 trait test.lifecycle {
     uses test.exists
-    entity is created
-    entity is started
+    fun is_created() -> bool
+    fun is_started() -> bool
 }
 
 exegesis {
@@ -269,26 +269,14 @@ exegesis {
                 name: "test.comprehensive".to_string(),
                 extends: None,
                 statements: vec![
-                    crate::ast::Statement::Has {
-                        subject: "entity".to_string(),
-                        property: "identity".to_string(),
-                        span: crate::ast::Span::default(),
-                    },
-                    crate::ast::Statement::Is {
-                        subject: "entity".to_string(),
-                        state: "active".to_string(),
-                        span: crate::ast::Span::default(),
-                    },
-                    crate::ast::Statement::DerivesFrom {
-                        subject: "identity".to_string(),
-                        origin: "keypair".to_string(),
-                        span: crate::ast::Span::default(),
-                    },
-                    crate::ast::Statement::Requires {
-                        subject: "entity".to_string(),
-                        requirement: "validation".to_string(),
-                        span: crate::ast::Span::default(),
-                    },
+                    crate::ast::Statement::HasField(Box::new(crate::ast::HasField::new(
+                        "identity".to_string(),
+                        crate::ast::TypeExpr::Named("string".to_string()),
+                    ))),
+                    crate::ast::Statement::Function(Box::new(crate::ast::FunctionDecl::signature(
+                        "is_active",
+                        crate::ast::TypeExpr::Named("bool".to_string()),
+                    ))),
                     crate::ast::Statement::Uses {
                         reference: "other.gene".to_string(),
                         span: crate::ast::Span::default(),
@@ -308,8 +296,8 @@ exegesis {
             HirDecl::Type(type_decl) => {
                 match &type_decl.body {
                     HirTypeDef::Gene(stmts) => {
-                        // Should have 5 statements
-                        assert_eq!(stmts.len(), 5);
+                        // A field, a function and a uses
+                        assert_eq!(stmts.len(), 3);
                     }
                     _ => panic!("Expected Gene body"),
                 }

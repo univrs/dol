@@ -72,7 +72,7 @@ enum Commands {
         modernize: bool,
     },
 
-    /// Migrate from v0.8.x to v0.9: drop `has` before fields
+    /// Migrate from v0.8.x to v0.9: fields without `has`, prose into docs
     #[command(name = "0.8-to-0.9")]
     V08ToV09 {
         /// Path to file or directory to migrate
@@ -422,36 +422,77 @@ fn migrate_v07_to_v08(source: &str, modernize: bool) -> (String, Vec<String>) {
     (join_segments(&segments), changes)
 }
 
-/// Apply the v0.8 to v0.9 migration: `has name: type` becomes `name: type`.
+/// Apply the v0.8 to v0.9 migration.
 ///
-/// Driven by the parser, not by patterns: each edit deletes exactly the bytes
-/// the parser marked, so prose, strings and comments are never touched. A
-/// prose `subject has property` gives no type, so it is reported for a person
-/// to fix, never rewritten. A file that does not parse is left as it is.
+/// Driven by the parser in legacy mode, not by patterns: each edit touches
+/// exactly the bytes the parser marked, so strings and comments are never
+/// rewritten.
+/// - `has name: type` becomes `name: type`.
+/// - Prose statements (`has`, `is`, `derives from`, `requires`, `emits`,
+///   `matches`, `never`, `each`/`all`) move into their declaration's docs
+///   block, which is created when missing.
+/// - A trait's `X is state` becomes `fun is_state() -> bool`.
+/// - What needs a person (a rule with no `holds` check, a `rule` or `law`
+///   nested in a body) is reported, never deleted.
+///
+/// A file that does not parse even in legacy mode is left as it is.
 fn migrate_v08_to_v09(source: &str) -> (String, Vec<String>) {
-    let mut parser = metadol::Parser::new(source);
-    if let Err(e) = parser.parse_file() {
-        return (source.to_string(), vec![format!("not migrated: {e}")]);
-    }
-    let mut fixes: Vec<_> = parser
-        .deprecations()
+    let mut parser = metadol::Parser::legacy(source);
+    // On a parse error, migrate only the declarations before the one that
+    // failed: they parsed completely, so their edits are whole.
+    let (done, failure) = match parser.parse_file() {
+        Ok(_) => (usize::MAX, None),
+        Err(e) => (parser.declaration_start(), Some(e)),
+    };
+    let migrations: Vec<&metadol::parser::Migration> = parser
+        .migrations()
         .iter()
-        .filter_map(|d| d.fix.clone())
+        .filter(|m| m.span.start < done)
         .collect();
-    fixes.sort_by_key(|r| std::cmp::Reverse(r.start));
+    let mut edits: Vec<(std::ops::Range<usize>, String)> = migrations
+        .iter()
+        .flat_map(|m| m.edits.iter().cloned())
+        .collect();
+    edits.sort_by_key(|(r, _)| (std::cmp::Reverse(r.start), std::cmp::Reverse(r.end)));
     let mut migrated = source.to_string();
-    for r in &fixes {
-        migrated.replace_range(r.clone(), "");
+    let mut floor = usize::MAX;
+    for (r, text) in &edits {
+        // Edits never overlap; skip one that would rather than corrupt.
+        if r.end > floor {
+            continue;
+        }
+        migrated.replace_range(r.clone(), text);
+        floor = r.start;
     }
     let mut changes = Vec::new();
-    if !fixes.is_empty() {
-        changes.push(format!(
-            "has name: type → name: type ({} field(s))",
-            fixes.len()
-        ));
+    if let Some(e) = failure {
+        if migrations.is_empty() {
+            return (source.to_string(), vec![format!("not migrated: {e}")]);
+        }
+        changes.push(format!("partly migrated; the rest does not parse: {e}"));
     }
-    for d in parser.deprecations().iter().filter(|d| d.fix.is_none()) {
-        changes.push(format!("line {}: fix by hand: {}", d.span.line, d.message));
+    for m in &migrations {
+        if m.edits.is_empty() {
+            changes.push(format!("line {}: fix by hand: {}", m.span.line, m.message));
+        }
+    }
+    let count = |needle: &str| {
+        migrations
+            .iter()
+            .filter(|m| !m.edits.is_empty() && m.message.contains(needle))
+            .count()
+    };
+    let fields = count("removed `has` before a field");
+    let states = count("in a trait, write the state query");
+    let prose = count("compiles to nothing") + count("removed prose `has`");
+    if fields > 0 {
+        changes.push(format!("has name: type → name: type ({fields} field(s))"));
+    }
+    if states > 0 {
+        changes.push(format!("trait `X is s` → fun is_s() -> bool ({states})"));
+    }
+    if prose > 0 {
+        changes.push(format!("prose → docs ({prose} line(s))"));
     }
     (migrated, changes)
 }
@@ -695,16 +736,91 @@ mod tests {
         assert_eq!(again, (out.clone(), vec![]));
     }
 
+    /// Migrated output must parse with the 0.9 parser.
+    fn parses_in_0_9(src: &str) {
+        if let Err(e) = metadol::Parser::new(src).parse_file() {
+            panic!("migrated source does not parse in 0.9: {e}\n{src}");
+        }
+    }
+
     #[test]
-    fn test_v09_prose_has_is_reported_not_rewritten() {
-        let src = "gen hello.world {\n    message has content\n}\n\ndocs {\n    D.\n}\n";
+    fn test_v09_prose_moves_into_existing_docs() {
+        let src =
+            "gen hello.world {\n    message has content\n    n: i64\n}\n\ndocs {\n    D.\n}\n";
         let (out, changes) = migrate_v08_to_v09(src);
-        assert_eq!(out, src);
-        assert_eq!(changes.len(), 1, "{changes:?}");
+        assert_eq!(
+            out,
+            "gen hello.world {\n    n: i64\n}\n\ndocs {\n    D.\n\n  message has content\n}\n"
+        );
+        assert_eq!(changes, vec!["prose → docs (1 line(s))"]);
+        parses_in_0_9(&out);
+        assert_eq!(migrate_v08_to_v09(&out), (out.clone(), vec![]));
+    }
+
+    #[test]
+    fn test_v09_prose_creates_a_docs_block() {
+        let src = "system s.t @ 1.0.0 {\n    requires world.abi >= 1.0.0\n    all nodes are peers\n    node derives from seed\n}\n";
+        let (out, changes) = migrate_v08_to_v09(src);
+        assert_eq!(
+            out,
+            "system s.t @ 1.0.0 {\n    requires world.abi >= 1.0.0\n}\n\ndocs {\n  all nodes are peers\n  node derives from seed\n}\n"
+        );
+        assert_eq!(changes, vec!["prose → docs (1 line(s))"]);
+        parses_in_0_9(&out);
+    }
+
+    #[test]
+    fn test_v09_trait_is_becomes_a_state_query() {
+        let src = "trait c.life {\n    uses c.exists\n    container is created\n    container is created\n    container is Stopped\n}\n\ndocs {\n    L.\n}\n";
+        let (out, changes) = migrate_v08_to_v09(src);
+        assert_eq!(
+            out,
+            "trait c.life {\n    uses c.exists\n    fun is_created() -> bool\n    fun is_stopped() -> bool\n}\n\ndocs {\n    L.\n}\n"
+        );
+        assert_eq!(changes, vec!["trait `X is s` → fun is_s() -> bool (3)"]);
+        parses_in_0_9(&out);
+    }
+
+    #[test]
+    fn test_v09_evo_prose_moves_with_its_keyword() {
+        let src = "evo c.life @ 0.0.2 > 0.0.1 {\n    adds container is paused\n    adds pause_count: u32\n}\n\ndocs {\n    E.\n}\n";
+        let (out, _) = migrate_v08_to_v09(src);
+        assert_eq!(
+            out,
+            "evo c.life @ 0.0.2 > 0.0.1 {\n    adds pause_count: u32\n}\n\ndocs {\n    E.\n\n  adds container is paused\n}\n"
+        );
+        parses_in_0_9(&out);
+    }
+
+    #[test]
+    fn test_v09_nested_rule_and_law_move_into_docs() {
+        let src = "gen g.g {\n    n: i64\n    rule positive {\n        n > 0\n    }\n    law l(x: G) {\n        x.n >= 0\n    }\n}\n\ndocs {\n    D.\n}\n";
+        let (out, changes) = migrate_v08_to_v09(src);
+        assert_eq!(
+            out,
+            "gen g.g {\n    n: i64\n}\n\ndocs {\n    D.\n\n  rule positive {\n  n > 0\n  }\n  law l(x: G) {\n  x.n >= 0\n  }\n}\n"
+        );
+        assert_eq!(changes, vec!["prose → docs (2 line(s))"]);
+        parses_in_0_9(&out);
+    }
+
+    #[test]
+    fn test_v09_prose_only_rule_is_flagged_for_a_person() {
+        let src =
+            "rule sprout.deterministic {\n    state_hash matches seed\n}\n\ndocs {\n    D.\n}\n";
+        let (out, changes) = migrate_v08_to_v09(src);
+        assert_eq!(
+            out,
+            "rule sprout.deterministic {\n}\n\ndocs {\n    D.\n\n  state_hash matches seed\n}\n"
+        );
+        assert_eq!(changes.len(), 2, "{changes:?}");
         assert!(
-            changes[0].starts_with("line 2: fix by hand:"),
+            changes[0]
+                .starts_with("line 1: fix by hand: rule `sprout.deterministic` checks nothing"),
             "{changes:?}"
         );
+        // Still an error in 0.9 until a person adds a check or deletes it.
+        assert!(metadol::Parser::new(&out).parse_file().is_err());
     }
 
     #[test]
@@ -713,6 +829,17 @@ mod tests {
         let (out, changes) = migrate_v08_to_v09(src);
         assert_eq!(out, src);
         assert!(changes[0].starts_with("not migrated:"), "{changes:?}");
+    }
+
+    #[test]
+    fn test_v09_declarations_before_a_parse_error_are_migrated() {
+        let src = "gen a.a {\n    has n: u64\n    thing has label\n}\n\ndocs {\n    A.\n}\n\ngen b.b {\n    has m: u64\n    x has y\n    ???\n}\n";
+        let (out, changes) = migrate_v08_to_v09(src);
+        assert_eq!(
+            out,
+            "gen a.a {\n    n: u64\n}\n\ndocs {\n    A.\n\n  thing has label\n}\n\ngen b.b {\n    has m: u64\n    x has y\n    ???\n}\n"
+        );
+        assert!(changes[0].starts_with("partly migrated"), "{changes:?}");
     }
 
     // v0.2 to v0.3 tests
@@ -826,8 +953,8 @@ mod tests {
     #[test]
     fn test_v08_full_migration() {
         let source = r#"gene container.exists {
-    container has identity: String
-    container has status: Int32
+    identity: String
+    status: Int32
 }
 
 exegesis {
@@ -835,7 +962,10 @@ exegesis {
 }
 
 constraint must_have_id {
-    container.identity never empty
+}
+
+docs {
+  container.identity never empty
 }
 
 fun get_status() -> Int32 {

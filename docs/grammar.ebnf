@@ -26,11 +26,8 @@
  *     it is consumed, and the AST always records `Private`.
  *   - Generic parameters on gen/type/trait/rule/system headers (`gen Box<T> { }`):
  *     the tokens between `<` and `>` are skipped, and `type_params` is never set.
- *   - A `rule`/`constraint` nested inside a gen/trait/rule body: its body is skipped
- *     token by token (it may contain anything with balanced braces). Only the name is
- *     kept, recorded as a `requires` statement.
- *   - A `law` inside a gen/rule body: the parameters and body are skipped. Inside a
- *     trait body, laws are parsed and then discarded.
+ *   - (0.9) A `rule`/`constraint` nested in a body, and a `law` outside a trait, are
+ *     parse errors: a rule is a top-level declaration, a law belongs in a trait.
  *   - `state` declarations in a system body, and `migrate { }` blocks in an evo body:
  *     parsed, then discarded.
  *   - `mod name { ... }` after the first declaration: the name and the brace-balanced
@@ -120,9 +117,11 @@ char             = "'" , ( ? any character ? | '\' , ? any character ? ) , "'" ;
    `expect_identifier_or_keyword`, e.g. field names, parameters, function names). *)
 (* Declarations:  gen gene trait rule constraint system evo evolves docs exegesis
                   type fun sex var val const extern module mod use pub spirit config
-   Predicates:    has is derives from requires uses emits matches never
+   Predicates:    uses requires (system versions)
+   Removed (0.9): has is derives from emits matches never each all no
+                  (still lexed as keywords, so that a prose statement is a clear
+                  error and `dol-migrate 0.8-to-0.9` can rewrite it)
    Evolution:     adds deprecates removes because migrate
-   Quantifiers:   each all no
    Test:          test given when then always
    Control flow:  let if else match for while loop break continue return in where
    Types:         i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 bool string
@@ -203,8 +202,10 @@ docs_text        = '{' , ? free text without braces ? , '}' ;
 
 (* --- rule (formerly constraint) --- *)
 rule_decl        = ( 'rule' | 'constraint' ) , identifier , [ skipped_generics ] ,
-                   '{' , { gen_statement | holds_clause } , [ docs_block ] , '}' ,
+                   '{' , holds_clause , { holds_clause } , [ docs_block ] , '}' ,
                    [ docs_block ] ;
+                   (* 0.9: a rule holds checks and docs, nothing else. A rule with
+                      no check is an error: it would compile to nothing. *)
 holds_clause     = 'holds' , '{' , expression , '}' ;
                    (* RFC 0007: a check, run in the world after each committed tick.
                       `holds` is contextual: it is a keyword only before `{` in a
@@ -222,7 +223,7 @@ system_item      = 'requires' , identifier , ( '>=' | '>' | '=' ) , version
 evo_decl         = ( 'evo' | 'evolves' ) , identifier , '@' , version , '>' , version ,
                    '{' , { evo_item } , [ docs_block ] , '}' , [ docs_block ] ;
 evo_item         = 'adds' , gen_statement
-                 | 'deprecates' , gen_statement
+                 | 'deprecates' , gen_statement   (* a field, a `fun` or `uses` *)
                  | 'removes' , identifier
                  | 'because' , string
                  | 'migrate' , '{' , { statement } , '}' ;            (* discarded *)
@@ -250,16 +251,10 @@ name             = identifier | ? keyword accepted by expect_identifier_or_keywo
 (* 4. Ontology statements (bodies of gen/type/trait/rule/system)    *)
 (* ================================================================ *)
 
-gen_statement    = { docs_block } ,        (* gen/type/rule bodies only; skipped, see header *)
+gen_statement    = { docs_block } ,        (* gen/type bodies only; skipped, see header *)
                    ( field                (* first: a name followed by ':' is always a field *)
                    | 'uses' , identifier
-                   | ( 'each' | 'all' ) , quantified_phrase
-                   | { annotation } , has_field                  (* deprecated, see has_field *)
-                   | nested_rule
-                   | [ 'pub' ] , [ 'sex' ] , function_decl
-                   | 'law' , identifier , [ ? balanced parens ? ] , [ balanced_braces ]
-                                                            (* skipped *)
-                   | subject_statement ) ;
+                   | [ 'pub' ] , [ 'sex' ] , function_decl ) ;
 
 annotation       = '@' , 'crdt' , '(' , crdt_strategy , { ',' , identifier , '=' , expression } , ')'
                  | '@' , 'personal' ;
@@ -267,43 +262,20 @@ crdt_strategy    = 'immutable' | 'lww' | 'or_set' | 'pn_counter' | 'peritext' | 
                  | 'mv_register' ;
 
 (* A field. The name may be any keyword the parser accepts as a name, including
-   docs, exegesis, law, rule, uses, each and all: the ':' after it decides. An
+   docs, exegesis, law, rule and uses: the ':' after it decides. An
    annotation must be followed by a field; it is never dropped. *)
 field            = { annotation } , name , ':' , type , [ '=' , expression ] , [ 'where' , expression ] ;
 
-(* Deprecated after 0.8.5, to be removed in 0.9: the parser records each use, and
-   `dol-check` warns. `has name: type` is the same field as `name: type`;
-   `dol-migrate 0.8-to-0.9` removes the `has`. The untyped form gives no type. *)
-has_field        = 'has' , name , ':' , type , [ '=' , expression ] , [ 'where' , expression ]
-                 | 'has' , name , [ '=' , expression ] ;       (* untyped: recorded as `self has name` *)
-
-nested_rule      = ( 'rule' | 'constraint' ) , identifier , [ balanced_braces ] ;   (* body discarded *)
-
-(* `subject has property` is deprecated (no type); with ': type' it is a
-   deprecated field, as has_field. *)
-subject_statement
-                 = name , 'has' , name , [ ':' , type , [ '=' , expression ] , [ 'where' , expression ] ]
-                 | name , 'is' , identifier
-                 | name , 'derives' , 'from' , phrase
-                 | name , 'requires' , phrase
-                 | name , 'emits' , identifier
-                 | name , 'matches' , phrase
-                 | name , 'never' , identifier
-                 | name , identifier , { identifier } ,             (* multi-word subject *)
-                   ( 'has' , name | 'is' , identifier | 'requires' , phrase
-                   | 'emits' , identifier | 'matches' , phrase | 'never' , identifier ) ;
-
-(* A phrase is one or more identifiers (or `no`). It stops before an identifier
-   that is followed by a predicate keyword, because that identifier starts the next
-   statement. *)
-phrase           = ( identifier | 'no' ) , { identifier | 'no' } ;
-
-(* After `each`/`all`, the phrase runs to the next `}`, `uses`, `each` or `all`, and
-   may contain predicate keywords. *)
-quantified_phrase
-                 = identifier , { identifier | 'has' | 'is' | 'emits' | 'matches' | 'never'
-                                | 'requires' | 'derives' | 'from' } ;
-
+(* Removed in 0.9: they compiled to nothing. Each is now a parse error that says
+   what to write instead, and `dol-migrate 0.8-to-0.9` rewrites it:
+     has name: type                  -> name: type
+     subject has property            -> a typed field, or a sentence in docs
+     subject is state   (in a trait) -> fun is_state() -> bool
+     subject is | derives from | requires | emits | matches | never ...,
+     each ... / all ...              -> a sentence in docs
+     rule / law nested in a body     -> a sentence in docs
+   A sentence that should be checked becomes a rule `holds { … }` or a trait
+   `law`. *)
 
 (* ================================================================ *)
 (* 5. Types (src/parser.rs `parse_type`)                            *)

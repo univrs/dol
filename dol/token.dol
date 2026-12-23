@@ -87,6 +87,11 @@ pub gen TokenKind {
     }
 }
 
+docs {
+    The kind of a token: a keyword, a literal, an identifier, an operator or
+    punctuation, end of file, or a lexer error.
+}
+
 // ═══════════════════════════════════════════════════════════════
 // SPAN (Source Location)
 // ═══════════════════════════════════════════════════════════════

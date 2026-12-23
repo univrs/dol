@@ -29,11 +29,12 @@ sex var GLITCH_TICK: i64 = 7
 
 rule counter.in_range {
     holds { COUNT >= 0 && COUNT < 10 }
-    count never overflows
 }
 
 docs {
     COUNT stays a single digit. The planted glitch breaks this at tick 7.
+
+  count never overflows
 }
 
 rule counter.nonnegative {

@@ -1,12 +1,11 @@
 trait node.discovery {
   uses network.core
 
-  node is discovered
-  node is registered
-  node is healthy
-  node is unreachable
+  fun is_discovered() -> bool
+  fun is_registered() -> bool
+  fun is_healthy() -> bool
+  fun is_unreachable() -> bool
 
-  each discovery emits event
 }
 
 docs {
@@ -21,4 +20,6 @@ docs {
   network partitions or failures. Each discovery event triggers notifications
   that allow other system components to react appropriately, such as load
   balancers updating routing tables or consensus algorithms recalculating quorums.
+
+  each discovery emits event
 }

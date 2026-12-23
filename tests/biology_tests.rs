@@ -80,16 +80,19 @@ fn test_parse_mycelium_network() {
 fn test_nutrient_constraint() {
     let source = r#"
         gene TestNutrient {
-            has carbon: Float64 = 70.0
-            has nitrogen: Float64 = 10.0
-            has phosphorus: Float64 = 1.0
-            has water: Float64 = 20.0
+            carbon: Float64 = 70.0
+            nitrogen: Float64 = 10.0
+            phosphorus: Float64 = 1.0
+            water: Float64 = 20.0
 
-            constraint stoichiometry {
-                this.carbon / this.nitrogen >= 6.0 &&
-                this.carbon / this.nitrogen <= 10.0
-            }
         }
+
+docs {
+  constraint stoichiometry {
+  this.carbon / this.nitrogen >= 6.0 &&
+  this.carbon / this.nitrogen <= 10.0
+  }
+}
     "#;
     let result = parse(source);
     assert!(result.is_ok());
@@ -102,10 +105,13 @@ fn test_ecosystem_constraints() {
             state population: UInt64
             state carrying_capacity: UInt64
 
-            constraint population_limit {
-                this.population <= this.carrying_capacity
-            }
         }
+
+docs {
+  constraint population_limit {
+  this.population <= this.carrying_capacity
+  }
+}
     "#;
     let result = parse(source);
     assert!(result.is_ok());

@@ -4,21 +4,26 @@ docs {
     These types are used in parser/typechecker but not defined as genes.
 }
 
-// Module declaration wrapper
 pub gen ModuleDecl {
     name: string
     version: Option<string>
     span: Span
 }
 
-// Use statement wrapper
+docs {
+    Module declaration wrapper: holds `name`, `version` and `span`.
+}
+
 pub gen UseStmt {
     path: string
     items: Vec<string>
     span: Span
 }
 
-// Gene member enum
+docs {
+    Use statement wrapper: holds `path`, `items` and `span`.
+}
+
 pub gen GeneMember {
     type: enum {
         Field { decl: FieldDecl }
@@ -27,7 +32,10 @@ pub gen GeneMember {
     }
 }
 
-// Field declaration wrapper
+docs {
+    Gene member enum: one of `Field`, `Method` or `TypeAlias`.
+}
+
 pub gen FieldDecl {
     name: string
     ty: TypeExpr
@@ -36,7 +44,11 @@ pub gen FieldDecl {
     span: Span
 }
 
-// Trait member enum
+docs {
+    Field declaration wrapper: holds `name`, `ty`, `default`, `is_pub` and
+    `span`.
+}
+
 pub gen TraitMember {
     type: enum {
         Required { decl: MethodDecl }
@@ -45,7 +57,10 @@ pub gen TraitMember {
     }
 }
 
-// Method declaration wrapper
+docs {
+    Trait member enum: one of `Required`, `Provided` or `Associated`.
+}
+
 pub gen MethodDecl {
     name: string
     params: Vec<Param>
@@ -56,21 +71,31 @@ pub gen MethodDecl {
     span: Span
 }
 
-// Type alias
+docs {
+    Method declaration wrapper: holds `name`, `params`, `return_type`, `body`,
+    `is_pub`, `is_sex` and `span`.
+}
+
 pub gen TypeAlias {
     name: string
     ty: TypeExpr
     span: Span
 }
 
-// Associated type
+docs {
+    Type alias: holds `name`, `ty` and `span`.
+}
+
 pub gen AssociatedType {
     name: string
     bounds: Vec<TypeExpr>
     span: Span
 }
 
-// Variable declaration statement wrapper
+docs {
+    Associated type: holds `name`, `bounds` and `span`.
+}
+
 pub gen VarDecl {
     name: string
     ty: Option<TypeExpr>
@@ -80,7 +105,11 @@ pub gen VarDecl {
     span: Span
 }
 
-// Extern declaration wrapper
+docs {
+    Variable declaration statement wrapper: holds `name`, `ty`, `value`,
+    `is_pub`, `is_sex` and `span`.
+}
+
 pub gen ExternDecl {
     name: string
     ty: TypeExpr
@@ -88,20 +117,29 @@ pub gen ExternDecl {
     span: Span
 }
 
-// Version constraint
+docs {
+    Extern declaration wrapper: holds `name`, `ty`, `is_pub` and `span`.
+}
+
 pub gen VersionConstraint {
     op: string
     version: string
 }
 
-// Requires statement
+docs {
+    Version constraint: holds `op` and `version`.
+}
+
 pub gen RequiresStmt {
     module_name: string
     version: Option<VersionConstraint>
     span: Span
 }
 
-// System statement enum
+docs {
+    Requires statement: holds `module_name`, `version` and `span`.
+}
+
 pub gen SystemStmt {
     type: enum {
         Requires { stmt: RequiresStmt }
@@ -110,7 +148,10 @@ pub gen SystemStmt {
     }
 }
 
-// Migration kind enum
+docs {
+    System statement enum: one of `Requires`, `Uses` or `Manages`.
+}
+
 pub gen MigrationKind {
     type: enum {
         Added
@@ -120,32 +161,49 @@ pub gen MigrationKind {
     }
 }
 
-// Migration statement
+docs {
+    Migration kind enum: one of `Added`, `Removed`, `Renamed` or `Changed`.
+}
+
 pub gen MigrationStmt {
     field_name: string
     kind: MigrationKind
     span: Span
 }
 
-// Exegesis block
+docs {
+    Migration statement: holds `field_name`, `kind` and `span`.
+}
+
 pub gen ExegesisBlock {
     content: string
     span: Span
 }
 
-// Where clause
+docs {
+    Exegesis block: holds `content` and `span`.
+}
+
 pub gen WhereClause {
     predicates: Vec<WherePredicate>
     span: Span
 }
 
-// Statement wrappers for parser results
+docs {
+    Where clause: holds `predicates` and `span`.
+}
+
 pub gen LetStmt {
     pattern: string
     ty: Option<TypeExpr>
     value: Expr
     is_mut: bool
     span: Span
+}
+
+docs {
+    Statement wrappers for parser results: holds `pattern`, `ty`, `value`,
+    `is_mut` and `span`.
 }
 
 pub gen VarStmt {
@@ -156,6 +214,10 @@ pub gen VarStmt {
     span: Span
 }
 
+docs {
+    VarStmt: holds `name`, `ty`, `value`, `is_mut` and `span`.
+}
+
 pub gen ConstStmt {
     name: string
     ty: Option<TypeExpr>
@@ -163,9 +225,17 @@ pub gen ConstStmt {
     span: Span
 }
 
+docs {
+    ConstStmt: holds `name`, `ty`, `value` and `span`.
+}
+
 pub gen ReturnStmt {
     value: Option<Expr>
     span: Span
+}
+
+docs {
+    ReturnStmt: holds `value` and `span`.
 }
 
 pub gen IfStmt {
@@ -175,10 +245,18 @@ pub gen IfStmt {
     span: Span
 }
 
+docs {
+    IfStmt: holds `condition`, `then_block`, `else_branch` and `span`.
+}
+
 pub gen MatchStmt {
     scrutinee: Expr
     arms: Vec<MatchArm>
     span: Span
+}
+
+docs {
+    MatchStmt: holds `scrutinee`, `arms` and `span`.
 }
 
 pub gen ArmBody {
@@ -186,6 +264,10 @@ pub gen ArmBody {
         Block { block: Box<Block> }
         Expr { expr: Expr }
     }
+}
+
+docs {
+    ArmBody: one of `Block` or `Expr`.
 }
 
 pub gen LiteralPattern {
@@ -197,11 +279,19 @@ pub gen LiteralPattern {
     }
 }
 
+docs {
+    LiteralPattern: one of `Int`, `Float`, `String` or `Bool`.
+}
+
 pub gen ForStmt {
     pattern: string
     iter: Expr
     body: Block
     span: Span
+}
+
+docs {
+    ForStmt: holds `pattern`, `iter`, `body` and `span`.
 }
 
 pub gen WhileStmt {
@@ -210,10 +300,18 @@ pub gen WhileStmt {
     span: Span
 }
 
+docs {
+    WhileStmt: holds `cond`, `body` and `span`.
+}
+
 pub gen LoopStmt {
     label: Option<string>
     body: Block
     span: Span
+}
+
+docs {
+    LoopStmt: holds `label`, `body` and `span`.
 }
 
 pub gen BreakStmt {
@@ -222,9 +320,17 @@ pub gen BreakStmt {
     span: Span
 }
 
+docs {
+    BreakStmt: holds `label`, `value` and `span`.
+}
+
 pub gen ContinueStmt {
     label: Option<string>
     span: Span
+}
+
+docs {
+    ContinueStmt: holds `label` and `span`.
 }
 
 pub gen SexBlock {
@@ -232,11 +338,18 @@ pub gen SexBlock {
     span: Span
 }
 
-// Additional statement types
+docs {
+    SexBlock: holds `body` and `span`.
+}
+
 pub gen AssignStmt {
     target: Expr
     value: Expr
     span: Span
+}
+
+docs {
+    Additional statement types: holds `target`, `value` and `span`.
 }
 
 pub gen ExprStmt {
@@ -244,12 +357,20 @@ pub gen ExprStmt {
     span: Span
 }
 
-// Expression wrappers for parser results
+docs {
+    ExprStmt: holds `expr` and `span`.
+}
+
 pub gen BinaryExpr {
     left: Box<Expr>
     op: BinOp
     right: Box<Expr>
     span: Span
+}
+
+docs {
+    Expression wrappers for parser results: holds `left`, `op`, `right` and
+    `span`.
 }
 
 pub gen UnaryExpr {
@@ -258,9 +379,17 @@ pub gen UnaryExpr {
     span: Span
 }
 
+docs {
+    UnaryExpr: holds `op`, `operand` and `span`.
+}
+
 pub gen QuoteExpr {
     inner: Box<Expr>
     span: Span
+}
+
+docs {
+    QuoteExpr: holds `inner` and `span`.
 }
 
 pub gen IdiomExpr {
@@ -269,13 +398,25 @@ pub gen IdiomExpr {
     span: Span
 }
 
+docs {
+    IdiomExpr: holds `operand`, `idiom` and `span`.
+}
+
 pub gen ArrayExpr {
     elements: Vec<Expr>
     span: Span
 }
 
+docs {
+    ArrayExpr: holds `elements` and `span`.
+}
+
 pub gen ThisExpr {
     span: Span
+}
+
+docs {
+    ThisExpr: holds `span`.
 }
 
 pub gen IdentExpr {
@@ -283,10 +424,18 @@ pub gen IdentExpr {
     span: Span
 }
 
+docs {
+    IdentExpr: holds `name` and `span`.
+}
+
 pub gen CallExpr {
     callee: Box<Expr>
     args: Vec<CallArg>
     span: Span
+}
+
+docs {
+    CallExpr: holds `callee`, `args` and `span`.
 }
 
 pub gen MethodCallExpr {
@@ -296,10 +445,18 @@ pub gen MethodCallExpr {
     span: Span
 }
 
+docs {
+    MethodCallExpr: holds `receiver`, `method`, `args` and `span`.
+}
+
 pub gen FieldExpr {
     object: Box<Expr>
     field: string
     span: Span
+}
+
+docs {
+    FieldExpr: holds `object`, `field` and `span`.
 }
 
 pub gen IndexExpr {
@@ -308,10 +465,18 @@ pub gen IndexExpr {
     span: Span
 }
 
+docs {
+    IndexExpr: holds `object`, `index` and `span`.
+}
+
 pub gen StructExpr {
     name: string
     fields: Vec<StructField>
     span: Span
+}
+
+docs {
+    StructExpr: holds `name`, `fields` and `span`.
 }
 
 pub gen Arg {
@@ -320,10 +485,18 @@ pub gen Arg {
     span: Span
 }
 
+docs {
+    Arg: holds `name`, `value` and `span`.
+}
+
 pub gen StructField {
     name: string
     value: Expr
     span: Span
+}
+
+docs {
+    StructField: holds `name`, `value` and `span`.
 }
 
 pub gen LambdaBody {
@@ -333,11 +506,19 @@ pub gen LambdaBody {
     }
 }
 
+docs {
+    LambdaBody: one of `Block` or `Expr`.
+}
+
 pub gen LambdaExpr {
     params: Vec<LambdaParam>
     body: Box<LambdaBody>
     return_type: Option<TypeExpr>
     span: Span
+}
+
+docs {
+    LambdaExpr: holds `params`, `body`, `return_type` and `span`.
 }
 
 pub gen IfExpr {
@@ -347,13 +528,20 @@ pub gen IfExpr {
     span: Span
 }
 
+docs {
+    IfExpr: holds `cond`, `then_block`, `else_branch` and `span`.
+}
+
 pub gen MatchExpr {
     scrutinee: Box<Expr>
     arms: Vec<MatchArm>
     span: Span
 }
 
-// Expression type discriminator
+docs {
+    MatchExpr: holds `scrutinee`, `arms` and `span`.
+}
+
 pub gen ExprType {
     type: enum {
         Binary
@@ -375,8 +563,12 @@ pub gen ExprType {
     }
 }
 
-// Wrapper-based Stmt enum for parser compatibility
-// This shadows the ast.dol Stmt to allow Stmt::Let(LetStmt::new(...)) pattern
+docs {
+    Expression type discriminator: one of `Binary`, `Unary`, `Quote`, `Idiom`,
+    `Array`, `This`, `Ident`, `Call`, `MethodCall`, `Field`, `Index`, `Struct`,
+    `Lambda`, `If`, `Match` or `Literal`.
+}
+
 pub gen StmtWrapper {
     type: enum {
         Let { stmt: LetStmt }
@@ -396,7 +588,13 @@ pub gen StmtWrapper {
     }
 }
 
-// Wrapper-based Expr enum for parser compatibility
+docs {
+    Wrapper-based Stmt enum for parser compatibility. It shadows the ast.dol
+    Stmt to allow the Stmt::Let(LetStmt::new(...)) pattern: one of `Let`, `Var`,
+    `Assign`, `Expr`, `Return`, `If`, `While`, `For`, `Loop`, `Break`,
+    `Continue`, `Match`, `Block` or `Sex`.
+}
+
 pub gen ExprWrapper {
     type: enum {
         Binary { expr: BinaryExpr }
@@ -415,4 +613,10 @@ pub gen ExprWrapper {
         If { expr: IfExpr }
         Match { expr: MatchExpr }
     }
+}
+
+docs {
+    Wrapper-based Expr enum for parser compatibility: one of `Binary`, `Unary`,
+    `Quote`, `Idiom`, `Array`, `This`, `Ident`, `Call`, `MethodCall`, `Field`,
+    `Index`, `Struct`, `Lambda`, `If` or `Match`.
 }

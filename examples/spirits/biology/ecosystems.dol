@@ -33,9 +33,9 @@ docs {
 }
 
 pub gen TrophicLevel {
-    has level: u8
-    has name: string
-    has energy_efficiency: f64
+    level: u8
+    name: string
+    energy_efficiency: f64
 }
 
 docs {

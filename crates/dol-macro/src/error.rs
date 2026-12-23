@@ -169,11 +169,7 @@ mod tests {
     #[test]
     fn test_error_with_span() {
         let span = Span::new(0, 10, 1, 1);
-        let err = MacroError::with_span(
-            MacroErrorKind::PatternMismatch,
-            "test error",
-            span,
-        );
+        let err = MacroError::with_span(MacroErrorKind::PatternMismatch, "test error", span);
         assert!(err.span.is_some());
         assert_eq!(err.span.unwrap(), span);
     }

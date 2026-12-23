@@ -239,11 +239,12 @@ mod tests {
             visibility: ast::Visibility::default(),
             name: "container.exists".to_string(),
             extends: None,
-            statements: vec![ast::Statement::Has {
-                subject: "container".to_string(),
-                property: "identity".to_string(),
-                span: ast::Span::default(),
-            }],
+            statements: vec![ast::Statement::HasField(Box::new(
+                crate::ast::HasField::new(
+                    "identity".to_string(),
+                    crate::ast::TypeExpr::Named("string".to_string()),
+                ),
+            ))],
             exegesis: "Test gene".to_string(),
             span: ast::Span::default(),
         };

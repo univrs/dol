@@ -135,10 +135,7 @@ pub fn verify_idempotency<T: Mergeable>(state: &T) -> bool {
 ///
 /// This is verified by applying the same operations in potentially different orders
 /// and checking that merge produces equivalent states.
-pub fn verify_eventual_consistency<T, Op>(
-    operations: Vec<Op>,
-    num_replicas: usize,
-) -> bool
+pub fn verify_eventual_consistency<T, Op>(operations: Vec<Op>, num_replicas: usize) -> bool
 where
     T: Mergeable + Operable<Op> + Default,
     Op: Clone,
@@ -428,24 +425,42 @@ mod tests {
 
     #[test]
     fn test_commutativity_simple() {
-        let state_a = TestCounter { value: 10, replica: "test".to_string() };
-        let state_b = TestCounter { value: 20, replica: "test".to_string() };
+        let state_a = TestCounter {
+            value: 10,
+            replica: "test".to_string(),
+        };
+        let state_b = TestCounter {
+            value: 20,
+            replica: "test".to_string(),
+        };
 
         assert!(verify_commutativity(&state_a, &state_b));
     }
 
     #[test]
     fn test_associativity_simple() {
-        let state_a = TestCounter { value: 10, replica: "test".to_string() };
-        let state_b = TestCounter { value: 20, replica: "test".to_string() };
-        let state_c = TestCounter { value: 15, replica: "test".to_string() };
+        let state_a = TestCounter {
+            value: 10,
+            replica: "test".to_string(),
+        };
+        let state_b = TestCounter {
+            value: 20,
+            replica: "test".to_string(),
+        };
+        let state_c = TestCounter {
+            value: 15,
+            replica: "test".to_string(),
+        };
 
         assert!(verify_associativity(&state_a, &state_b, &state_c));
     }
 
     #[test]
     fn test_idempotency_simple() {
-        let state = TestCounter { value: 42, replica: "test".to_string() };
+        let state = TestCounter {
+            value: 42,
+            replica: "test".to_string(),
+        };
         assert!(verify_idempotency(&state));
     }
 
@@ -462,7 +477,9 @@ mod tests {
         assert!(pass.is_pass());
         assert!(!pass.is_fail());
 
-        let fail = PropertyResult::Fail { reason: "test".to_string() };
+        let fail = PropertyResult::Fail {
+            reason: "test".to_string(),
+        };
         assert!(!fail.is_pass());
         assert!(fail.is_fail());
     }

@@ -6,8 +6,8 @@
 use crate::error::{ProcMacroError, ProcMacroResult};
 use metadol::ast::{Declaration, Gen, Span};
 use proc_macro2::TokenStream;
-use quote::{quote, format_ident};
-use syn::{DeriveInput, Data, Fields};
+use quote::{format_ident, quote};
+use syn::{Data, DeriveInput, Fields};
 
 /// Trait that can be derived.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -184,9 +184,8 @@ pub fn derive_traits(traits: &[String], decl: &Declaration) -> ProcMacroResult<V
     };
 
     for trait_name in traits {
-        let derivable = DerivableTrait::from_str(trait_name).ok_or_else(|| {
-            ProcMacroError::unsupported(&format!("trait '{}'", trait_name))
-        })?;
+        let derivable = DerivableTrait::from_str(trait_name)
+            .ok_or_else(|| ProcMacroError::unsupported(&format!("trait '{}'", trait_name)))?;
 
         let impl_tokens = match derivable {
             DerivableTrait::Debug => derive_debug(gen)?,

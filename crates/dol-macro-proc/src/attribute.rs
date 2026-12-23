@@ -87,10 +87,7 @@ pub fn attribute_memoize(decl: Declaration, _args: Vec<Expr>) -> ProcMacroResult
 ///   // ...
 /// }
 /// ```
-pub fn attribute_deprecated(
-    decl: Declaration,
-    _args: Vec<Expr>,
-) -> ProcMacroResult<Declaration> {
+pub fn attribute_deprecated(decl: Declaration, _args: Vec<Expr>) -> ProcMacroResult<Declaration> {
     // Mark as deprecated
     Ok(decl)
 }
@@ -154,7 +151,10 @@ pub fn attribute_cfg(decl: Declaration, args: Vec<Expr>) -> ProcMacroResult<Decl
 /// Registry of built-in attribute macros.
 pub struct AttributeMacroRegistry {
     /// Registered attribute macros
-    macros: std::collections::HashMap<String, Box<dyn Fn(Declaration, Vec<Expr>) -> ProcMacroResult<Declaration>>>,
+    macros: std::collections::HashMap<
+        String,
+        Box<dyn Fn(Declaration, Vec<Expr>) -> ProcMacroResult<Declaration>>,
+    >,
 }
 
 impl AttributeMacroRegistry {

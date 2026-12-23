@@ -19,7 +19,7 @@ use metadol::parse_file;
 fn test_generated_code_has_documentation() {
     let source = r#"
 gene test.documented {
-    entity has field
+    field: string
 }
 
 exegesis {
@@ -41,7 +41,7 @@ exegesis {
 fn test_generated_code_readable() {
     let source = r#"
 gene test.readable {
-    entity has clear_field_name
+    clear_field_name: string
 }
 
 exegesis {
@@ -81,8 +81,8 @@ fn test_identifier_naming_conventions() {
 fn test_consistent_formatting() {
     let source = r#"
 gene test.format {
-    entity has field1
-    entity has field2
+    field1: string
+    field2: string
 }
 
 exegesis {
@@ -105,8 +105,8 @@ exegesis {
 fn test_preserves_field_names() {
     let source = r#"
 gene test.fields {
-    entity has important_field
-    entity has another_field
+    important_field: string
+    another_field: string
 }
 
 exegesis {
@@ -125,9 +125,9 @@ exegesis {
 fn test_preserves_type_information() {
     let source = r#"
 gene test.typed {
-    entity has id: Int64
-    entity has name: String
-    entity has active: Bool
+    id: Int64
+    name: String
+    active: Bool
 }
 
 exegesis {
@@ -149,8 +149,8 @@ exegesis {
 fn test_simple_schema_generation() {
     let source = r#"
 gene user.account {
-    user has username
-    user has email
+    username: string
+    email: string
 }
 
 exegesis {
@@ -166,9 +166,9 @@ exegesis {
 fn test_complex_schema_generation() {
     let source = r#"
 gene organization.team {
-    team has name: String
-    team has members: Int32
-    team has active: Bool
+    name: String
+    members: Int32
+    active: Bool
 }
 
 exegesis {
@@ -189,9 +189,9 @@ fn test_schema_from_description_user() {
     // Simulates: "Create a user schema with id, name, and email"
     let source = r#"
 gene user.profile {
-    user has id
-    user has name
-    user has email
+    id: string
+    name: string
+    email: string
 }
 
 exegesis {
@@ -211,9 +211,9 @@ fn test_schema_from_description_product() {
     // Simulates: "Create a product with name, price, and inventory count"
     let source = r#"
 gene product.item {
-    product has name
-    product has price
-    product has inventory_count
+    name: string
+    price: string
+    inventory_count: string
 }
 
 exegesis {
@@ -233,7 +233,7 @@ exegesis {
 fn test_exegesis_preserved() {
     let source = r#"
 gene test.documented {
-    entity has value
+    value: string
 }
 
 exegesis {
@@ -258,7 +258,7 @@ exegesis {
 fn test_multiline_exegesis() {
     let source = r#"
 gene test.multiline {
-    entity has field
+    field: string
 }
 
 exegesis {
@@ -300,7 +300,7 @@ gene test.invalid {
 fn test_helpful_error_on_missing_exegesis() {
     let source = r#"
 gene test.no_exegesis {
-    entity has field
+    field: string
 }
 "#;
 
@@ -318,7 +318,7 @@ gene test.no_exegesis {
 fn test_round_trip_simple() {
     let source = r#"
 gene test.roundtrip {
-    entity has field
+    field: string
 }
 
 exegesis {
@@ -340,7 +340,7 @@ exegesis {
 fn test_multiple_tools_integration() {
     let source = r#"
 gene test.multi {
-    entity has value
+    value: string
 }
 
 exegesis {
@@ -371,7 +371,7 @@ exegesis {
 fn test_no_unused_variables_in_generated_code() {
     let source = r#"
 gene test.clean {
-    entity has used_field
+    used_field: string
 }
 
 exegesis {
@@ -390,7 +390,7 @@ exegesis {
 fn test_no_hardcoded_values() {
     let source = r#"
 gene test.dynamic {
-    entity has field
+    field: string
 }
 
 exegesis {
@@ -412,7 +412,7 @@ exegesis {
 fn test_rust_idioms() {
     let source = r#"
 gene test.idiomatic {
-    entity has optional_field
+    optional_field: string
 }
 
 exegesis {
@@ -460,8 +460,8 @@ fn test_typescript_idioms() {
 fn test_structured_output() {
     let source = r#"
 gene test.structured {
-    entity has field1
-    entity has field2
+    field1: string
+    field2: string
 }
 
 exegesis {
@@ -480,7 +480,7 @@ exegesis {
 fn test_consistent_indentation() {
     let source = r#"
 gene test.indent {
-    entity has field
+    field: string
 }
 
 exegesis {
@@ -503,7 +503,7 @@ exegesis {
 fn test_valid_schema_accepted() {
     let source = r#"
 gene valid.schema {
-    entity has field: String
+    field: String
 }
 
 exegesis {
@@ -519,10 +519,10 @@ exegesis {
 fn test_comprehensive_schema() {
     let source = r#"
 gene comprehensive.entity {
-    entity has id: Int64
-    entity has name: String
-    entity has created: String
-    entity has active: Bool
+    id: Int64
+    name: String
+    created: String
+    active: Bool
 }
 
 exegesis {
@@ -545,7 +545,7 @@ exegesis {
 fn test_quick_generation() {
     let source = r#"
 gene test.performance {
-    entity has field
+    field: string
 }
 
 exegesis {

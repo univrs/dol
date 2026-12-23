@@ -11,11 +11,11 @@ use biology.evo.{ Evolvable, Fungus }
 
 /// Node in mycelium network
 pub gen MyceliumNode {
-  has id: u64
-  has position: Vec3
-  has tips: Vec<HyphalTip>
-  has stored_nutrients: Nutrient
-  has connections: Vec<u64>
+  id: u64
+  position: Vec3
+  tips: Vec<HyphalTip>
+  stored_nutrients: Nutrient
+  connections: Vec<u64>
 
   fun is_branching_point() -> bool {
     return this.connections.len() > 2

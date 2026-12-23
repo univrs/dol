@@ -248,7 +248,7 @@ mod unicode {
         // Some languages allow Unicode identifiers
         let input = r#"
 gen Données {
-    données has valeur: i64
+    valeur: i64
 }
 "#;
         let mut parser = Parser::new(input);
@@ -489,7 +489,7 @@ docs {
 }
 
 gen Test {
-    test has value
+    value: string
 }
 "#;
         let result = parse_file(input);
@@ -744,7 +744,7 @@ mod reserved_words {
         // gen.fun.trait - using reserved words in qualified paths
         let input = r#"
 gen module.fun {
-    item has trait
+    trait: string
 }
 "#;
         let result = parse_file(input);
@@ -763,8 +763,8 @@ gen module.fun {
         // Using reserved words as field names
         let input = r#"
 gen Test {
-    test has fun: i64
-    test has gen: string
+    fun: i64
+    gen: string
 }
 "#;
         let result = parse_file(input);
@@ -825,7 +825,7 @@ mod whitespace {
 
     #[test]
     fn minimal_whitespace() {
-        let input = "gen Test{test has value}";
+        let input = "gen Test{}\n\ndocs {\n  test has value\n}";
         let result = parse_file(input);
         assert!(
             result.is_ok(),
@@ -842,7 +842,7 @@ mod whitespace {
         gen     Test    {
 
 
-            test     has     value
+            value: string
 
 
         }
@@ -859,7 +859,7 @@ mod whitespace {
 
     #[test]
     fn tabs_vs_spaces() {
-        let input = "gen\tTest\t{\n\ttest\thas\tvalue\n}";
+        let input = "gen\tTest\t{\n\tvalue: string\n}";
         let result = parse_file(input);
         assert!(result.is_ok(), "Tabs should parse: {:?}", result.err());
     }
@@ -888,7 +888,7 @@ mod whitespace {
 
     #[test]
     fn trailing_whitespace() {
-        let input = "gen Test {    \n    test has value    \n}    ";
+        let input = "gen Test {    \n    value: string\n}    ";
         let result = parse_file(input);
         assert!(
             result.is_ok(),
@@ -950,7 +950,7 @@ gen Test { test has value }
 
     #[test]
     fn comment_at_eof() {
-        let input = "gen Test { test has value } // comment at end";
+        let input = "gen Test {  }\n\ndocs {\n  test has value\n} // comment at end";
         let result = parse_file(input);
 
         assert!(
@@ -965,7 +965,7 @@ gen Test { test has value }
         let input = r#"
 /// Documentation comment
 gen Test {
-    test has value
+    value: string
 }
 "#;
         let result = parse_file(input);

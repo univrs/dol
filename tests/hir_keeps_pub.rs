@@ -22,7 +22,7 @@ docs {
 }
 
 pub gen box.holder {
-    box has item: i64
+    item: i64
 }
 
 docs {
@@ -30,7 +30,7 @@ docs {
 }
 
 pub trait box.container {
-    box is filled
+    fun is_filled() -> bool
 }
 
 docs {

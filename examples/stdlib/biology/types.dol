@@ -65,21 +65,7 @@ pub gen Nutrient {
   phosphorus: f64
   water: f64
 
-  rule non_negative {
-    this.carbon >= 0.0 &&
-    this.nitrogen >= 0.0 &&
-    this.phosphorus >= 0.0 &&
-    this.water >= 0.0
-  }
 
-  rule stoichiometry {
-    // Redfield ratio: C:N:P ≈ 106:16:1
-    // Allow some flexibility: C/N between 6-10
-    this.nitrogen > 0.0 implies (
-      this.carbon / this.nitrogen >= 6.0 &&
-      this.carbon / this.nitrogen <= 10.0
-    )
-  }
 
   fun total_mass() -> f64 {
     return this.carbon + this.nitrogen + this.phosphorus + this.water
@@ -98,6 +84,21 @@ pub gen Nutrient {
     Nutrient package following ecological stoichiometry.
     The Redfield ratio (C:N:P ≈ 106:16:1) constrains valid
     nutrient compositions for biological realism.
+
+  rule non_negative {
+  this.carbon >= 0.0 &&
+  this.nitrogen >= 0.0 &&
+  this.phosphorus >= 0.0 &&
+  this.water >= 0.0
+  }
+  rule stoichiometry {
+  // Redfield ratio: C:N:P ≈ 106:16:1
+  // Allow some flexibility: C/N between 6-10
+  this.nitrogen > 0.0 implies (
+  this.carbon / this.nitrogen >= 6.0 &&
+  this.carbon / this.nitrogen <= 10.0
+  )
+  }
   }
 }
 
@@ -106,13 +107,7 @@ pub gen Energy {
   joules: f64
   quality: f64  // 0.0 = heat, 1.0 = chemical potential
 
-  rule positive {
-    this.joules >= 0.0
-  }
 
-  rule quality_bounds {
-    this.quality >= 0.0 && this.quality <= 1.0
-  }
 
   /// Trophic transfer loses ~90% of energy
   fun trophic_transfer() -> Energy {
@@ -125,6 +120,13 @@ pub gen Energy {
   docs {
     Energy packet for ecological energy flow.
     Encodes the ~10% trophic transfer efficiency.
+
+  rule positive {
+  this.joules >= 0.0
+  }
+  rule quality_bounds {
+  this.quality >= 0.0 && this.quality <= 1.0
+  }
   }
 }
 
@@ -136,9 +138,6 @@ pub gen Energy {
 pub gen GeoTime {
   mya: f64  // Millions of years ago
 
-  rule non_negative {
-    this.mya >= 0.0
-  }
 
   fun is_before(other: GeoTime) -> bool {
     return this.mya > other.mya  // Larger MYA = earlier
@@ -147,6 +146,10 @@ pub gen GeoTime {
   docs {
     Geological time for evolutionary lineage tracking.
     Measured in millions of years ago (MYA).
+
+  rule non_negative {
+  this.mya >= 0.0
+  }
   }
 }
 

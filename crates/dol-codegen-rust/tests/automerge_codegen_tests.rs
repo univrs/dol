@@ -3,14 +3,14 @@
 //! These tests verify that DOL files with CRDT annotations generate
 //! correct Rust code with Automerge backing.
 
-use dol_codegen_rust::{generate_rust, CodegenOptions, Target};
 use dol::parse_dol_file;
+use dol_codegen_rust::{generate_rust, CodegenOptions, Target};
 
 #[test]
 fn test_simple_gen_with_immutable_field() {
     let source = r#"
 gen message {
-  @crdt(immutable) has id: String
+  @crdt(immutable) id: String
 }
 
 exegesis {
@@ -32,26 +32,26 @@ exegesis {
         code.contains("struct Message"),
         "Should generate Message struct"
     );
-    assert!(
-        code.contains("Reconcile"),
-        "Should derive Reconcile trait"
-    );
+    assert!(code.contains("Reconcile"), "Should derive Reconcile trait");
     assert!(code.contains("Hydrate"), "Should derive Hydrate trait");
     assert!(
         code.contains("autosurgeon") && code.contains("immutable"),
         "Should have immutable attribute"
     );
-    assert!(code.contains("pub id") && code.contains("String"), "Should have id field");
+    assert!(
+        code.contains("pub id") && code.contains("String"),
+        "Should have id field"
+    );
 }
 
 #[test]
 fn test_gen_with_multiple_crdt_strategies() {
     let source = r#"
 gen chat_message {
-  @crdt(immutable) has id: String
-  @crdt(peritext) has content: String
-  @crdt(or_set) has reactions: Set<String>
-  @crdt(pn_counter) has likes: i64
+  @crdt(immutable) id: String
+  @crdt(peritext) content: String
+  @crdt(or_set) reactions: Set<String>
+  @crdt(pn_counter) likes: i64
 }
 
 exegesis {
@@ -84,8 +84,8 @@ exegesis {
 fn test_gen_with_lww_strategy() {
     let source = r#"
 gen user_profile {
-  @crdt(lww) has username: String
-  @crdt(lww) has bio: String
+  @crdt(lww) username: String
+  @crdt(lww) bio: String
 }
 
 exegesis {
@@ -111,10 +111,10 @@ exegesis {
 fn test_gen_with_complex_types() {
     let source = r#"
 gen document {
-  @crdt(immutable) has id: String
-  @crdt(rga) has paragraphs: Vec<String>
-  @crdt(or_set) has tags: Set<String>
-  has metadata: Map<String, String>
+  @crdt(immutable) id: String
+  @crdt(rga) paragraphs: Vec<String>
+  @crdt(or_set) tags: Set<String>
+  metadata: Map<String, String>
 }
 
 exegesis {
@@ -141,7 +141,7 @@ exegesis {
 fn test_merge_method_generation() {
     let source = r#"
 gen counter {
-  @crdt(pn_counter) has value: i64
+  @crdt(pn_counter) value: i64
 }
 
 exegesis {
@@ -166,8 +166,8 @@ exegesis {
 fn test_automerge_conversion_methods() {
     let source = r#"
 gen note {
-  @crdt(immutable) has id: String
-  @crdt(peritext) has content: String
+  @crdt(immutable) id: String
+  @crdt(peritext) content: String
 }
 
 exegesis {
@@ -192,8 +192,8 @@ exegesis {
 fn test_standard_struct_without_crdt() {
     let source = r#"
 gen simple_data {
-  data has name: String
-  data has age: i32
+  name: String
+  age: i32
 }
 
 exegesis {
@@ -219,7 +219,7 @@ exegesis {
 fn test_serde_derives() {
     let source = r#"
 gen serializable {
-  @crdt(immutable) has id: String
+  @crdt(immutable) id: String
 }
 
 exegesis {
@@ -247,7 +247,7 @@ fn test_wasm_bindings_generation() {
 
     let source = r#"
 gen wasm_counter {
-  @crdt(pn_counter) has value: i64
+  @crdt(pn_counter) value: i64
 }
 
 exegesis {
@@ -280,8 +280,8 @@ fn test_code_compiles() {
     // by parsing it with syn
     let source = r#"
 gen compilable {
-  @crdt(immutable) has id: String
-  @crdt(peritext) has text: String
+  @crdt(immutable) id: String
+  @crdt(peritext) text: String
 }
 
 exegesis {

@@ -216,7 +216,7 @@ This directory contains 12 working examples that all compile and run:
 | `string_ops.dol` | String concatenation, print vs println, log levels |
 | `enum_types.dol` | Enum type declarations compiled to tagged unions |
 | `gene_structs.dol` | Gen declarations compiled to LLVM struct types |
-| `traits_rules.dol` | Trait/rule/system declarations (compile-time) |
+| `traits_rules.dol` | Trait and system declarations (compile-time) |
 | `multi_target.dol` | Cross-compilation target demonstration |
 | `vudo_host.dol` | VUDO host ABI (`host_*` via bodiless `sex fun`), same source as the VM |
 | `program.dol` | **Comprehensive showcase** of all working features |

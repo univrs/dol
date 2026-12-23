@@ -38,11 +38,11 @@ docs {
 }
 
 pub gen Wave {
-    has amplitude: f64
-    has frequency: f64
-    has wavelength: f64
-    has phase: f64
-    has velocity: f64
+    amplitude: f64
+    frequency: f64
+    wavelength: f64
+    phase: f64
+    velocity: f64
 }
 
 docs {

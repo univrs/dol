@@ -10,20 +10,9 @@ gen MessagePassingLayer<NodeDim: u64, EdgeDim: u64, HiddenDim: u64> {
   use_edge_features: bool
 
   // Constraint: aggregation must be a valid type
-  rule valid_aggregation {
-    this.aggregation == "sum" ||
-    this.aggregation == "mean" ||
-    this.aggregation == "max"
-  }
 
   // Law: The layer is S_n equivariant (permutation equivariance)
   // For any permutation P in S_n: forward(P * G) = P * forward(G)
-  law permutation_equivariance {
-    forall perm: PermutationGroup<N>. forall graph: Graph<Array<f64>, Array<f64>>.
-      let permuted_input = graph.permute_nodes(perm)
-      let permuted_output = this.forward(graph).permute_nodes(perm)
-      this.forward(permuted_input) == permuted_output
-  }
 
   // Forward pass: implements EquivariantLayer<PermutationGroup>
   fun forward(graph: Graph<Array<f64>, Array<f64>>) -> Graph<Array<f64>, Array<f64>> {
@@ -249,4 +238,16 @@ docs {
   - Xu et al., "How Powerful are Graph Neural Networks?" (ICLR 2019)
   - Bronstein et al., "Geometric Deep Learning" (2021) - GDL Blueprint
   - Morris et al., "Weisfeiler and Leman Go Neural" (AAAI 2019)
+
+  rule valid_aggregation {
+  this.aggregation == "sum" ||
+  this.aggregation == "mean" ||
+  this.aggregation == "max"
+  }
+  law permutation_equivariance {
+  forall perm: PermutationGroup<N>. forall graph: Graph<Array<f64>, Array<f64>>.
+  let permuted_input = graph.permute_nodes(perm)
+  let permuted_output = this.forward(graph).permute_nodes(perm)
+  this.forward(permuted_input) == permuted_output
+  }
 }

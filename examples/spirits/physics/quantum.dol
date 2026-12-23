@@ -32,8 +32,8 @@ docs {
 }
 
 pub gen Complex {
-    has real: f64
-    has imaginary: f64
+    real: f64
+    imaginary: f64
 }
 
 docs {
@@ -43,9 +43,9 @@ docs {
 }
 
 pub gen QuantumState {
-    has amplitudes: Vec<Complex>
-    has dimension: u32
-    has is_normalized: bool
+    amplitudes: Vec<Complex>
+    dimension: u32
+    is_normalized: bool
 }
 
 docs {
@@ -54,8 +54,8 @@ docs {
 }
 
 pub gen Qubit {
-    has alpha: Complex
-    has beta: Complex
+    alpha: Complex
+    beta: Complex
 }
 
 docs {
@@ -63,9 +63,9 @@ docs {
 }
 
 pub gen Observable {
-    has name: string
-    has eigenvalues: Vec<f64>
-    has eigenstates: Vec<QuantumState>
+    name: string
+    eigenvalues: Vec<f64>
+    eigenstates: Vec<QuantumState>
 }
 
 docs {
@@ -73,9 +73,9 @@ docs {
 }
 
 pub gen MeasurementResult {
-    has eigenvalue: f64
-    has probability: f64
-    has collapsed_state: QuantumState
+    eigenvalue: f64
+    probability: f64
+    collapsed_state: QuantumState
 }
 
 docs {
@@ -83,9 +83,9 @@ docs {
 }
 
 pub gen QuantumGate {
-    has name: string
-    has matrix_elements: Vec<Complex>
-    has dimension: u32
+    name: string
+    matrix_elements: Vec<Complex>
+    dimension: u32
 }
 
 docs {
@@ -93,10 +93,10 @@ docs {
 }
 
 pub gen EntangledPair {
-    has qubit1: Qubit
-    has qubit2: Qubit
-    has correlation: f64
-    has bell_state: string
+    qubit1: Qubit
+    qubit2: Qubit
+    correlation: f64
+    bell_state: string
 }
 
 docs {
@@ -104,11 +104,11 @@ docs {
 }
 
 pub gen UncertaintyRelation {
-    has observable1: Observable
-    has observable2: Observable
-    has uncertainty1: f64
-    has uncertainty2: f64
-    has commutator_bound: f64
+    observable1: Observable
+    observable2: Observable
+    uncertainty1: f64
+    uncertainty2: f64
+    commutator_bound: f64
 }
 
 docs {
@@ -116,9 +116,9 @@ docs {
 }
 
 pub gen SpinState {
-    has spin_up_amplitude: Complex
-    has spin_down_amplitude: Complex
-    has measurement_axis: Vec<f64>
+    spin_up_amplitude: Complex
+    spin_down_amplitude: Complex
+    measurement_axis: Vec<f64>
 }
 
 docs {
@@ -126,9 +126,9 @@ docs {
 }
 
 pub gen HarmonicOscillatorState {
-    has energy_level: u32
-    has energy: f64
-    has angular_frequency: f64
+    energy_level: u32
+    energy: f64
+    angular_frequency: f64
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════

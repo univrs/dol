@@ -9,16 +9,18 @@ pub gen CellState {
 pub gen Position {
   x: i32
   y: i32
+  docs { 2D coordinate on the grid. 
   rule non_negative { this.x >= 0 && this.y >= 0 }
-  docs { 2D coordinate on the grid. }
+}
 }
 
 pub gen Cell {
   pos: Position
   state: CellState
   neighbors: u8
+  docs { A cell with position, state, and neighbor count. 
   rule valid_neighbors { this.neighbors <= 8 }
-  docs { A cell with position, state, and neighbor count. }
+}
 }
 
 pub fun dead_cell(x: i32, y: i32) -> Cell {

@@ -6,11 +6,19 @@ gen Point {
     y: f64
 }
 
+docs {
+    A point in the plane; compiles to an LLVM struct of two doubles.
+}
+
 gen Color {
     red: i64
     green: i64
     blue: i64
     alpha: i64
+}
+
+docs {
+    An RGBA colour with one integer channel per field.
 }
 
 gen Particle {
@@ -22,16 +30,22 @@ gen Particle {
     alive: bool
 }
 
+docs {
+    A particle with a position, a velocity, a mass and an alive flag; the
+    mixed field types show how the struct is laid out.
+}
+
 gen container.exists {
-    container has identity
-    container has status
-    container has boundaries
 }
 
 docs {
     Genes are the fundamental building blocks of DOL.
     When compiled to native code, each gene becomes an LLVM struct type.
     Fields declared with 'has' become struct members.
+
+  container has identity
+  container has status
+  container has boundaries
 }
 
 fun main() {

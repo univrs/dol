@@ -223,9 +223,9 @@ fun create_large_array() -> i64 {
         // Create deeply nested data structures
         let source = r#"
 gen Node {
-    has value: i64
-    has left: Option<Node>
-    has right: Option<Node>
+    value: i64
+    left: Option<Node>
+    right: Option<Node>
 }
 
 fun create_tree(depth: i64) -> Node {

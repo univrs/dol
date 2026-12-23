@@ -25,15 +25,15 @@ pub const DEFAULT_DRAG: f64 = 0.01
 // ============================================================================
 
 pub gen Particle {
-    has position: Point2D      // Current position
-    has velocity: Vector2D     // Current velocity
-    has acceleration: Vector2D // Current acceleration
-    has life: f64              // Remaining life in seconds
-    has max_life: f64          // Initial life (for age calculations)
-    has size: f64              // Particle size/radius
-    has color: RGBA            // Particle color with alpha
-    has rotation: f64          // Rotation angle in radians
-    has angular_velocity: f64  // Rotation speed
+    position: Point2D      // Current position
+    velocity: Vector2D     // Current velocity
+    acceleration: Vector2D // Current acceleration
+    life: f64              // Remaining life in seconds
+    max_life: f64          // Initial life (for age calculations)
+    size: f64              // Particle size/radius
+    color: RGBA            // Particle color with alpha
+    rotation: f64          // Rotation angle in radians
+    angular_velocity: f64  // Rotation speed
 
     fun age() -> f64 {
         return this.max_life - this.life
@@ -68,15 +68,15 @@ pub gen Particle {
 // ============================================================================
 
 pub gen ParticleState {
-    has positions: Vec<Point2D>
-    has velocities: Vec<Vector2D>
-    has accelerations: Vec<Vector2D>
-    has lives: Vec<f64>
-    has max_lives: Vec<f64>
-    has sizes: Vec<f64>
-    has colors: Vec<RGBA>
-    has rotations: Vec<f64>
-    has angular_velocities: Vec<f64>
+    positions: Vec<Point2D>
+    velocities: Vec<Vector2D>
+    accelerations: Vec<Vector2D>
+    lives: Vec<f64>
+    max_lives: Vec<f64>
+    sizes: Vec<f64>
+    colors: Vec<RGBA>
+    rotations: Vec<f64>
+    angular_velocities: Vec<f64>
 
     fun count() -> u64 {
         return this.positions.length

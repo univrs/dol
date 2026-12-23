@@ -1,7 +1,4 @@
 gen hello.world {
-  message has content
-  message has sender
-  message has timestamp
 }
 
 docs {
@@ -13,4 +10,8 @@ docs {
   - gen <domain>.<name> declares a new gen
   - <entity> has <property> declares properties
   - docs explains the intent and usage
+
+  message has content
+  message has sender
+  message has timestamp
 }

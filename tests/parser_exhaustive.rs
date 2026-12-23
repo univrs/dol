@@ -366,8 +366,8 @@ mod decl {
     #[test]
     fn gene_with_fields() {
         let input = r#"gene Container {
-            has id: UInt64
-            has name: String
+            id: UInt64
+            name: String
         }"#;
         let _result = Parser::new(input).parse_file();
     }
@@ -376,8 +376,11 @@ mod decl {
     fn gene_with_constraint() {
         let input = r#"gene Positive {
             type: Int64
-            constraint positive { this.value > 0 }
-        }"#;
+        }
+
+docs {
+  constraint positive { this.value > 0 }
+}"#;
         let _result = Parser::new(input).parse_file();
     }
 
@@ -702,10 +705,10 @@ mod decl_extended {
     #[test]
     fn gene_with_multiple_fields() {
         let input = r#"gene MultiField {
-            has a: Int64
-            has b: String
-            has c: Bool
-            has d: Float64
+            a: Int64
+            b: String
+            c: Bool
+            d: Float64
         }"#;
         let _result = Parser::new(input).parse_file();
     }
@@ -729,8 +732,8 @@ mod decl_extended {
     #[test]
     fn gene_with_default_values() {
         let input = r#"gene WithDefaults {
-            has count: Int64 = 0
-            has name: String = "default"
+            count: Int64 = 0
+            name: String = "default"
         }"#;
         let _result = Parser::new(input).parse_file();
     }
@@ -738,8 +741,8 @@ mod decl_extended {
     #[test]
     fn system_with_components() {
         let input = r#"system MySystem {
-            has processor: Processor
-            has scheduler: Scheduler
+            processor: Processor
+            scheduler: Scheduler
         }"#;
         let _result = Parser::new(input).parse_file();
     }
@@ -748,10 +751,13 @@ mod decl_extended {
     fn constraint_with_complex_body() {
         let input = r#"gene Positive {
             type: Int64
-            constraint positive {
-                this.value > 0 && this.value < 100
-            }
-        }"#;
+        }
+
+docs {
+  constraint positive {
+  this.value > 0 && this.value < 100
+  }
+}"#;
         let _result = Parser::new(input).parse_file();
     }
 

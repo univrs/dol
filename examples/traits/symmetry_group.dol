@@ -3,26 +3,21 @@ trait gdl.symmetry_group {
   uses gdl.algebraic_structure
 
   // Core group operations
-  symmetry_group has identity
-  symmetry_group has compose
-  symmetry_group has inverse
-  symmetry_group has act
 
   // Operation signatures
-  identity is nullary
-  compose is binary
-  inverse is unary
-  act is binary
+  fun is_nullary() -> bool
+  fun is_binary() -> bool
+  fun is_unary() -> bool
 
   // Algebraic properties (group laws)
-  composition is associative
-  identity is left_neutral
-  identity is right_neutral
-  inverse is left_inverse
-  inverse is right_inverse
+  fun is_associative() -> bool
+  fun is_left_neutral() -> bool
+  fun is_right_neutral() -> bool
+  fun is_left_inverse() -> bool
+  fun is_right_inverse() -> bool
 
   // Group action properties
-  action is equivariant
+  fun is_equivariant() -> bool
 }
 
 docs {
@@ -71,4 +66,9 @@ docs {
   - GDL Blueprint Section 2: "The Symmetry Pillar"
   - Bronstein et al., "Geometric Deep Learning: Grids, Groups, Graphs,
     Geodesics, and Gauges" (2021)
+
+  symmetry_group has identity
+  symmetry_group has compose
+  symmetry_group has inverse
+  symmetry_group has act
 }

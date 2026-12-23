@@ -8,8 +8,8 @@
 use dol_test::generators::*;
 use dol_test::properties::*;
 use dol_test::TestResult;
-use proptest::prelude::*;
 use proptest::collection::vec;
+use proptest::prelude::*;
 use std::collections::{HashMap, HashSet};
 
 /// A collaborative chat message with CRDT semantics
@@ -116,14 +116,22 @@ impl Mergeable for ChatMessage {
 impl Operable<CrdtOperation> for ChatMessage {
     fn apply(&mut self, op: CrdtOperation) -> TestResult<()> {
         match op {
-            CrdtOperation::ImmutableSet { value, timestamp, actor } => {
+            CrdtOperation::ImmutableSet {
+                value,
+                timestamp,
+                actor,
+            } => {
                 if self.id.is_none() {
                     self.id = Some(value);
                     self.id_timestamp = timestamp;
                     self.id_actor = actor;
                 }
             }
-            CrdtOperation::LwwWrite { value, timestamp, actor } => {
+            CrdtOperation::LwwWrite {
+                value,
+                timestamp,
+                actor,
+            } => {
                 if timestamp > self.content_timestamp
                     || (timestamp == self.content_timestamp && actor > self.content_actor)
                 {
@@ -138,7 +146,10 @@ impl Operable<CrdtOperation> for ChatMessage {
                     .or_insert_with(HashSet::new)
                     .insert(tag);
             }
-            CrdtOperation::OrSetRemove { element, observed_tags } => {
+            CrdtOperation::OrSetRemove {
+                element,
+                observed_tags,
+            } => {
                 self.reaction_tombstones.extend(observed_tags.clone());
                 if let Some(tags) = self.reactions.get_mut(&element) {
                     tags.retain(|tag| !self.reaction_tombstones.contains(tag));

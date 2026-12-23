@@ -175,18 +175,13 @@ pub fn generate_gen_interface(gen: &Gen, options: &WitOptions) -> Result<String,
     let fields = extract_fields(gen);
 
     // Track if we have any CRDT fields
-    let has_crdt_fields = fields
-        .iter()
-        .any(|field| field.crdt_annotation.is_some());
+    let has_crdt_fields = fields.iter().any(|field| field.crdt_annotation.is_some());
 
     // Generate field declarations
     for field in &fields {
         // Add comment for CRDT strategy if present
         if let Some(crdt_ann) = &field.crdt_annotation {
-            output.push_str(&format!(
-                "    /// @crdt({})\n",
-                crdt_ann.strategy.as_str()
-            ));
+            output.push_str(&format!("    /// @crdt({})\n", crdt_ann.strategy.as_str()));
         }
 
         let field_name = type_mapper::to_wit_field_name(&field.name);

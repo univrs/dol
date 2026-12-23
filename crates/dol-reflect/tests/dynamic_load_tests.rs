@@ -13,8 +13,8 @@ async fn test_load_single_file_async() {
 
     let content = r#"
 gen test.user {
-  user has id: String
-  user has name: String
+  id: String
+  name: String
 }
 
 exegesis { Test user }
@@ -42,7 +42,7 @@ async fn test_load_directory_recursive() {
     // Create files in root
     tokio::fs::write(
         temp_dir.path().join("schema1.dol"),
-        "gen test1.gen { test1 has field: String } exegesis { Test }",
+        "gen test1.gen { field: String } exegesis { Test }",
     )
     .await
     .unwrap();
@@ -50,7 +50,7 @@ async fn test_load_directory_recursive() {
     // Create files in subdirectory
     tokio::fs::write(
         subdir.join("schema2.dol"),
-        "gen test2.gen { test2 has field: String } exegesis { Test }",
+        "gen test2.gen { field: String } exegesis { Test }",
     )
     .await
     .unwrap();
@@ -75,7 +75,7 @@ async fn test_load_directory_non_recursive() {
     // Create files in root
     tokio::fs::write(
         temp_dir.path().join("schema1.dol"),
-        "gen test1.gen { test1 has field: String } exegesis { Test }",
+        "gen test1.gen { field: String } exegesis { Test }",
     )
     .await
     .unwrap();
@@ -83,7 +83,7 @@ async fn test_load_directory_non_recursive() {
     // Create files in subdirectory (should be ignored)
     tokio::fs::write(
         subdir.join("schema2.dol"),
-        "gen test2.gen { test2 has field: String } exegesis { Test }",
+        "gen test2.gen { field: String } exegesis { Test }",
     )
     .await
     .unwrap();
@@ -113,7 +113,7 @@ async fn test_reload_modified_file() {
     // Write initial version
     let content_v1 = r#"
 gen test.gen {
-  test has field1: String
+  field1: String
 }
 
 exegesis { Version 1 }
@@ -137,9 +137,9 @@ exegesis { Version 1 }
     // Write modified version
     let content_v2 = r#"
 gen test.gen {
-  test has field1: String
-  test has field2: Int32
-  test has field3: Bool
+  field1: String
+  field2: Int32
+  field3: Bool
 }
 
 exegesis { Version 2 }
@@ -164,10 +164,10 @@ async fn test_version_tracking() {
     let file1 = temp_dir.path().join("schema1.dol");
     let file2 = temp_dir.path().join("schema2.dol");
 
-    tokio::fs::write(&file1, "gen test1.gen { test1 has field: String } exegesis { Test }")
+    tokio::fs::write(&file1, "gen test1.gen { field: String } exegesis { Test }")
         .await
         .unwrap();
-    tokio::fs::write(&file2, "gen test2.gen { test2 has field: String } exegesis { Test }")
+    tokio::fs::write(&file2, "gen test2.gen { field: String } exegesis { Test }")
         .await
         .unwrap();
 
@@ -186,9 +186,12 @@ async fn test_clear_loader() {
     let temp_dir = TempDir::new().unwrap();
     let file_path = temp_dir.path().join("schema.dol");
 
-    tokio::fs::write(&file_path, "gen test.gen { test has field: String } exegesis { Test }")
-        .await
-        .unwrap();
+    tokio::fs::write(
+        &file_path,
+        "gen test.gen { field: String } exegesis { Test }",
+    )
+    .await
+    .unwrap();
 
     let mut loader = SchemaLoader::new();
     loader.load_file(&file_path).await.unwrap();
@@ -226,16 +229,13 @@ async fn test_file_watcher_create() {
     let temp_dir = TempDir::new().unwrap();
 
     let mut loader = SchemaLoader::new();
-    let (watcher, mut rx) = loader
-        .watch_directory(temp_dir.path())
-        .await
-        .unwrap();
+    let (watcher, mut rx) = loader.watch_directory(temp_dir.path()).await.unwrap();
 
     // Create a new file
     let file_path = temp_dir.path().join("new.dol");
     tokio::fs::write(
         &file_path,
-        "gen new.gen { new has field: String } exegesis { Test }",
+        "gen new.gen { field: String } exegesis { Test }",
     )
     .await
     .unwrap();
@@ -267,7 +267,7 @@ async fn test_hot_reload_workflow() {
         r#"
 gen counter {
   @crdt(pn_counter)
-  counter has value: Int32 = 0
+  value: Int32 = 0
 }
 
 exegesis { Counter version 1 }
@@ -295,10 +295,10 @@ exegesis { Counter version 1 }
         r#"
 gen counter {
   @crdt(pn_counter)
-  counter has value: Int32 = 0
+  value: Int32 = 0
 
   @crdt(lww)
-  counter has name: String = "default"
+  name: String = "default"
 }
 
 exegesis { Counter version 2 with name field }
@@ -328,10 +328,7 @@ async fn test_concurrent_loads() {
     // Create multiple files
     for i in 0..10 {
         let file_path = temp_dir.path().join(format!("schema{}.dol", i));
-        let content = format!(
-            "gen test{}.gen {{ test{} has field: String }} exegesis {{ Test }}",
-            i, i
-        );
+        let content = format!("gen test{}.gen {{ field: String }} exegesis {{ Test }}", i);
         tokio::fs::write(&file_path, content).await.unwrap();
     }
 
@@ -364,7 +361,7 @@ async fn test_load_with_validation() {
         &file_path,
         r#"
 gen valid.gen {
-  valid has field: String
+  field: String
 }
 
 exegesis { Valid schema }

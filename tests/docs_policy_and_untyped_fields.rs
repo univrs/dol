@@ -1,80 +1,72 @@
-//! Docs policy and untyped fields (approved 2026-12-23).
+//! Docs policy and untyped fields (approved 2026-12-23; errors from 0.9).
 //!
 //! * A `gen`, `trait`, `rule`, `system` or `evo` must have a `docs` block:
-//!   one warning now, an error in 0.9. A `fun` or `const` may have docs; it
-//!   is never warned about missing them.
-//! * The Rust generator never invents a type for an untyped field.
+//!   a validation error. A `fun` or `const` may have docs; it is never
+//!   flagged for missing them.
+//! * A field always has a type: the untyped `has` forms do not parse, so no
+//!   generator ever has to invent one.
 
-use metadol::ast::Declaration;
-use metadol::codegen::RustCodegen;
+use metadol::error::ValidationError;
 
-fn docs_warnings(src: &str) -> Vec<(String, String)> {
+/// The missing-docs errors of every declaration in `src`.
+fn docs_errors(src: &str) -> Vec<(String, String)> {
     let file = metadol::parse_dol_file(src).unwrap_or_else(|e| panic!("{e}"));
     file.declarations
         .iter()
         .flat_map(|d| {
             metadol::validate(d)
-                .warnings
+                .errors
                 .iter()
-                .map(|w| w.to_string())
-                .filter(|w| w.contains("docs") || w.contains("exegesis"))
-                .map(|w| (d.name().to_string(), w))
+                .filter(|e| matches!(e, ValidationError::MissingDocs { .. }))
+                .map(|e| (d.name().to_string(), e.to_string()))
                 .collect::<Vec<_>>()
         })
         .collect()
 }
 
 #[test]
-fn an_ontology_declaration_without_docs_gets_one_warning() {
-    for src in [
-        "gen G {\n    n: i64\n}\n",
-        "trait t.t {\n    uses G\n}\n",
-        "rule r {\n    n never negative\n}\n",
+fn an_ontology_declaration_without_docs_is_an_error() {
+    for (src, kind) in [
+        ("gen G {\n    n: i64\n}\n", "gen `G`"),
+        ("trait t.t {\n    uses G\n}\n", "trait `t.t`"),
+        ("rule r {\n    holds { true }\n}\n", "rule `r`"),
+        ("system s @ 1.0.0 {\n    uses G\n}\n", "system `s`"),
+        ("evo e @ 0.0.2 > 0.0.1 {\n    adds n: i64\n}\n", "evo `e`"),
     ] {
-        let w = docs_warnings(src);
-        assert_eq!(w.len(), 1, "{src}\n{w:?}");
-        assert!(w[0].1.contains("no docs block"), "{w:?}");
-        assert!(w[0].1.contains("error in 0.9"), "{w:?}");
+        let e = docs_errors(src);
+        assert_eq!(e.len(), 1, "{src}\n{e:?}");
+        assert!(e[0].1.contains(kind), "{e:?}");
+        assert!(e[0].1.contains("has no docs block"), "{e:?}");
     }
 }
 
 #[test]
 fn a_function_or_const_needs_no_docs() {
-    let w = docs_warnings(
+    let e = docs_errors(
         "gen Message {\n    content: string\n}\n\ndocs {\n    A message: what it says.\n}\n\nfun main() -> string {\n    let m = Message { content: \"hi\" }\n    m.content\n}\n\nconst LIMIT: i64 = 5\n",
     );
-    assert!(w.is_empty(), "{w:?}");
+    assert!(e.is_empty(), "{e:?}");
 }
 
-/// Short (but present) docs still get the short-docs warning.
+/// Short (but present) docs are a warning, not an error.
 #[test]
-fn short_docs_are_still_flagged() {
-    let w = docs_warnings("gen G {\n    n: i64\n}\n\ndocs {\n    A G.\n}\n");
-    assert_eq!(w.len(), 1, "{w:?}");
-    assert!(w[0].1.contains("unusually short"), "{w:?}");
+fn short_docs_are_a_warning() {
+    let file = metadol::parse_dol_file("gen G {\n    n: i64\n}\n\ndocs {\n    A G.\n}\n").unwrap();
+    let result = metadol::validate(&file.declarations[0]);
+    assert!(result.is_valid(), "{:?}", result.errors);
+    assert!(result
+        .warnings
+        .iter()
+        .any(|w| w.to_string().contains("unusually short")));
 }
 
-fn gen_rust(src: &str) -> String {
-    let file = metadol::parse_dol_file(src).unwrap_or_else(|e| panic!("{e}"));
-    let Some(d @ Declaration::Gene(_)) = file.declarations.first() else {
-        panic!("not a gen")
-    };
-    RustCodegen::generate(d)
-}
-
-/// Negative oracle: an untyped field never becomes a `String` (or any type).
-/// The generated Rust fails to compile, naming the field and the fix.
+/// Negative oracle: an untyped field never reaches a generator.
 #[test]
-fn an_untyped_field_is_a_compile_error_not_a_string() {
-    let code = gen_rust(
+fn an_untyped_field_does_not_parse() {
+    let err = metadol::parse_dol_file(
         "gen hello.world {\n    message has content\n    sender: string\n}\n\ndocs {\n    D.\n}\n",
-    );
-    assert!(
-        code.contains(
-            "compile_error!(\"DOL field `content` has no type; declare it as `content: <type>`\");"
-        ),
-        "{code}"
-    );
-    assert!(!code.contains("content: String"), "{code}");
-    assert!(code.contains("pub sender: String"), "{code}");
+    )
+    .expect_err("an untyped field")
+    .to_string();
+    assert!(err.contains("Declare a field `content: <type>`"), "{err}");
 }

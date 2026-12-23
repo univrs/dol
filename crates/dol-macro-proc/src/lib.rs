@@ -55,16 +55,16 @@
 // Note: proc-macro crates cannot export public modules or items
 // except for proc-macro functions themselves
 mod ast_util;
+mod attribute;
 mod codegen;
 mod derive;
-mod attribute;
-mod function;
 mod error;
+mod function;
 
 #[cfg(test)]
 mod tests {
-    use crate::derive::derive_debug;
     use crate::attribute::attribute_cached;
+    use crate::derive::derive_debug;
 
     #[test]
     fn test_basic_imports() {

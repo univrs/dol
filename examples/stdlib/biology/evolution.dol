@@ -8,18 +8,12 @@ use biology.types.{ GeoTime, Generation }
 
 /// Genetic trait (simplified)
 pub gen Trait {
-  has name: string
-  has value: f64
-  has heritability: f64
-  has mutation_rate: f64
+  name: string
+  value: f64
+  heritability: f64
+  mutation_rate: f64
 
-  rule heritability_bounds {
-    this.heritability >= 0.0 && this.heritability <= 1.0
-  }
 
-  rule mutation_rate_bounds {
-    this.mutation_rate >= 0.0 && this.mutation_rate <= 1.0
-  }
 
   fun inherit(parent_value: f64) -> Trait {
     inherited = parent_value * this.heritability
@@ -41,6 +35,13 @@ pub gen Trait {
   docs {
     A heritable trait subject to mutation.
     Heritability determines parent-offspring correlation.
+
+  rule heritability_bounds {
+  this.heritability >= 0.0 && this.heritability <= 1.0
+  }
+  rule mutation_rate_bounds {
+  this.mutation_rate >= 0.0 && this.mutation_rate <= 1.0
+  }
   }
 }
 

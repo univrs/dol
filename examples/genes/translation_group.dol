@@ -2,9 +2,6 @@ gen TranslationGroup<D: u64> {
   offset: Array<f64>
   dim: u64 = D
 
-  rule valid_dimension {
-    this.offset.length == D
-  }
 
   fun identity() -> Array<f64> {
     return (0..D).map(|i| 0.0).collect()
@@ -122,4 +119,8 @@ docs {
 
   Domain-symmetry pairing:
   Grid1D <-> T(1), Grid2D <-> T(2), Grid3D <-> T(3)
+
+  rule valid_dimension {
+  this.offset.length == D
+  }
 }

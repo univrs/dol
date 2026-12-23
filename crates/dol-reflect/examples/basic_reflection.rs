@@ -10,16 +10,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let schema = r#"
 gen user.profile {
   @crdt(immutable)
-  user has id: String
+  id: String
 
-  user has username: String = "anonymous"
+  username: String = "anonymous"
 
   @personal
   @crdt(lww)
-  user has email: String
+  email: String
 
   @crdt(pn_counter)
-  user has login_count: Int32 = 0
+  login_count: Int32 = 0
 }
 
 exegesis {
@@ -29,8 +29,8 @@ exegesis {
 trait user.authentication {
   uses user.profile
 
-  user is authenticated
-  user is authorized
+  fun is_authenticated() -> bool
+  fun is_authorized() -> bool
 }
 
 exegesis {

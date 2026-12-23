@@ -34,9 +34,9 @@ docs {
 }
 
 pub gen Vector3 {
-    has x: f64
-    has y: f64
-    has z: f64
+    x: f64
+    y: f64
+    z: f64
 }
 
 docs {
@@ -44,8 +44,8 @@ docs {
 }
 
 pub gen Vector2 {
-    has x: f64
-    has y: f64
+    x: f64
+    y: f64
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -57,9 +57,9 @@ docs {
 }
 
 pub gen Force {
-    has direction: Vector3
-    has magnitude: f64
-    has point_of_application: Vector3
+    direction: Vector3
+    magnitude: f64
+    point_of_application: Vector3
 }
 
 docs {
@@ -67,8 +67,8 @@ docs {
 }
 
 pub gen Torque {
-    has axis: Vector3
-    has magnitude: f64
+    axis: Vector3
+    magnitude: f64
 }
 
 docs {
@@ -76,9 +76,9 @@ docs {
 }
 
 pub gen Acceleration {
-    has ax: f64
-    has ay: f64
-    has az: f64
+    ax: f64
+    ay: f64
+    az: f64
 }
 
 docs {
@@ -86,9 +86,9 @@ docs {
 }
 
 pub gen AngularVelocity {
-    has omega_x: f64
-    has omega_y: f64
-    has omega_z: f64
+    omega_x: f64
+    omega_y: f64
+    omega_z: f64
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -100,12 +100,12 @@ docs {
 }
 
 pub gen RigidBody {
-    has mass: f64
-    has moment_of_inertia: f64
-    has center_of_mass: Vector3
-    has velocity: Vector3
-    has angular_velocity: AngularVelocity
-    has orientation: f64
+    mass: f64
+    moment_of_inertia: f64
+    center_of_mass: Vector3
+    velocity: Vector3
+    angular_velocity: AngularVelocity
+    orientation: f64
 }
 
 docs {
@@ -113,9 +113,9 @@ docs {
 }
 
 pub gen PointMass {
-    has mass: f64
-    has position: Vector3
-    has velocity: Vector3
+    mass: f64
+    position: Vector3
+    velocity: Vector3
 }
 
 docs {
@@ -123,11 +123,11 @@ docs {
 }
 
 pub gen Spring {
-    has stiffness: f64
-    has rest_length: f64
-    has damping: f64
-    has anchor1: Vector3
-    has anchor2: Vector3
+    stiffness: f64
+    rest_length: f64
+    damping: f64
+    anchor1: Vector3
+    anchor2: Vector3
 }
 
 docs {
@@ -135,10 +135,10 @@ docs {
 }
 
 pub gen CollisionResult {
-    has occurred: bool
-    has normal: Vector3
-    has penetration_depth: f64
-    has impulse: f64
+    occurred: bool
+    normal: Vector3
+    penetration_depth: f64
+    impulse: f64
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════

@@ -192,7 +192,7 @@ fn test_wasm_call_nonexistent_function() {
 fn test_wasm_compiler_error_message() {
     let source = r#"
 gene Counter {
-    has value: Int64
+    value: Int64
 }
 exegesis { A counter. }
 "#;
@@ -361,7 +361,7 @@ exegesis { Left-associative arithmetic. }
 fn test_compile_and_execute_gene_method_with_field_access() {
     let source = r#"
 gene Counter {
-    has value: Int64
+    value: Int64
 
     fun increment() -> Int64 {
         return value + 1
@@ -697,7 +697,7 @@ fn test_compile_gene_inheritance_layout() {
 module inheritance_test @ 0.1.0
 
 gene Animal {
-    has age: i64
+    age: i64
 
     fun get_age() -> i64 {
         return age
@@ -705,7 +705,7 @@ gene Animal {
 }
 
 gene Dog extends Animal {
-    has breed_id: i64
+    breed_id: i64
 
     fun bark_count() -> i64 {
         return age * 2
@@ -746,11 +746,11 @@ fn test_compile_gene_inheritance_child_access_parent_field() {
 module inheritance_test @ 0.1.0
 
 gene Animal {
-    has age: i64
+    age: i64
 }
 
 gene Dog extends Animal {
-    has breed_id: i64
+    breed_id: i64
 
     fun bark_count() -> i64 {
         return age * 2
@@ -787,7 +787,7 @@ fn test_compile_gene_inheritance_reverse_order() {
 module inheritance_test @ 0.1.0
 
 gene Dog extends Animal {
-    has breed_id: i64
+    breed_id: i64
 
     fun get_breed() -> i64 {
         return breed_id
@@ -795,7 +795,7 @@ gene Dog extends Animal {
 }
 
 gene Animal {
-    has age: i64
+    age: i64
 
     fun get_age() -> i64 {
         return age
@@ -824,11 +824,11 @@ fn test_wasm_compilation_performance() {
 
     let source = r#"
 gene LargeGene {
-    has field1: Int64
-    has field2: Int64
-    has field3: Int64
-    has field4: Int64
-    has field5: Int64
+    field1: Int64
+    field2: Int64
+    field3: Int64
+    field4: Int64
+    field5: Int64
 
     fun method1() -> Int64 { return field1 }
     fun method2() -> Int64 { return field2 }
@@ -2897,8 +2897,8 @@ fn test_gene_constructor_export() {
     let source = r#"
         /// A 2D point gene
         gene Point {
-            has x: Int64
-            has y: Int64
+            x: Int64
+            y: Int64
         }
 
         /// Function that uses a Point
@@ -2940,8 +2940,8 @@ fn test_gene_constructor_with_floats() {
     let source = r#"
         /// A 2D vector with float components
         gene Vector2D {
-            has dx: Float64
-            has dy: Float64
+            dx: Float64
+            dy: Float64
         }
 
         /// Create and use a vector
@@ -2988,15 +2988,15 @@ fn test_multiple_gene_constructors() {
     let source = r#"
         /// A 2D point
         gene Point {
-            has x: Int64
-            has y: Int64
+            x: Int64
+            y: Int64
         }
 
         /// A 3D point
         gene Point3D {
-            has x: Int64
-            has y: Int64
-            has z: Int64
+            x: Int64
+            y: Int64
+            z: Int64
         }
 
         /// Sum coordinates of both points
@@ -3114,7 +3114,7 @@ fun sum_to(n: Int64) -> Int64 {
 module counters @ 1.0.0
 
 gen Counter {
-    has count: i64
+    count: i64
 
     fun doubled() -> i64 {
         return count * 2
@@ -3291,7 +3291,7 @@ fun f(x: i64) -> f64 {
         let source = format!(
             r#"
 module p @ 0.1.0
-gen Point {{ has x: i64  has y: i64 }}
+gen Point {{ x: i64  y: i64 }}
 fun make() -> i64 {{
     let s: string = "{big}"
     let p = Point {{ x: 7, y: 9 }}
@@ -3951,7 +3951,7 @@ fun pick(c: i64, a: i64, b: i64) -> i64 {
     fn gene_methods_stay_on_ast_emitter() {
         let source = r#"
 gen Counter {
-    has value: i64
+    value: i64
 
     fun get() -> i64 {
         return value
@@ -4298,7 +4298,7 @@ mod allocation_failure {
 
     #[test]
     fn gene_constructor_traps_on_exhaustion_without_writing_address_zero() {
-        let src = "gen Point { has x: i64\n has y: i64 }\n\
+        let src = "gen Point { x: i64\n y: i64 }\n\
                    sex fun host_log(level: i64, msg: string) -> i64\n\
                    sex fun hello() -> i64 { return host_log(1, \"static string data\") }";
         let (mut s, i) = instantiate_with_string(src);
@@ -4318,7 +4318,7 @@ mod allocation_failure {
 
     #[test]
     fn struct_literal_traps_on_exhaustion_without_writing_address_zero() {
-        let src = "gen Point { has x: i64\n has y: i64 }\n\
+        let src = "gen Point { x: i64\n y: i64 }\n\
                    sex fun host_log(level: i64, msg: string) -> i64\n\
                    sex fun hello() -> i64 { return host_log(1, \"static string data\") }\n\
                    fun f() -> i64 { let p = Point { x: -1, y: -1 }\n return p.x }";
@@ -4447,7 +4447,7 @@ sex fun count() -> i64 { return COUNT }
     /// why the HIR emitter could not take the method.
     #[test]
     fn gene_method_with_i32_is_refused_until_methods_use_hir() {
-        let src = "gen Acc { has total: i64\n fun add(n: i32) -> i32 { return (total + n as i64) as i32 } }\n";
+        let src = "gen Acc { total: i64\n fun add(n: i32) -> i32 { return (total + n as i64) as i32 } }\n";
         let file = parse_dol_file(src).expect("parse");
         let err = WasmCompiler::new()
             .compile_file(&file)
@@ -4828,7 +4828,7 @@ mod output_validation {
     /// B6 (a trailing if/else whose branches both `return`) on the AST
     /// emitter, which always handles gene methods.
     const IF_ELSE_RETURN: &str =
-        "gen A {\n has v: i64\n fun pick(c: bool) -> i64 {\n if c { return 1 } else { return 2 }\n }\n}\n";
+        "gen A {\n v: i64\n fun pick(c: bool) -> i64 {\n if c { return 1 } else { return 2 }\n }\n}\n";
 
     #[test]
     fn compile_file_rejects_an_invalid_module() {
@@ -5429,7 +5429,7 @@ mod one_emitter {
     /// Gene methods still use the AST emitter.
     #[test]
     fn gene_methods_short_circuit() {
-        let source = "gen A {\n has v: i64\n fun f(x: i64) -> i64 {\n if x != 0 && 10 / x > 1 { return 1 }\n if x == 0 || 10 / x > 5 { return 2 }\n return 0\n }\n}\n";
+        let source = "gen A {\n v: i64\n fun f(x: i64) -> i64 {\n if x != 0 && 10 / x > 1 { return 1 }\n if x == 0 || 10 / x > 5 { return 2 }\n return 0\n }\n}\n";
         let wasm = WasmCompiler::new()
             .compile_file(&parse_dol_file(source).unwrap())
             .unwrap();
@@ -5448,7 +5448,7 @@ mod one_emitter {
     /// The compiler says which functions fell back to the AST emitter and why.
     #[test]
     fn fallbacks_are_reported_with_a_reason() {
-        let source = "gen A {\n has v: i64\n fun get() -> i64 {\n return v\n }\n}\nfun f() -> i64 {\n let a = A { v: 1 }\n return a.v\n}\nfun g(x: i64) -> i64 {\n return x\n}\n";
+        let source = "gen A {\n v: i64\n fun get() -> i64 {\n return v\n }\n}\nfun f() -> i64 {\n let a = A { v: 1 }\n return a.v\n}\nfun g(x: i64) -> i64 {\n return x\n}\n";
         let mut compiler = WasmCompiler::new();
         compiler
             .compile_file(&parse_dol_file(source).unwrap())
@@ -5494,11 +5494,11 @@ mod one_emitter {
             ("fun f() -> bool { true + true }", "boolean"),
             ("fun f(a: i64) -> bool { (a < 1) + (a < 2) }", "boolean"),
             (
-                "gen A {\n has v: i64\n fun m() -> string { \"a\" + \"b\" }\n}\n",
+                "gen A {\n v: i64\n fun m() -> string { \"a\" + \"b\" }\n}\n",
                 "text",
             ),
             (
-                "gen A {\n has s: string\n fun m() -> string { s + \"b\" }\n}\n",
+                "gen A {\n s: string\n fun m() -> string { s + \"b\" }\n}\n",
                 "text",
             ),
         ] {
@@ -5517,7 +5517,7 @@ mod one_emitter {
         for body in [
             r#"fun f() -> bool { "a" == "b" }"#,
             "fun f() -> bool { true && false }",
-            "gen A {\n has v: i64\n has w: i64\n fun m() -> bool { v + w < w }\n}\n",
+            "gen A {\n v: i64\n w: i64\n fun m() -> bool { v + w < w }\n}\n",
         ] {
             let result = WasmCompiler::new().compile_file(&parse_dol_file(body).unwrap());
             assert!(result.is_ok(), "{body}: {}", result.unwrap_err().message);
@@ -5534,7 +5534,7 @@ mod one_emitter {
             ("_ => 1, 0 => 2", "after `_`"),
         ] {
             let source = format!(
-                "gen A {{\n has v: i64\n fun c(n: i64) -> i64 {{\n match n {{ {arms} }}\n }}\n}}\n"
+                "gen A {{\n v: i64\n fun c(n: i64) -> i64 {{\n match n {{ {arms} }}\n }}\n}}\n"
             );
             let result = WasmCompiler::new().compile_file(&parse_dol_file(&source).unwrap());
             let err = result.map(|_| ()).expect_err(arms);
@@ -5739,8 +5739,8 @@ mod records {
 
     const SRC: &str = r#"
 gen Point {
-    has x: i64
-    has y: i64
+    x: i64
+    y: i64
 }
 
 docs {
@@ -5748,9 +5748,9 @@ docs {
 }
 
 gen Reading {
-    has count: u64
-    has level: f64
-    has ok: bool
+    count: u64
+    level: f64
+    ok: bool
 }
 
 docs {
@@ -5867,7 +5867,7 @@ fun reading() -> f64 {
             ("let p = Point { x: 1, y: 2 }\n    return p.z", "no field"),
         ] {
             let src = format!(
-                "gen Point {{\n    has x: i64\n    has y: i64\n}}\n\ndocs {{\n    A point.\n}}\n\nfun f() -> i64 {{\n    {body}\n}}\n"
+                "gen Point {{\n    x: i64\n    y: i64\n}}\n\ndocs {{\n    A point.\n}}\n\nfun f() -> i64 {{\n    {body}\n}}\n"
             );
             let file = parse_dol_file(&src).expect("parse");
             let mut c = WasmCompiler::new();
@@ -6051,8 +6051,8 @@ mod maps {
 
     const SRC: &str = r#"
 gen Pt {
-    has x: i64
-    has y: i64
+    x: i64
+    y: i64
 }
 
 docs {
@@ -6157,8 +6157,8 @@ fun churn(seed: i64, steps: i64) -> i64 {
     return h
 }
 gen Bag {
-    has items: Map<i64, i64>
-    has n: i64
+    items: Map<i64, i64>
+    n: i64
 }
 
 docs {

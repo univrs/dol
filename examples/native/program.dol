@@ -10,9 +10,17 @@ gen Vector2D {
     y: f64
 }
 
+docs {
+    A two-dimensional vector of doubles.
+}
+
 gen Stats {
     count: i64
     total: i64
+}
+
+docs {
+    A count of values and their total.
 }
 
 // === Pure Functions ===

@@ -19,13 +19,13 @@
 //! let source = r#"
 //! gen ChatMessage {
 //!   @crdt(immutable)
-//!   message has id: String
+//!   id: String
 //!
 //!   @crdt(peritext)
-//!   message has content: String
+//!   content: String
 //!
 //!   @crdt(or_set)
-//!   message has reactions: Set<String>
+//!   reactions: Set<String>
 //! }
 //!
 //! exegesis {
@@ -196,11 +196,10 @@ fn generate_standard_struct(gen: &Gen, options: &CodegenOptions) -> Result<Strin
         .iter()
         .map(|field| {
             let field_name = dol::codegen::to_snake_case(&field.name);
-            let field_ident = syn::parse_str::<syn::Ident>(&field_name)
-                .expect("Valid field identifier");
+            let field_ident =
+                syn::parse_str::<syn::Ident>(&field_name).expect("Valid field identifier");
             let field_type = type_mapper::map_type_expr(&field.type_);
-            let field_type_tokens = syn::parse_str::<syn::Type>(&field_type)
-                .expect("Valid type");
+            let field_type_tokens = syn::parse_str::<syn::Type>(&field_type).expect("Valid type");
 
             quote! {
                 pub #field_ident: #field_type_tokens
@@ -238,4 +237,3 @@ fn extract_fields(gen: &Gen) -> Vec<&dol::ast::HasField> {
         })
         .collect()
 }
-

@@ -10,8 +10,8 @@
 use crate::{CodegenContext, CodegenError, Result};
 use dol::ast::{
     BinaryOp, Block, CrdtAnnotation, CrdtOption, CrdtStrategy, Declaration, DolFile, Expr,
-    FunctionDecl, Gen, HasField, Literal, ModuleDecl, Mutability, Pattern, Purity, Span,
-    Statement, Stmt, Trait, Type, TypeExpr, UseDecl, Visibility,
+    FunctionDecl, Gen, HasField, Literal, ModuleDecl, Mutability, Pattern, Purity, Span, Statement,
+    Stmt, Trait, Type, TypeExpr, UseDecl, Visibility,
 };
 use std::collections::HashMap;
 
@@ -169,7 +169,10 @@ impl TypeInferenceVisitor {
                     })
                 }
             },
-            TypeExpr::Function { params, return_type } => {
+            TypeExpr::Function {
+                params,
+                return_type,
+            } => {
                 let param_types = params
                     .iter()
                     .map(|p| self.infer_type(p))

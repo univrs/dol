@@ -34,21 +34,15 @@ pub gen TrophicRole {
 
 /// Species in an ecosystem
 pub gen Species {
-  has id: u64
-  has name: string
-  has role: TrophicRole
-  has population: u64
-  has birth_rate: f64
-  has death_rate: f64
-  has carrying_capacity: u64
+  id: u64
+  name: string
+  role: TrophicRole
+  population: u64
+  birth_rate: f64
+  death_rate: f64
+  carrying_capacity: u64
 
-  rule positive_rates {
-    this.birth_rate >= 0.0 && this.death_rate >= 0.0
-  }
 
-  rule population_non_negative {
-    this.population >= 0
-  }
 
   fun growth_rate() -> f64 {
     r = this.birth_rate - this.death_rate
@@ -60,21 +54,24 @@ pub gen Species {
   docs {
     A species in the ecosystem with population dynamics.
     Growth follows logistic model with carrying capacity.
+
+  rule positive_rates {
+  this.birth_rate >= 0.0 && this.death_rate >= 0.0
+  }
+  rule population_non_negative {
+  this.population >= 0
+  }
   }
 }
 
 /// Interaction between species
 pub gen Interaction {
-  has predator: u64
-  has prey: u64
-  has attack_rate: f64
-  has handling_time: f64
-  has conversion_efficiency: f64
+  predator: u64
+  prey: u64
+  attack_rate: f64
+  handling_time: f64
+  conversion_efficiency: f64
 
-  rule efficiency_bounds {
-    this.conversion_efficiency > 0.0 &&
-    this.conversion_efficiency <= 1.0
-  }
 
   fun predation_rate(prey_density: f64) -> f64 {
     return (this.attack_rate * prey_density) /
@@ -84,6 +81,11 @@ pub gen Interaction {
   docs {
     Predator-prey interaction with Holling Type II
     functional response (includes handling time saturation).
+
+  rule efficiency_bounds {
+  this.conversion_efficiency > 0.0 &&
+  this.conversion_efficiency <= 1.0
+  }
   }
 }
 

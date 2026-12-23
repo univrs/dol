@@ -6,8 +6,8 @@
 use dol_test::generators::*;
 use dol_test::properties::*;
 use dol_test::TestResult;
-use proptest::prelude::*;
 use proptest::collection::vec;
+use proptest::prelude::*;
 use std::collections::{HashMap, HashSet};
 
 // ============================================================================
@@ -67,7 +67,12 @@ impl Mergeable for ImmutableValue {
 
 impl Operable<CrdtOperation> for ImmutableValue {
     fn apply(&mut self, op: CrdtOperation) -> TestResult<()> {
-        if let CrdtOperation::ImmutableSet { value, timestamp, actor } = op {
+        if let CrdtOperation::ImmutableSet {
+            value,
+            timestamp,
+            actor,
+        } = op
+        {
             if self.value.is_none() {
                 self.value = Some(value);
                 self.timestamp = timestamp;
@@ -177,10 +182,13 @@ impl Mergeable for LwwValue {
 
 impl Operable<CrdtOperation> for LwwValue {
     fn apply(&mut self, op: CrdtOperation) -> TestResult<()> {
-        if let CrdtOperation::LwwWrite { value, timestamp, actor } = op {
-            if timestamp > self.timestamp
-                || (timestamp == self.timestamp && actor > self.actor)
-            {
+        if let CrdtOperation::LwwWrite {
+            value,
+            timestamp,
+            actor,
+        } = op
+        {
+            if timestamp > self.timestamp || (timestamp == self.timestamp && actor > self.actor) {
                 self.value = value;
                 self.timestamp = timestamp;
                 self.actor = actor;
@@ -297,7 +305,10 @@ impl Operable<CrdtOperation> for OrSet {
                     .or_insert_with(HashSet::new)
                     .insert(tag);
             }
-            CrdtOperation::OrSetRemove { element, observed_tags } => {
+            CrdtOperation::OrSetRemove {
+                element,
+                observed_tags,
+            } => {
                 self.tombstones.extend(observed_tags);
                 // Remove observed tags from element
                 if let Some(tags) = self.elements.get_mut(&element) {
