@@ -19,9 +19,9 @@ docs {
 }
 
 gen PrecisionConfig {
-    has epsilon: f64
-    has max_iterations: u32
-    has tolerance: f64
+    epsilon: f64
+    max_iterations: u32
+    tolerance: f64
 }
 
 docs {

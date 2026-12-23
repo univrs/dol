@@ -19,8 +19,8 @@ module spirit.orrery @ 0.1.0
 // ---- Components and records (shapes) --------------------------------------
 
 gen WorldPosA {
-  has sector: (i64, i64, i64)
-  has local: (i32, i32, i32)
+  sector: (i64, i64, i64)
+  local: (i32, i32, i32)
 }
 
 docs {
@@ -29,10 +29,10 @@ docs {
 }
 
 gen QuatA {
-  has x: i32
-  has y: i32
-  has z: i32
-  has w: i32
+  x: i32
+  y: i32
+  z: i32
+  w: i32
 }
 
 docs {
@@ -40,9 +40,9 @@ docs {
 }
 
 gen TransformA {
-  has pos: WorldPosA
-  has rot: QuatA
-  has scale: i32
+  pos: WorldPosA
+  rot: QuatA
+  scale: i32
 }
 
 docs {
@@ -50,10 +50,10 @@ docs {
 }
 
 gen Spatial {
-  has kind: u32
-  has local: TransformA
-  has spin_phase: u32
-  has spin_rate: i32
+  kind: u32
+  local: TransformA
+  spin_phase: u32
+  spin_rate: i32
 }
 
 docs {
@@ -63,12 +63,12 @@ docs {
 }
 
 gen Planet {
-  has orbit_m: i64
-  has period: i64
-  has radius_m: i32
-  has spin: i64
-  has incl: i64
-  has moons: Vec<(i64, i32, i64)>
+  orbit_m: i64
+  period: i64
+  radius_m: i32
+  spin: i64
+  incl: i64
+  moons: Vec<(i64, i32, i64)>
 }
 
 docs {
@@ -81,20 +81,20 @@ docs {
 // ---- Manifest -------------------------------------------------------------
 
 gen orrery.manifest {
-  has fixed_hz: u32 = 60
-  has max_catchup_steps: u32 = 4
-  has rng_seed_hex: string = "0DDE5EED00000005"
-  has bounds_raw: i32 = 65536
-  has gravity_raw: (i32, i32, i32) = (0, 0, 0)
-  has max_hierarchy_depth: u32 = 8
-  has exports: Vec<string> = [
+  fixed_hz: u32 = 60
+  max_catchup_steps: u32 = 4
+  rng_seed_hex: string = "0DDE5EED00000005"
+  bounds_raw: i32 = 65536
+  gravity_raw: (i32, i32, i32) = (0, 0, 0)
+  max_hierarchy_depth: u32 = 8
+  exports: Vec<string> = [
     "init", "tick", "frame", "state_hash_ptr", "world_tick",
     "snapshot", "snapshot_ptr", "scratch_ptr", "restore",
     "input_log_ptr", "input_log_len", "set_replay",
     "set_focus", "inspect", "inspect_ptr", "render_status", "world_id_ptr",
     "vcil_record_event"
   ]
-  has capabilities: Vec<string> = ["world_time", "world_input", "world_render"]
+  capabilities: Vec<string> = ["world_time", "world_input", "world_render"]
 }
 
 docs {
@@ -109,17 +109,17 @@ docs {
 }
 
 gen orrery.budgets {
-  has initial_wasm_pages: u32 = 16
-  has persistent_arena_bytes: u32 = 294912
-  has simulation_arena_bytes: u32 = 294912
-  has frame_arena_bytes: u32 = 81920
-  has max_entities: u32 = 1536
-  has max_components: u32 = 4608
-  has max_staged_effects: u32 = 1
-  has max_render_items: u32 = 1536
-  has max_lights: u32 = 4
-  has max_uploads_per_frame: u32 = 16
-  has max_fuel_per_tick: u64 = 8192
+  initial_wasm_pages: u32 = 16
+  persistent_arena_bytes: u32 = 294912
+  simulation_arena_bytes: u32 = 294912
+  frame_arena_bytes: u32 = 81920
+  max_entities: u32 = 1536
+  max_components: u32 = 4608
+  max_staged_effects: u32 = 1
+  max_render_items: u32 = 1536
+  max_lights: u32 = 4
+  max_uploads_per_frame: u32 = 16
+  max_fuel_per_tick: u64 = 8192
 }
 
 docs {
@@ -130,13 +130,13 @@ docs {
 // ---- Content --------------------------------------------------------------
 
 gen orrery.kinds {
-  has star: u32 = 1
-  has planet: u32 = 2
-  has moon: u32 = 3
-  has asteroid: u32 = 4
-  has avatar: u32 = 5
-  has ground: u32 = 6
-  has frame: u32 = 7
+  star: u32 = 1
+  planet: u32 = 2
+  moon: u32 = 3
+  asteroid: u32 = 4
+  avatar: u32 = 5
+  ground: u32 = 6
+  frame: u32 = 7
 }
 
 docs {
@@ -145,9 +145,9 @@ docs {
 }
 
 gen orrery.entities {
-  has ground: u32 = 0
-  has avatar: u32 = 1
-  has star: u32 = 2
+  ground: u32 = 0
+  avatar: u32 = 1
+  star: u32 = 2
 }
 
 docs {
@@ -156,8 +156,8 @@ docs {
 }
 
 gen orrery.avatar {
-  has walk_raw: i32 = 6554
-  has run_raw: i32 = 4 * walk_raw
+  walk_raw: i32 = 6554
+  run_raw: i32 = 4 * walk_raw
 }
 
 docs {
@@ -167,8 +167,8 @@ docs {
 }
 
 gen orrery.ground {
-  has centre_m: (i64, i64, i64) = (512, -20480, 70000)
-  has edge_m: i32 = 64
+  centre_m: (i64, i64, i64) = (512, -20480, 70000)
+  edge_m: i32 = 64
 }
 
 docs {
@@ -179,8 +179,8 @@ docs {
 }
 
 gen orrery.star {
-  has radius_m: i32 = 30000
-  has spin_period: i64 = 7200
+  radius_m: i32 = 30000
+  spin_period: i64 = 7200
 }
 
 docs {
@@ -188,7 +188,7 @@ docs {
 }
 
 gen orrery.catalogue {
-  has planets: Vec<Planet> = [
+  planets: Vec<Planet> = [
     Planet { orbit_m: 20000000, period: 3600, radius_m: 2500, spin: 1800, incl: 7, moons: [] },
     Planet { orbit_m: 45000000, period: 7200, radius_m: 6000, spin: -2400, incl: 34,
              moons: [(200000, 900, 900)] },
@@ -217,16 +217,16 @@ docs {
 }
 
 gen orrery.belt {
-  has inner_m: i64 = 220000000
-  has outer_m: i64 = 290000000
-  has incl: i64 = 20
-  has bands: u32 = 8
-  has asteroids_per_band: u32 = 125
-  has band_period: i64 = 26000
-  has band_period_step: i64 = 2500
-  has half_thickness_m: i64 = 1500000
-  has size_m: (i64, i64) = (150, 900)
-  has tumble_period: (i64, i64) = (240, 1200)
+  inner_m: i64 = 220000000
+  outer_m: i64 = 290000000
+  incl: i64 = 20
+  bands: u32 = 8
+  asteroids_per_band: u32 = 125
+  band_period: i64 = 26000
+  band_period_step: i64 = 2500
+  half_thickness_m: i64 = 1500000
+  size_m: (i64, i64) = (150, 900)
+  tumble_period: (i64, i64) = (240, 1200)
 }
 
 docs {
@@ -239,25 +239,25 @@ docs {
 }
 
 gen orrery.look {
-  has start_distance_m: f64 = 12.0
-  has sphere_subdivisions: u32 = 3
-  has rock_subdivisions: u32 = 1
-  has star_rgb: (u8, u8, u8) = (244, 215, 124)
-  has star_material: (u8, u8) = (0, 40)
-  has planet_rgb: (u8, u8, u8) = (60, 140, 140)
-  has planet_material: (u8, u8) = (16, 180)
-  has moon_rgb: (u8, u8, u8) = (243, 236, 216)
-  has moon_material: (u8, u8) = (0, 220)
-  has asteroid_rgb: (u8, u8, u8) = (185, 160, 108)
-  has asteroid_material: (u8, u8) = (32, 240)
-  has avatar_rgb: (u8, u8, u8) = (232, 194, 90)
-  has avatar_material: (u8, u8) = (64, 112)
-  has ground_rgb: (u8, u8, u8) = (20, 60, 60)
-  has ground_material: (u8, u8) = (0, 230)
-  has star_light_intensity: f32 = 1.0
-  has fill_rgb: (u8, u8, u8) = (243, 236, 216)
-  has fill_direction: (f32, f32, f32) = (-0.3, -1.0, -0.2)
-  has fill_intensity: f32 = 0.25
+  start_distance_m: f64 = 12.0
+  sphere_subdivisions: u32 = 3
+  rock_subdivisions: u32 = 1
+  star_rgb: (u8, u8, u8) = (244, 215, 124)
+  star_material: (u8, u8) = (0, 40)
+  planet_rgb: (u8, u8, u8) = (60, 140, 140)
+  planet_material: (u8, u8) = (16, 180)
+  moon_rgb: (u8, u8, u8) = (243, 236, 216)
+  moon_material: (u8, u8) = (0, 220)
+  asteroid_rgb: (u8, u8, u8) = (185, 160, 108)
+  asteroid_material: (u8, u8) = (32, 240)
+  avatar_rgb: (u8, u8, u8) = (232, 194, 90)
+  avatar_material: (u8, u8) = (64, 112)
+  ground_rgb: (u8, u8, u8) = (20, 60, 60)
+  ground_material: (u8, u8) = (0, 230)
+  star_light_intensity: f32 = 1.0
+  fill_rgb: (u8, u8, u8) = (243, 236, 216)
+  fill_direction: (f32, f32, f32) = (-0.3, -1.0, -0.2)
+  fill_intensity: f32 = 0.25
 }
 
 docs {

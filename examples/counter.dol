@@ -2,7 +2,7 @@
 // Mutation effects inferred automatically
 
 gen Counter {
-    has value: i64
+    value: i64
 
     fun get() -> i64 {
         return this.value

@@ -111,9 +111,9 @@ docs {
 }
 
 pub gen PhysicsResult<T> {
-    has value: Option<T>
-    has error: Option<string>
-    has warning: Option<string>
+    value: Option<T>
+    error: Option<string>
+    warning: Option<string>
 }
 
 docs {

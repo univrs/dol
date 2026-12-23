@@ -12,13 +12,13 @@ module gene_methods_test @ 0.1.0
 
 // Test 1: Simple gen with fields
 gen Point {
-    has x: i64
-    has y: i64
+    x: i64
+    y: i64
 }
 
 // Test 2: Gene with a method
 gen Counter {
-    has value: i64
+    value: i64
 
     fun get() -> i64 {
         return value
@@ -31,7 +31,7 @@ gen Counter {
 
 // Test 3: Gene with multiple methods
 gen Calculator {
-    has current: i64
+    current: i64
 
     fun add(n: i64) -> i64 {
         return current + n
@@ -52,8 +52,8 @@ gen Calculator {
 
 // Test 4: Gene with derived computation
 gen Rectangle {
-    has width: i64
-    has height: i64
+    width: i64
+    height: i64
 
     fun area() -> i64 {
         return width * height
@@ -68,8 +68,8 @@ gen Rectangle {
 
 // Test 5: Gene with float fields
 gen Vector2D {
-    has x: f64
-    has y: f64
+    x: f64
+    y: f64
 
     fun magnitude_squared() -> f64 {
         return x * x + y * y
@@ -82,7 +82,7 @@ gen Vector2D {
 
 // Test 6: Gene extending another gen (inheritance)
 gen Animal {
-    has age: i64
+    age: i64
 
     fun get_age() -> i64 {
         return age
@@ -90,7 +90,7 @@ gen Animal {
 }
 
 gen Dog extends Animal {
-    has breed_id: i64
+    breed_id: i64
 
     fun bark_count() -> i64 {
         return age * 2

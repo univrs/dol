@@ -6,10 +6,10 @@ use genes.grid.Grid
 use spells.grid_ops.set_cell
 
 pub gen Pattern {
-  has name: string
-  has cells: Vec<Position>
-  has width: u32
-  has height: u32
+  name: string
+  cells: Vec<Position>
+  width: u32
+  height: u32
   docs { A named pattern with relative cell positions. }
 }
 

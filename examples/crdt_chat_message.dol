@@ -4,29 +4,29 @@
 gen message.chat {
   // Immutable identity fields - set once, never modified
   @crdt(immutable)
-  has id: string
+  id: string
 
   @crdt(immutable)
-  has created_at: string
+  created_at: string
 
   @crdt(immutable)
-  has author: string
+  author: string
 
   // Last-write-wins for simple edits
   @crdt(lww)
-  has edited_at: string
+  edited_at: string
 
   // Collaborative rich text editing with Peritext CRDT
   @crdt(peritext, formatting="full", max_length=100000)
-  has content: string
+  content: string
 
   // Add-wins set for emoji reactions
   @crdt(or_set)
-  has reactions: Set<string>
+  reactions: Set<string>
 
   // PN-Counter for view tracking
   @crdt(pn_counter, min_value=0)
-  has view_count: i64
+  view_count: i64
 }
 
 docs {

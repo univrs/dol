@@ -49,9 +49,9 @@ docs {
 }
 
 pub gen ParseError {
-    has message: string
-    has span: Span
-    has kind: ParseErrorKind = ParseErrorKind.Generic
+    message: string
+    span: Span
+    kind: ParseErrorKind = ParseErrorKind.Generic
 
     fun to_string() -> string {
         return this.message + " at line " + this.span.line.to_string() +
@@ -84,9 +84,9 @@ docs {
 }
 
 pub gen Parser {
-    has tokens: Vec<Token>
-    has pos: u64 = 0
-    has errors: Vec<ParseError> = []
+    tokens: Vec<Token>
+    pos: u64 = 0
+    errors: Vec<ParseError> = []
 
     // ===================================================================
     // HELPER METHODS

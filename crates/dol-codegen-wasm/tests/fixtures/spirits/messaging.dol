@@ -13,8 +13,8 @@ docs {
 }
 
 pub gen Message {
-    has target: string
-    has payload: string
+    target: string
+    payload: string
 }
 
 pub fun send_greeting(target: string) -> bool {

@@ -2,7 +2,7 @@
 // Expected: Items without pub are private to their module
 
 gen PrivateHelper {
-    has internal_state: string
+    internal_state: string
 }
 
 fun internal_function() -> i64 {
@@ -10,7 +10,7 @@ fun internal_function() -> i64 {
 }
 
 pub gen PublicApi {
-    has exposed_field: i64
+    exposed_field: i64
 
     pub fun use_private() -> i64 {
         return internal_function()

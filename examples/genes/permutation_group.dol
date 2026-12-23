@@ -1,6 +1,6 @@
 gen PermutationGroup<N: u64> {
-  has perm: Array<u64>
-  has size: u64 = N
+  perm: Array<u64>
+  size: u64 = N
 
   rule valid_size {
     this.perm.length == N

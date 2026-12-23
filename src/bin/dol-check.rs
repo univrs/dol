@@ -346,7 +346,8 @@ fn check_file(
     };
 
     // Parse the whole file
-    let file = match parse_dol_file(&source) {
+    let mut parser = metadol::Parser::new(&source);
+    let file = match parser.parse_file() {
         Ok(f) => f,
         Err(e) => {
             errors.push(CheckError {
@@ -357,6 +358,14 @@ fn check_file(
             return Err(errors);
         }
     };
+
+    for d in parser.deprecations() {
+        warnings.push(CheckWarning {
+            path: path.clone(),
+            message: d.message.clone(),
+            line: Some(d.span.line),
+        });
+    }
 
     // Validate with optional type checking. Declarations are validated
     // together so the type checker sees file-level signatures.

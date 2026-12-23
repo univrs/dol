@@ -12,7 +12,7 @@
 //!   ([`World::name`], generated as `NAME`) and the version must equal the
 //!   crate version (generated as `VERSION`).
 //! * **Tables**: a `gen` whose fields all have a value
-//!   (`has speed_raw: i32 = 8192`). Each becomes `pub mod <last name
+//!   (`speed_raw: i32 = 8192`). Each becomes `pub mod <last name
 //!   segment>` holding one `pub const FIELD_NAME` per field. The gen's
 //!   `docs` block becomes the module's doc comment.
 //! * **Shapes**: a `gen` whose fields have no values. A shape documents a
@@ -235,7 +235,7 @@ impl World {
                         c.span,
                         format!(
                             "top-level `const {}` is not supported: put the value in a gen \
-                             (`has {}: T = value`) so it carries a docs block",
+                             (`{}: T = value`) so it carries a docs block",
                             c.name,
                             c.name.to_lowercase()
                         ),

@@ -82,6 +82,25 @@ pub struct Parser<'a> {
 
     /// Third peeked token for three-token lookahead (if any)
     peeked3: Option<Token>,
+
+    /// Deprecated syntax seen so far, in source order.
+    deprecations: Vec<Deprecation>,
+}
+
+/// Deprecated syntax the parser accepted, with what to write instead.
+///
+/// Read them with [`Parser::deprecations`] after parsing; `dol-check`
+/// reports them as warnings.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Deprecation {
+    /// Where the deprecated syntax starts.
+    pub span: Span,
+    /// What is deprecated, and what to write instead.
+    pub message: String,
+    /// The bytes of the source to delete to migrate, when that alone is the
+    /// fix (`has ` before a field). `None` when a person must decide, e.g. a
+    /// prose `subject has property`, which gives no type.
+    pub fix: Option<std::ops::Range<usize>>,
 }
 
 impl<'a> Parser<'a> {
@@ -99,7 +118,80 @@ impl<'a> Parser<'a> {
             peeked: None,
             peeked2: None,
             peeked3: None,
+            deprecations: Vec::new(),
         }
+    }
+
+    /// The deprecated syntax accepted so far, in source order.
+    pub fn deprecations(&self) -> &[Deprecation] {
+        &self.deprecations
+    }
+
+    fn deprecate(&mut self, span: Span, message: String, fix: Option<std::ops::Range<usize>>) {
+        self.deprecations.push(Deprecation { span, message, fix });
+    }
+
+    /// Whether the next two tokens start a field: a name, then `:`.
+    fn at_field(&mut self) -> bool {
+        Self::is_name_kind(self.current.kind) && self.peek().kind == TokenKind::Colon
+    }
+
+    /// Parses the rest of a field after its name: `: type [= default]
+    /// [where constraint]`. With `old_has`, the field was written with the
+    /// deprecated `has`: where it starts, and the bytes to delete to migrate.
+    fn parse_field_rest(
+        &mut self,
+        name: String,
+        crdt_annotation: Option<CrdtAnnotation>,
+        personal: bool,
+        start_span: Span,
+        old_has: Option<(Span, std::ops::Range<usize>)>,
+    ) -> Result<Statement, ParseError> {
+        self.expect(TokenKind::Colon)?;
+        let type_start = self.current.span.start;
+        let type_ = self.parse_type()?;
+        if let Some((span, fix)) = old_has {
+            let ty = self.source[type_start..self.previous.span.end]
+                .trim()
+                .to_string();
+            self.deprecate(
+                span,
+                format!("`has` before a field is deprecated: write `{name}: {ty}`"),
+                Some(fix),
+            );
+        }
+        let default = if self.current.kind == TokenKind::Equal {
+            self.advance();
+            Some(self.parse_expr(0)?)
+        } else {
+            None
+        };
+        let constraint = if self.current.kind == TokenKind::Where {
+            self.advance();
+            Some(self.parse_expr(0)?)
+        } else {
+            None
+        };
+        Ok(Statement::HasField(Box::new(HasField {
+            name,
+            type_,
+            default,
+            constraint,
+            crdt_annotation,
+            personal,
+            span: start_span.merge(&self.previous.span),
+        })))
+    }
+
+    /// Records `subject has property`, which gives the property no type.
+    fn deprecate_prose_has(&mut self, span: Span, subject: &str, property: &str) {
+        self.deprecate(
+            span,
+            format!(
+                "`{subject} has {property}` is deprecated: it gives `{property}` no type; declare a field `{property}: <type>`"
+            ),
+            None,
+        );
     }
 
     /// Parses the source into a declaration.
@@ -1337,6 +1429,13 @@ impl<'a> Parser<'a> {
     fn parse_statement(&mut self) -> Result<Statement, ParseError> {
         let start_span = self.current.span;
 
+        // A field: `name: type [= default] [where constraint]`. The name may
+        // be a keyword (`docs: string`); the `:` after it decides.
+        if self.at_field() {
+            let name = self.expect_identifier_or_keyword()?;
+            return self.parse_field_rest(name, None, false, start_span, None);
+        }
+
         // Handle DOL 2.0/v0.4.0 inline exegesis blocks - skip them
         while self.current.kind == TokenKind::Exegesis || self.current.kind == TokenKind::Docs {
             self.advance(); // consume 'exegesis' or 'docs'
@@ -1407,38 +1506,22 @@ impl<'a> Parser<'a> {
             }
         }
 
-        // Handle DOL 2.0 'has' field declarations: has name: Type [= default]
+        // Deprecated: `has name: type`, the field form before `name: type`.
         if self.current.kind == TokenKind::Has {
+            let has_span = self.current.span;
             self.advance();
+            let fix = has_span.start..self.current.span.start;
             let name = self.expect_identifier_or_keyword()?;
-            // Check for typed field: has name: Type
             if self.current.kind == TokenKind::Colon {
-                self.advance();
-                let type_ = self.parse_type()?;
-                // Parse optional default value: = expr
-                let default = if self.current.kind == TokenKind::Equal {
-                    self.advance();
-                    Some(self.parse_expr(0)?)
-                } else {
-                    None
-                };
-                // Parse optional constraint: where expr
-                let constraint = if self.current.kind == TokenKind::Where {
-                    self.advance();
-                    Some(self.parse_expr(0)?)
-                } else {
-                    None
-                };
-                return Ok(Statement::HasField(Box::new(HasField {
+                return self.parse_field_rest(
                     name,
-                    type_,
-                    default,
-                    constraint,
                     crdt_annotation,
                     personal,
-                    span: start_span.merge(&self.previous.span),
-                })));
+                    start_span,
+                    Some((has_span, fix)),
+                );
             } else {
+                self.deprecate_prose_has(has_span, "self", &name);
                 // Skip untyped default value: = expr
                 if self.current.kind == TokenKind::Equal {
                     self.advance();
@@ -1455,6 +1538,27 @@ impl<'a> Parser<'a> {
                     subject: "self".to_string(),
                     property: name,
                     span: start_span.merge(&self.previous.span),
+                });
+            }
+        }
+
+        // An annotation belongs to a field; never drop one silently.
+        if crdt_annotation.is_some() || personal {
+            if self.at_field() {
+                let name = self.expect_identifier_or_keyword()?;
+                return self.parse_field_rest(name, crdt_annotation, personal, start_span, None);
+            }
+            // The deprecated `subject has name: type` is a field too; it is
+            // parsed below, with the annotations.
+            let subject_has_field = Self::is_name_kind(self.current.kind)
+                && self.peek().kind == TokenKind::Has
+                && Self::is_name_kind(self.peek2().kind)
+                && self.peek3().kind == TokenKind::Colon;
+            if !subject_has_field {
+                return Err(ParseError::UnexpectedToken {
+                    expected: "a field `name: type` after the annotation".to_string(),
+                    found: format!("'{}'", self.current.lexeme),
+                    span: self.current.span,
                 });
             }
         }
@@ -1578,41 +1682,26 @@ impl<'a> Parser<'a> {
         }
 
         // Parse subject - allow keywords as field names (e.g., `type: Int64`)
+        let subject_span = self.current.span;
         let subject = self.expect_identifier_or_keyword()?;
 
         // Determine statement type based on predicate
         match self.current.kind {
             TokenKind::Has => {
                 self.advance();
+                // Delete from the subject (not an annotation before it) to the name.
+                let fix = subject_span.start..self.current.span.start;
                 let property = self.expect_identifier_or_keyword()?;
-                // Check for typed field: has name: Type
                 if self.current.kind == TokenKind::Colon {
-                    self.advance(); // consume ':'
-                    let type_ = self.parse_type()?;
-                    // Parse optional default value: = expr
-                    let default = if self.current.kind == TokenKind::Equal {
-                        self.advance();
-                        Some(self.parse_expr(0)?)
-                    } else {
-                        None
-                    };
-                    // Parse optional constraint: where expr
-                    let constraint = if self.current.kind == TokenKind::Where {
-                        self.advance();
-                        Some(self.parse_expr(0)?)
-                    } else {
-                        None
-                    };
-                    Ok(Statement::HasField(Box::new(HasField {
-                        name: property,
-                        type_,
-                        default,
-                        constraint,
+                    self.parse_field_rest(
+                        property,
                         crdt_annotation,
                         personal,
-                        span: start_span.merge(&self.previous.span),
-                    })))
+                        start_span,
+                        Some((subject_span, fix)),
+                    )
                 } else {
+                    self.deprecate_prose_has(start_span, &subject, &property);
                     Ok(Statement::Has {
                         subject,
                         property,
@@ -1675,28 +1764,6 @@ impl<'a> Parser<'a> {
                     span: start_span.merge(&self.previous.span),
                 })
             }
-            // DOL 2.0: name: Type field syntax (without 'has' keyword)
-            TokenKind::Colon => {
-                self.advance(); // consume ':'
-                                // Parse the type expression
-                let type_ = self.parse_type()?;
-                // Parse optional default value
-                let default = if self.current.kind == TokenKind::Equal {
-                    self.advance();
-                    Some(self.parse_expr(0)?)
-                } else {
-                    None
-                };
-                Ok(Statement::HasField(Box::new(HasField {
-                    name: subject,
-                    type_,
-                    default,
-                    constraint: None,
-                    crdt_annotation: None,
-                    personal: false,
-                    span: start_span.merge(&self.previous.span),
-                })))
-            }
             // Handle phrases that continue with more identifiers
             TokenKind::Identifier => {
                 // This might be part of a longer phrase
@@ -1753,6 +1820,7 @@ impl<'a> Parser<'a> {
                     TokenKind::Has => {
                         self.advance();
                         let property = self.expect_identifier_or_keyword()?;
+                        self.deprecate_prose_has(start_span, &phrase, &property);
                         Ok(Statement::Has {
                             subject: phrase,
                             property,
@@ -2289,6 +2357,10 @@ impl<'a> Parser<'a> {
     /// Returns None if no exegesis is present.
     fn parse_inline_exegesis(&mut self) -> Result<Option<String>, ParseError> {
         if self.current.kind != TokenKind::Exegesis && self.current.kind != TokenKind::Docs {
+            return Ok(None);
+        }
+        // `docs: string` is a field named `docs`, not a docs block.
+        if self.peek().kind == TokenKind::Colon {
             return Ok(None);
         }
 
@@ -4525,81 +4597,91 @@ impl<'a> Parser<'a> {
     /// Expects an identifier or a DOL keyword that can be used as a variable/function name.
     /// This allows keywords like `gene`, `trait`, `test`, etc. to be used as names.
     fn expect_identifier_or_keyword(&mut self) -> Result<String, ParseError> {
-        match self.current.kind {
-            TokenKind::Identifier
-            | TokenKind::Gene
-            | TokenKind::Trait
-            | TokenKind::System
-            | TokenKind::Constraint
-            | TokenKind::Rule
-            | TokenKind::Evolves
-            | TokenKind::Exegesis
-            // v0.8.0 spellings of the keywords above (e.g. `use evo.*`)
-            | TokenKind::Gen
-            | TokenKind::Evo
-            | TokenKind::Docs
-            | TokenKind::Test
-            | TokenKind::Law
-            | TokenKind::State
-            | TokenKind::Module
-            | TokenKind::Use
-            | TokenKind::Uses
-            // Additional keywords that can be used as identifiers
-            | TokenKind::Migrate
-            | TokenKind::Pub
-            | TokenKind::Has
-            | TokenKind::Is
-            | TokenKind::Requires
-            | TokenKind::Var
-            | TokenKind::Let
-            | TokenKind::Function
-            | TokenKind::Return
-            | TokenKind::If
-            | TokenKind::Else
-            | TokenKind::Match
-            | TokenKind::For
-            | TokenKind::While
-            | TokenKind::Loop
-            | TokenKind::In
-            | TokenKind::Break
-            | TokenKind::Continue
-            | TokenKind::Where
-            | TokenKind::True
-            | TokenKind::False
-            // Evolution/migration keywords that can be field names
-            | TokenKind::From
-            // Type keywords
-            | TokenKind::Int8
-            | TokenKind::Int16
-            | TokenKind::Int32
-            | TokenKind::Int64
-            | TokenKind::UInt8
-            | TokenKind::UInt16
-            | TokenKind::UInt32
-            | TokenKind::UInt64
-            | TokenKind::Float32
-            | TokenKind::Float64
-            | TokenKind::BoolType
-            | TokenKind::StringType
-            | TokenKind::VoidType
-            // v0.3.0 keywords that can be used as identifiers
-            | TokenKind::Type
-            | TokenKind::Val
-            | TokenKind::Extends
-            | TokenKind::Forall
-            // v0.9.0 Spirit keywords that can be used as identifiers
-            | TokenKind::Spirit
-            | TokenKind::Config => {
-                let lexeme = self.current.lexeme.clone();
-                self.advance();
-                Ok(lexeme)
-            }
-            _ => Err(ParseError::UnexpectedToken {
+        if Self::is_name_kind(self.current.kind) {
+            let lexeme = self.current.lexeme.clone();
+            self.advance();
+            Ok(lexeme)
+        } else {
+            Err(ParseError::UnexpectedToken {
                 expected: "identifier".to_string(),
                 found: format!("'{}'", self.current.lexeme),
                 span: self.current.span,
-            }),
+            })
         }
+    }
+
+    /// Whether a token can be a name: an identifier, or a keyword that
+    /// [`Self::expect_identifier_or_keyword`] accepts in a name's place.
+    fn is_name_kind(kind: TokenKind) -> bool {
+        matches!(
+            kind,
+            TokenKind::Identifier
+        | TokenKind::Gene
+        | TokenKind::Trait
+        | TokenKind::System
+        | TokenKind::Constraint
+        | TokenKind::Rule
+        | TokenKind::Evolves
+        | TokenKind::Exegesis
+        // v0.8.0 spellings of the keywords above (e.g. `use evo.*`)
+        | TokenKind::Gen
+        | TokenKind::Evo
+        | TokenKind::Docs
+        | TokenKind::Test
+        | TokenKind::Law
+        | TokenKind::State
+        | TokenKind::Module
+        | TokenKind::Use
+        | TokenKind::Uses
+        // Additional keywords that can be used as identifiers
+        | TokenKind::Migrate
+        | TokenKind::Pub
+        | TokenKind::Has
+        | TokenKind::Is
+        | TokenKind::Requires
+        | TokenKind::Var
+        | TokenKind::Let
+        | TokenKind::Function
+        | TokenKind::Return
+        | TokenKind::If
+        | TokenKind::Else
+        | TokenKind::Match
+        | TokenKind::For
+        | TokenKind::While
+        | TokenKind::Loop
+        | TokenKind::In
+        | TokenKind::Break
+        | TokenKind::Continue
+        | TokenKind::Where
+        | TokenKind::True
+        | TokenKind::False
+        // Evolution/migration keywords that can be field names
+        | TokenKind::From
+        // Type keywords
+        | TokenKind::Int8
+        | TokenKind::Int16
+        | TokenKind::Int32
+        | TokenKind::Int64
+        | TokenKind::UInt8
+        | TokenKind::UInt16
+        | TokenKind::UInt32
+        | TokenKind::UInt64
+        | TokenKind::Float32
+        | TokenKind::Float64
+        | TokenKind::BoolType
+        | TokenKind::StringType
+        | TokenKind::VoidType
+        // v0.3.0 keywords that can be used as identifiers
+        | TokenKind::Type
+        | TokenKind::Val
+        | TokenKind::Extends
+        | TokenKind::Forall
+        // v0.9.0 Spirit keywords that can be used as identifiers
+        | TokenKind::Spirit
+        | TokenKind::Config
+                | TokenKind::Each
+                | TokenKind::All
+        )
     }
 
     /// Expects a version and returns it.

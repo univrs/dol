@@ -3,19 +3,19 @@
 
 gen PageAnalytics {
     @crdt(immutable)
-    has page_id: string
+    page_id: string
 
     @crdt(pn_counter, min_value=0)
-    has view_count: i64
+    view_count: i64
 
     @crdt(pn_counter)
-    has like_count: i64
+    like_count: i64
 
     @crdt(pn_counter)
-    has share_count: i64
+    share_count: i64
 
     @crdt(or_set)
-    has visitors: Set<string>
+    visitors: Set<string>
 
     fun increment_views() {
         this.view_count = this.view_count + 1

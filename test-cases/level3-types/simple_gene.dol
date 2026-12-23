@@ -1,6 +1,6 @@
 module types @ 0.1.0
 
 gen Point {
-    has x: f64
-    has y: f64
+    x: f64
+    y: f64
 }

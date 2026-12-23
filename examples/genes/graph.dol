@@ -1,9 +1,9 @@
 gen Graph<N, E> {
-  has nodes: Vec<N>
-  has edges: Vec<Tuple<u64, u64, E>>
-  has adjacency: SparseMatrix<f64>
-  has node_count: u64 = nodes.length
-  has edge_count: u64 = edges.length
+  nodes: Vec<N>
+  edges: Vec<Tuple<u64, u64, E>>
+  adjacency: SparseMatrix<f64>
+  node_count: u64 = nodes.length
+  edge_count: u64 = edges.length
 
   rule valid_edges {
     forall edge in this.edges.

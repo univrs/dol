@@ -72,6 +72,25 @@ enum Commands {
         modernize: bool,
     },
 
+    /// Migrate from v0.8.x to v0.9: drop `has` before fields
+    #[command(name = "0.8-to-0.9")]
+    V08ToV09 {
+        /// Path to file or directory to migrate
+        path: PathBuf,
+
+        /// Preview changes without applying
+        #[arg(long, conflicts_with = "write")]
+        dry_run: bool,
+
+        /// Show diff of changes (preview only unless --write is given)
+        #[arg(long)]
+        diff: bool,
+
+        /// Write changes to files (the default unless --dry-run or --diff)
+        #[arg(long)]
+        write: bool,
+    },
+
     /// Migrate from v0.2 to v0.3 (legacy)
     #[command(name = "0.2-to-0.3")]
     V02ToV03 {
@@ -403,6 +422,40 @@ fn migrate_v07_to_v08(source: &str, modernize: bool) -> (String, Vec<String>) {
     (join_segments(&segments), changes)
 }
 
+/// Apply the v0.8 to v0.9 migration: `has name: type` becomes `name: type`.
+///
+/// Driven by the parser, not by patterns: each edit deletes exactly the bytes
+/// the parser marked, so prose, strings and comments are never touched. A
+/// prose `subject has property` gives no type, so it is reported for a person
+/// to fix, never rewritten. A file that does not parse is left as it is.
+fn migrate_v08_to_v09(source: &str) -> (String, Vec<String>) {
+    let mut parser = metadol::Parser::new(source);
+    if let Err(e) = parser.parse_file() {
+        return (source.to_string(), vec![format!("not migrated: {e}")]);
+    }
+    let mut fixes: Vec<_> = parser
+        .deprecations()
+        .iter()
+        .filter_map(|d| d.fix.clone())
+        .collect();
+    fixes.sort_by_key(|r| std::cmp::Reverse(r.start));
+    let mut migrated = source.to_string();
+    for r in &fixes {
+        migrated.replace_range(r.clone(), "");
+    }
+    let mut changes = Vec::new();
+    if !fixes.is_empty() {
+        changes.push(format!(
+            "has name: type → name: type ({} field(s))",
+            fixes.len()
+        ));
+    }
+    for d in parser.deprecations().iter().filter(|d| d.fix.is_none()) {
+        changes.push(format!("line {}: fix by hand: {}", d.span.line, d.message));
+    }
+    (migrated, changes)
+}
+
 /// Apply v0.2 to v0.3 migration rules
 fn migrate_v02_to_v03(source: &str) -> (String, Vec<String>) {
     let mut segments = split_segments(source);
@@ -489,8 +542,14 @@ fn process_results(results: Vec<MigrationResult>, write: bool, show_diff: bool) 
                 fs::write(&result.path, &result.migrated)
                     .with_context(|| format!("Failed to write file: {}", result.path.display()))?;
             }
-        } else if !show_diff {
+        } else if !show_diff && result.changes.is_empty() {
             println!("{} {} (no changes)", "·".dimmed(), result.path.display());
+        } else if !show_diff {
+            // Nothing rewritten, but something needs a person.
+            println!("{} {}", "⚠".yellow(), result.path.display());
+            for change in &result.changes {
+                println!("  {} {}", "→".blue(), change);
+            }
         }
     }
 
@@ -555,6 +614,33 @@ fn main() -> Result<()> {
             process_results(results, write, diff)?;
         }
 
+        Commands::V08ToV09 {
+            path,
+            dry_run,
+            diff,
+            write,
+        } => {
+            let write = should_write(dry_run, diff, write);
+            println!(
+                "{} Migrating from {} to {}",
+                "→".blue().bold(),
+                "v0.8.x".cyan(),
+                "v0.9".cyan()
+            );
+            if !write {
+                println!("{}", "(preview - no files will be modified)".yellow());
+            }
+            println!();
+
+            let results = if path.is_dir() {
+                migrate_directory(&path, &migrate_v08_to_v09)?
+            } else {
+                vec![migrate_file(&path, migrate_v08_to_v09)?]
+            };
+
+            process_results(results, write, diff)?;
+        }
+
         Commands::V02ToV03 {
             path,
             dry_run,
@@ -592,6 +678,42 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // v0.8 to v0.9 tests
+
+    #[test]
+    fn test_v09_drops_has_before_fields() {
+        let src = "gen G {\n    has n: u64 = 5 where n > 0\n    @crdt(lww) has t: string\n    @personal  has   e: string\n    self has k: i64\n    @crdt(pn_counter)\n    counter has v: i32\n    m: i64\n}\n\ndocs {\n    G has n, and \"has x: y\" stays.\n}\n";
+        let (out, changes) = migrate_v08_to_v09(src);
+        assert_eq!(
+            out,
+            "gen G {\n    n: u64 = 5 where n > 0\n    @crdt(lww) t: string\n    @personal  e: string\n    k: i64\n    @crdt(pn_counter)\n    v: i32\n    m: i64\n}\n\ndocs {\n    G has n, and \"has x: y\" stays.\n}\n"
+        );
+        assert_eq!(changes, vec!["has name: type → name: type (5 field(s))"]);
+        // The result parses to the same fields, and migrating again changes nothing.
+        let again = migrate_v08_to_v09(&out);
+        assert_eq!(again, (out.clone(), vec![]));
+    }
+
+    #[test]
+    fn test_v09_prose_has_is_reported_not_rewritten() {
+        let src = "gen hello.world {\n    message has content\n}\n\ndocs {\n    D.\n}\n";
+        let (out, changes) = migrate_v08_to_v09(src);
+        assert_eq!(out, src);
+        assert_eq!(changes.len(), 1, "{changes:?}");
+        assert!(
+            changes[0].starts_with("line 2: fix by hand:"),
+            "{changes:?}"
+        );
+    }
+
+    #[test]
+    fn test_v09_unparsable_file_is_left_alone() {
+        let src = "gen G {\n    has n: u64\n";
+        let (out, changes) = migrate_v08_to_v09(src);
+        assert_eq!(out, src);
+        assert!(changes[0].starts_with("not migrated:"), "{changes:?}");
+    }
 
     // v0.2 to v0.3 tests
     #[test]

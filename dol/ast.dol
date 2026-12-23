@@ -29,8 +29,8 @@ docs {
 
 /// Top-level AST node representing an entire DOL source file
 pub gen DolFile {
-    has declarations: Vec<Decl>
-    has span: Span
+    declarations: Vec<Decl>
+    span: Span
 }
 
 // =============================================================================
@@ -69,7 +69,7 @@ pub gen Decl {
         /// Standalone function declaration
         Function { decl: FunctionDecl }
     }
-    has span: Span
+    span: Span
 }
 
 // =============================================================================
@@ -83,15 +83,15 @@ docs {
 
 /// Gene declaration with fields, methods, constraints, and exegesis
 pub gen GeneDecl {
-    has name: string
-    has is_pub: bool = false
-    has type_params: Vec<TypeParam> = []
-    has type_def: Option<TypeExpr>
-    has fields: Vec<Field>
-    has methods: Vec<FunctionDecl>
-    has constraints: Vec<ConstraintDecl>
-    has exegesis: Option<string>
-    has span: Span
+    name: string
+    is_pub: bool = false
+    type_params: Vec<TypeParam> = []
+    type_def: Option<TypeExpr>
+    fields: Vec<Field>
+    methods: Vec<FunctionDecl>
+    constraints: Vec<ConstraintDecl>
+    exegesis: Option<string>
+    span: Span
 }
 
 docs {
@@ -100,11 +100,11 @@ docs {
 
 /// Field within a gene
 pub gen Field {
-    has name: string
-    has ty: TypeExpr
-    has default_value: Option<Expr>
-    has is_pub: bool = false
-    has span: Span
+    name: string
+    ty: TypeExpr
+    default_value: Option<Expr>
+    is_pub: bool = false
+    span: Span
 }
 
 docs {
@@ -113,9 +113,9 @@ docs {
 
 /// Type parameter with optional bounds
 pub gen TypeParam {
-    has name: string
-    has bounds: Vec<string> = []
-    has span: Span
+    name: string
+    bounds: Vec<string> = []
+    span: Span
 }
 
 // =============================================================================
@@ -129,15 +129,15 @@ docs {
 
 /// Trait declaration with methods and laws
 pub gen TraitDecl {
-    has name: string
-    has is_pub: bool = false
-    has type_params: Vec<TypeParam> = []
-    has super_traits: Vec<string> = []
-    has required_methods: Vec<MethodSig>
-    has provided_methods: Vec<FunctionDecl>
-    has laws: Vec<LawDecl>
-    has exegesis: Option<string>
-    has span: Span
+    name: string
+    is_pub: bool = false
+    type_params: Vec<TypeParam> = []
+    super_traits: Vec<string> = []
+    required_methods: Vec<MethodSig>
+    provided_methods: Vec<FunctionDecl>
+    laws: Vec<LawDecl>
+    exegesis: Option<string>
+    span: Span
 }
 
 docs {
@@ -146,11 +146,11 @@ docs {
 
 /// Method signature (declaration without body)
 pub gen MethodSig {
-    has name: string
-    has type_params: Vec<TypeParam> = []
-    has params: Vec<Param>
-    has return_type: TypeExpr
-    has span: Span
+    name: string
+    type_params: Vec<TypeParam> = []
+    params: Vec<Param>
+    return_type: TypeExpr
+    span: Span
 }
 
 docs {
@@ -159,12 +159,12 @@ docs {
 
 /// Law declaration expressing invariants
 pub gen LawDecl {
-    has name: string
-    has type_params: Vec<TypeParam> = []
-    has params: Vec<Param> = []
-    has body: Expr
-    has exegesis: Option<string>
-    has span: Span
+    name: string
+    type_params: Vec<TypeParam> = []
+    params: Vec<Param> = []
+    body: Expr
+    exegesis: Option<string>
+    span: Span
 }
 
 // =============================================================================
@@ -178,15 +178,15 @@ docs {
 
 /// System declaration with state and side-effectful functions
 pub gen SystemDecl {
-    has name: string
-    has is_pub: bool = false
-    has type_params: Vec<TypeParam> = []
-    has uses: Vec<string>
-    has states: Vec<Field>
-    has functions: Vec<FunctionDecl>
-    has constraints: Vec<ConstraintDecl>
-    has exegesis: Option<string>
-    has span: Span
+    name: string
+    is_pub: bool = false
+    type_params: Vec<TypeParam> = []
+    uses: Vec<string>
+    states: Vec<Field>
+    functions: Vec<FunctionDecl>
+    constraints: Vec<ConstraintDecl>
+    exegesis: Option<string>
+    span: Span
 }
 
 // =============================================================================
@@ -200,11 +200,11 @@ docs {
 
 /// Constraint declaration
 pub gen ConstraintDecl {
-    has name: string
-    has params: Vec<Param> = []
-    has body: Expr
-    has exegesis: Option<string>
-    has span: Span
+    name: string
+    params: Vec<Param> = []
+    body: Expr
+    exegesis: Option<string>
+    span: Span
 }
 
 docs {
@@ -213,14 +213,14 @@ docs {
 
 /// Evolution declaration for schema migrations
 pub gen EvolvesDecl {
-    has from_type: string
-    has from_version: string
-    has to_type: string
-    has to_version: string
-    has changes: Vec<Change>
-    has migrate: Option<Block>
-    has exegesis: Option<string>
-    has span: Span
+    from_type: string
+    from_version: string
+    to_type: string
+    to_version: string
+    changes: Vec<Change>
+    migrate: Option<Block>
+    exegesis: Option<string>
+    span: Span
 }
 
 docs {
@@ -239,7 +239,7 @@ pub gen Change {
         /// Field renamed
         Renamed { old_name: string, new_name: string }
     }
-    has span: Span
+    span: Span
 }
 
 // =============================================================================
@@ -253,17 +253,17 @@ docs {
 
 /// Function declaration
 pub gen FunctionDecl {
-    has name: string
-    has is_pub: bool = false
-    has is_sex: bool = false
-    has is_extern: bool = false
-    has type_params: Vec<TypeParam> = []
-    has params: Vec<Param>
-    has return_type: TypeExpr
-    has body: Option<Block>
-    has where_clause: Vec<WherePredicate> = []
-    has exegesis: Option<string>
-    has span: Span
+    name: string
+    is_pub: bool = false
+    is_sex: bool = false
+    is_extern: bool = false
+    type_params: Vec<TypeParam> = []
+    params: Vec<Param>
+    return_type: TypeExpr
+    body: Option<Block>
+    where_clause: Vec<WherePredicate> = []
+    exegesis: Option<string>
+    span: Span
 }
 
 docs {
@@ -272,11 +272,11 @@ docs {
 
 /// Function parameter
 pub gen Param {
-    has name: string
-    has ty: TypeExpr
-    has default_value: Option<Expr>
-    has is_variadic: bool = false
-    has span: Span
+    name: string
+    ty: TypeExpr
+    default_value: Option<Expr>
+    is_variadic: bool = false
+    span: Span
 }
 
 docs {
@@ -285,9 +285,9 @@ docs {
 
 /// Where clause predicate
 pub gen WherePredicate {
-    has type_name: string
-    has bounds: Vec<string>
-    has span: Span
+    type_name: string
+    bounds: Vec<string>
+    span: Span
 }
 
 // =============================================================================
@@ -388,7 +388,7 @@ pub gen TypeExpr {
         /// Error type (used during error recovery)
         Error
     }
-    has span: Span
+    span: Span
 }
 
 docs {
@@ -397,9 +397,9 @@ docs {
 
 /// Enum variant
 pub gen EnumVariant {
-    has name: string
-    has fields: Vec<Field> = []
-    has span: Span
+    name: string
+    fields: Vec<Field> = []
+    span: Span
 }
 
 // =============================================================================
@@ -420,7 +420,7 @@ docs {
 
 /// This expression - self-reference in method context
 pub gen ThisExpr {
-    has span: Span
+    span: Span
 
     docs {
         Represents the 'this' keyword within a method body,
@@ -430,10 +430,10 @@ pub gen ThisExpr {
 
 /// Binary expression - two operands with an operator
 pub gen BinaryExpr {
-    has op: BinOp
-    has left: Box<Expr>
-    has right: Box<Expr>
-    has span: Span
+    op: BinOp
+    left: Box<Expr>
+    right: Box<Expr>
+    span: Span
 
     docs {
         Binary operations like addition, comparison, logical and/or.
@@ -443,9 +443,9 @@ pub gen BinaryExpr {
 
 /// Unary expression - single operand with prefix/postfix operator
 pub gen UnaryExpr {
-    has op: UnaryOp
-    has operand: Box<Expr>
-    has span: Span
+    op: UnaryOp
+    operand: Box<Expr>
+    span: Span
 
     docs {
         Unary operations like negation, logical not, dereference.
@@ -454,9 +454,9 @@ pub gen UnaryExpr {
 
 /// Function call expression
 pub gen CallExpr {
-    has callee: Box<Expr>
-    has args: Vec<CallArg>
-    has span: Span
+    callee: Box<Expr>
+    args: Vec<CallArg>
+    span: Span
 
     docs {
         Function or method call with arguments.
@@ -466,10 +466,10 @@ pub gen CallExpr {
 
 /// Method call expression - receiver.method(args)
 pub gen MethodCallExpr {
-    has receiver: Box<Expr>
-    has method: string
-    has args: Vec<CallArg>
-    has span: Span
+    receiver: Box<Expr>
+    method: string
+    args: Vec<CallArg>
+    span: Span
 
     docs {
         Method invocation on a receiver object.
@@ -478,9 +478,9 @@ pub gen MethodCallExpr {
 
 /// Field access expression - expr.field
 pub gen FieldExpr {
-    has object: Box<Expr>
-    has field: string
-    has span: Span
+    object: Box<Expr>
+    field: string
+    span: Span
 
     docs {
         Accessing a field on a struct or object.
@@ -489,9 +489,9 @@ pub gen FieldExpr {
 
 /// Index expression - expr[index]
 pub gen IndexExpr {
-    has object: Box<Expr>
-    has index: Box<Expr>
-    has span: Span
+    object: Box<Expr>
+    index: Box<Expr>
+    span: Span
 
     docs {
         Array or collection indexing.
@@ -500,9 +500,9 @@ pub gen IndexExpr {
 
 /// Struct literal expression - TypeName { field: value, ... }
 pub gen StructExpr {
-    has name: string
-    has fields: Vec<FieldInit>
-    has span: Span
+    name: string
+    fields: Vec<FieldInit>
+    span: Span
 
     docs {
         Struct instantiation with field initializers.
@@ -511,8 +511,8 @@ pub gen StructExpr {
 
 /// Array literal expression - [a, b, c]
 pub gen ArrayExpr {
-    has elements: Vec<Expr>
-    has span: Span
+    elements: Vec<Expr>
+    span: Span
 
     docs {
         Array literal with inline elements.
@@ -521,10 +521,10 @@ pub gen ArrayExpr {
 
 /// Lambda/closure expression - |params| body or |params| { block }
 pub gen LambdaExpr {
-    has params: Vec<LambdaParam>
-    has body: Box<Expr>
-    has return_type: Option<TypeExpr>
-    has span: Span
+    params: Vec<LambdaParam>
+    body: Box<Expr>
+    return_type: Option<TypeExpr>
+    span: Span
 
     docs {
         Anonymous function with captured environment.
@@ -533,10 +533,10 @@ pub gen LambdaExpr {
 
 /// If expression - if cond { then } else { else }
 pub gen IfExpr {
-    has condition: Box<Expr>
-    has then_branch: Box<Block>
-    has else_branch: Option<Box<Expr>>
-    has span: Span
+    condition: Box<Expr>
+    then_branch: Box<Block>
+    else_branch: Option<Box<Expr>>
+    span: Span
 
     docs {
         Conditional expression that evaluates to a value.
@@ -545,9 +545,9 @@ pub gen IfExpr {
 
 /// Match expression - match expr { arms }
 pub gen MatchExpr {
-    has scrutinee: Box<Expr>
-    has arms: Vec<MatchArm>
-    has span: Span
+    scrutinee: Box<Expr>
+    arms: Vec<MatchArm>
+    span: Span
 
     docs {
         Pattern matching expression.
@@ -556,8 +556,8 @@ pub gen MatchExpr {
 
 /// Quote expression - 'expr for AST capture
 pub gen QuoteExpr {
-    has expr: Box<Expr>
-    has span: Span
+    expr: Box<Expr>
+    span: Span
 
     docs {
         Quoted expression for metaprogramming.
@@ -571,10 +571,10 @@ pub gen QuoteExpr {
 
 /// Let binding statement - let name: Type = value
 pub gen LetStmt {
-    has name: string
-    has ty: Option<TypeExpr>
-    has value: Option<Expr>
-    has span: Span
+    name: string
+    ty: Option<TypeExpr>
+    value: Option<Expr>
+    span: Span
 
     docs {
         Immutable variable binding.
@@ -583,10 +583,10 @@ pub gen LetStmt {
 
 /// Var statement - var name: Type = value
 pub gen VarStmt {
-    has name: string
-    has ty: Option<TypeExpr>
-    has value: Option<Expr>
-    has span: Span
+    name: string
+    ty: Option<TypeExpr>
+    value: Option<Expr>
+    span: Span
 
     docs {
         Mutable variable binding.
@@ -595,10 +595,10 @@ pub gen VarStmt {
 
 /// Const statement - const NAME: Type = value
 pub gen ConstStmt {
-    has name: string
-    has ty: Option<TypeExpr>
-    has value: Expr
-    has span: Span
+    name: string
+    ty: Option<TypeExpr>
+    value: Expr
+    span: Span
 
     docs {
         Compile-time constant definition.
@@ -607,9 +607,9 @@ pub gen ConstStmt {
 
 /// Assignment statement - target = value
 pub gen AssignStmt {
-    has target: Expr
-    has value: Expr
-    has span: Span
+    target: Expr
+    value: Expr
+    span: Span
 
     docs {
         Assignment to a mutable location.
@@ -618,8 +618,8 @@ pub gen AssignStmt {
 
 /// Expression statement - expr;
 pub gen ExprStmt {
-    has expr: Expr
-    has span: Span
+    expr: Expr
+    span: Span
 
     docs {
         Expression evaluated for side effects.
@@ -628,8 +628,8 @@ pub gen ExprStmt {
 
 /// Return statement - return expr
 pub gen ReturnStmt {
-    has value: Option<Expr>
-    has span: Span
+    value: Option<Expr>
+    span: Span
 
     docs {
         Early return from function.
@@ -638,9 +638,9 @@ pub gen ReturnStmt {
 
 /// Break statement - break or break value
 pub gen BreakStmt {
-    has value: Option<Expr>
-    has label: Option<string>
-    has span: Span
+    value: Option<Expr>
+    label: Option<string>
+    span: Span
 
     docs {
         Exit from loop, optionally with value.
@@ -649,8 +649,8 @@ pub gen BreakStmt {
 
 /// Continue statement - continue or continue 'label
 pub gen ContinueStmt {
-    has label: Option<string>
-    has span: Span
+    label: Option<string>
+    span: Span
 
     docs {
         Skip to next loop iteration.
@@ -659,10 +659,10 @@ pub gen ContinueStmt {
 
 /// For statement - for item in iter { body }
 pub gen ForStmt {
-    has binding: string
-    has iter: Expr
-    has body: Block
-    has span: Span
+    binding: string
+    iter: Expr
+    body: Block
+    span: Span
 
     docs {
         Iteration over a collection.
@@ -671,9 +671,9 @@ pub gen ForStmt {
 
 /// While statement - while cond { body }
 pub gen WhileStmt {
-    has condition: Expr
-    has body: Block
-    has span: Span
+    condition: Expr
+    body: Block
+    span: Span
 
     docs {
         Conditional loop.
@@ -682,9 +682,9 @@ pub gen WhileStmt {
 
 /// Loop statement - loop { body }
 pub gen LoopStmt {
-    has body: Block
-    has label: Option<string>
-    has span: Span
+    body: Block
+    label: Option<string>
+    span: Span
 
     docs {
         Infinite loop (exit with break).
@@ -693,9 +693,9 @@ pub gen LoopStmt {
 
 /// Match statement (non-expression form)
 pub gen MatchStmt {
-    has scrutinee: Expr
-    has arms: Vec<MatchArm>
-    has span: Span
+    scrutinee: Expr
+    arms: Vec<MatchArm>
+    span: Span
 
     docs {
         Pattern matching as a statement.
@@ -858,7 +858,7 @@ pub gen Expr {
         /// Error expression (used during parsing errors)
         Error { message: string }
     }
-    has span: Span
+    span: Span
 }
 
 docs {
@@ -867,9 +867,9 @@ docs {
 
 /// Function call argument
 pub gen CallArg {
-    has name: Option<string>
-    has value: Expr
-    has span: Span
+    name: Option<string>
+    value: Expr
+    span: Span
 }
 
 docs {
@@ -878,9 +878,9 @@ docs {
 
 /// Field initialization in struct literal
 pub gen FieldInit {
-    has name: string
-    has value: Expr
-    has span: Span
+    name: string
+    value: Expr
+    span: Span
 }
 
 docs {
@@ -889,9 +889,9 @@ docs {
 
 /// Lambda parameter
 pub gen LambdaParam {
-    has name: string
-    has ty: Option<TypeExpr>
-    has span: Span
+    name: string
+    ty: Option<TypeExpr>
+    span: Span
 }
 
 docs {
@@ -906,7 +906,7 @@ pub gen ElseBranch {
         /// Final else: `else { ... }`
         Else { block: Block }
     }
-    has span: Span
+    span: Span
 }
 
 // =============================================================================
@@ -995,10 +995,10 @@ docs {
 
 /// Match arm: `pattern [if guard] => body`
 pub gen MatchArm {
-    has pattern: Pattern
-    has guard: Option<Expr>
-    has body: Expr
-    has span: Span
+    pattern: Pattern
+    guard: Option<Expr>
+    body: Expr
+    span: Span
 }
 
 docs {
@@ -1044,7 +1044,7 @@ pub gen Pattern {
         /// Parenthesized pattern: `(pattern)`
         Paren { inner: Box<Pattern> }
     }
-    has span: Span
+    span: Span
 }
 
 docs {
@@ -1053,9 +1053,9 @@ docs {
 
 /// Field pattern in struct matching
 pub gen FieldPattern {
-    has name: string
-    has pattern: Option<Pattern>
-    has span: Span
+    name: string
+    pattern: Option<Pattern>
+    span: Span
 }
 
 docs {
@@ -1128,7 +1128,7 @@ pub gen Stmt {
         /// Empty statement: `;`
         Empty
     }
-    has span: Span
+    span: Span
 }
 
 // =============================================================================
@@ -1142,9 +1142,9 @@ docs {
 
 /// Block with statements and optional final expression
 pub gen Block {
-    has stmts: Vec<Stmt>
-    has expr: Option<Expr>
-    has span: Span
+    stmts: Vec<Stmt>
+    expr: Option<Expr>
+    span: Span
 }
 
 // =============================================================================
@@ -1167,7 +1167,7 @@ pub gen Visibility {
         /// Module-public: `pub(super)`, `pub(in path)`
         Restricted { path: Vec<string> }
     }
-    has span: Span
+    span: Span
 }
 
 // =============================================================================
@@ -1180,9 +1180,9 @@ docs {
 
 /// Attribute on a declaration
 pub gen Attribute {
-    has name: string
-    has args: Vec<AttrArg>
-    has span: Span
+    name: string
+    args: Vec<AttrArg>
+    span: Span
 }
 
 docs {
@@ -1199,7 +1199,7 @@ pub gen AttrArg {
         /// Nested attribute: `#[attr(nested(...))]`
         Nested { attr: Attribute }
     }
-    has span: Span
+    span: Span
 }
 
 // =============================================================================

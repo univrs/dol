@@ -106,11 +106,11 @@ fn seed_script_agrees_with_world_dol() {
 
 #[test]
 fn malformed_world_dol_is_an_error_with_position() {
-    let bad = SOURCE.replace("has max_nodes: u32 = 512", "has max_nodes: u32 = \"many\"");
+    let bad = SOURCE.replace("max_nodes: u32 = 512", "max_nodes: u32 = \"many\"");
     let err = World::parse_for(&bad, "0.1.0").unwrap_err().to_string();
     let line = SOURCE
         .lines()
-        .position(|l| l.contains("has max_nodes"))
+        .position(|l| l.contains("max_nodes: u32"))
         .unwrap()
         + 1;
     assert_eq!(
@@ -119,7 +119,7 @@ fn malformed_world_dol_is_an_error_with_position() {
             "world.dol:{line}:3: sprout.limits.max_nodes: expected an integer, found string \"many\""
         )
     );
-    let bad = SOURCE.replace("has max_tips: u32 = 48", "has max_tips: u32 = -48");
+    let bad = SOURCE.replace("max_tips: u32 = 48", "max_tips: u32 = -48");
     let err = World::parse_for(&bad, "0.1.0").unwrap_err().to_string();
     assert!(
         err.ends_with("sprout.limits.max_tips: -48 does not fit in u32"),

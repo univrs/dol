@@ -259,10 +259,10 @@ docs {
 /// Scoped type environment for name resolution
 pub gen TypeEnv {
     /// Map from names to their types in this scope
-    has bindings: Map<string, Type>
+    bindings: Map<string, Type>
 
     /// Parent scope (None for global scope)
-    has parent: Option<Box<TypeEnv>>
+    parent: Option<Box<TypeEnv>>
 
     docs {
         Type environment maintains bindings in a scoped hierarchy.
@@ -364,10 +364,10 @@ docs {
 /// Type error with message and source location
 pub gen TypeError {
     /// Human-readable error description
-    has message: string
+    message: string
 
     /// Source location where the error occurred
-    has span: Span
+    span: Span
 
     docs {
         TypeError carries both the error message and its source location

@@ -3,16 +3,16 @@
 
 gen ShoppingCart {
     @crdt(immutable)
-    has cart_id: string
+    cart_id: string
 
     @crdt(immutable)
-    has user_id: string
+    user_id: string
 
     @crdt(or_set)
-    has items: Set<CartItem>
+    items: Set<CartItem>
 
     @crdt(lww)
-    has total: f64
+    total: f64
 
     fun add_item(item: CartItem) {
         this.items.insert(item)
@@ -34,10 +34,10 @@ gen ShoppingCart {
 }
 
 gen CartItem {
-    has product_id: string
-    has quantity: i32 where quantity > 0
-    has unit_price: f64
-    has subtotal: f64
+    product_id: string
+    quantity: i32 where quantity > 0
+    unit_price: f64
+    subtotal: f64
 }
 
 docs {

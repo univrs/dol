@@ -7,7 +7,7 @@ use container.state
 use container.state
 
 pub gen DuplicateImports {
-    has data: string
+    data: string
 }
 
 docs {

@@ -4,19 +4,19 @@ mod genes.grid
 use genes.cell.{ Cell, CellState, Position }
 
 pub gen GridConfig {
-  has width: u32
-  has height: u32
-  has wrap_edges: bool
+  width: u32
+  height: u32
+  wrap_edges: bool
   rule valid_dims { this.width > 0 && this.height > 0 && this.width <= 1000 && this.height <= 1000 }
   docs { Grid configuration with dimensions and edge wrapping. }
 }
 
 pub gen Grid {
-  has width: u32
-  has height: u32
-  has cells: Vec<Cell>
-  has generation: u64
-  has wrap_edges: bool
+  width: u32
+  height: u32
+  cells: Vec<Cell>
+  generation: u64
+  wrap_edges: bool
   rule valid_dims { this.width > 0 && this.height > 0 }
   docs { The game board containing all cells. }
 }

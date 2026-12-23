@@ -16,9 +16,9 @@ module spirit.cube @ 0.1.0
 // ---- Components (shapes) --------------------------------------------------
 
 gen Vec3Q {
-  has x: i32
-  has y: i32
-  has z: i32
+  x: i32
+  y: i32
+  z: i32
 }
 
 docs {
@@ -27,8 +27,8 @@ docs {
 }
 
 gen Body {
-  has position: Vec3Q
-  has velocity: Vec3Q
+  position: Vec3Q
+  velocity: Vec3Q
 }
 
 docs {
@@ -39,19 +39,19 @@ docs {
 // ---- Manifest -------------------------------------------------------------
 
 gen cube.manifest {
-  has fixed_hz: u32 = 60
-  has max_catchup_steps: u32 = 4
-  has rng_seed_hex: string = "C0BE5EED00000001"
-  has bounds_raw: i32 = 31 * 32768
-  has gravity_raw: (i32, i32, i32) = (0, 0, 0)
-  has exports: Vec<string> = [
+  fixed_hz: u32 = 60
+  max_catchup_steps: u32 = 4
+  rng_seed_hex: string = "C0BE5EED00000001"
+  bounds_raw: i32 = 31 * 32768
+  gravity_raw: (i32, i32, i32) = (0, 0, 0)
+  exports: Vec<string> = [
     "init", "tick", "frame", "state_hash_ptr", "world_tick",
     "snapshot", "snapshot_ptr", "scratch_ptr", "restore",
     "input_log_ptr", "input_log_len", "set_replay",
     "set_focus", "inspect", "inspect_ptr", "render_status", "world_id_ptr",
     "vcil_record_event"
   ]
-  has capabilities: Vec<string> = ["world_time", "world_input", "world_render"]
+  capabilities: Vec<string> = ["world_time", "world_input", "world_render"]
 }
 
 docs {
@@ -65,17 +65,17 @@ docs {
 }
 
 gen cube.budgets {
-  has initial_wasm_pages: u32 = 1
-  has persistent_arena_bytes: u32 = 16384
-  has simulation_arena_bytes: u32 = 16384
-  has frame_arena_bytes: u32 = 16384
-  has max_entities: u32 = 4
-  has max_components: u32 = 8
-  has max_staged_effects: u32 = 1
-  has max_render_items: u32 = 4
-  has max_lights: u32 = 2
-  has max_uploads_per_frame: u32 = 4
-  has max_fuel_per_tick: u64 = 64
+  initial_wasm_pages: u32 = 1
+  persistent_arena_bytes: u32 = 16384
+  simulation_arena_bytes: u32 = 16384
+  frame_arena_bytes: u32 = 16384
+  max_entities: u32 = 4
+  max_components: u32 = 8
+  max_staged_effects: u32 = 1
+  max_render_items: u32 = 4
+  max_lights: u32 = 2
+  max_uploads_per_frame: u32 = 4
+  max_fuel_per_tick: u64 = 64
 }
 
 docs {
@@ -86,7 +86,7 @@ docs {
 // ---- Content --------------------------------------------------------------
 
 gen cube.entities {
-  has cube: u32 = 0
+  cube: u32 = 0
 }
 
 docs {
@@ -95,8 +95,8 @@ docs {
 }
 
 gen cube.motion {
-  has speed_raw: i32 = 8192
-  has spawn_raw: (i32, i32, i32) = (0, 32768, 0)
+  speed_raw: i32 = 8192
+  spawn_raw: (i32, i32, i32) = (0, 32768, 0)
 }
 
 docs {
@@ -106,14 +106,14 @@ docs {
 }
 
 gen cube.look {
-  has cube_rgb: (u8, u8, u8) = (232, 194, 90)
-  has cube_material: (u8, u8) = (64, 112)
-  has ground_rgb: (u8, u8, u8) = (20, 60, 60)
-  has ground_material: (u8, u8) = (0, 230)
-  has ground_scale: (f32, f32, f32) = (32.0, 1.0, 32.0)
-  has sun_rgb: (u8, u8, u8) = (243, 236, 216)
-  has sun_direction: (f32, f32, f32) = (-0.4, -1.0, -0.3)
-  has sun_intensity: f32 = 1.0
+  cube_rgb: (u8, u8, u8) = (232, 194, 90)
+  cube_material: (u8, u8) = (64, 112)
+  ground_rgb: (u8, u8, u8) = (20, 60, 60)
+  ground_material: (u8, u8) = (0, 230)
+  ground_scale: (f32, f32, f32) = (32.0, 1.0, 32.0)
+  sun_rgb: (u8, u8, u8) = (243, 236, 216)
+  sun_direction: (f32, f32, f32) = (-0.4, -1.0, -0.3)
+  sun_intensity: f32 = 1.0
 }
 
 docs {

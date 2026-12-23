@@ -3,25 +3,25 @@
 
 gen ChatRoom {
     @crdt(immutable)
-    has room_id: string
+    room_id: string
 
     @crdt(lww)
-    has name: string
+    name: string
 
     @crdt(rga)
-    has messages: Vec<ChatMessage>
+    messages: Vec<ChatMessage>
 
     @crdt(or_set)
-    has members: Set<string>
+    members: Set<string>
 
     @crdt(or_set)
-    has moderators: Set<string>
+    moderators: Set<string>
 
     @crdt(lww)
-    has created_at: i64
+    created_at: i64
 
     @crdt(lww)
-    has settings: RoomSettings
+    settings: RoomSettings
 
     fun add_message(msg: ChatMessage) {
         this.messages.push(msg)
@@ -42,25 +42,25 @@ gen ChatRoom {
 
 gen ChatMessage {
     @crdt(immutable)
-    has message_id: string
+    message_id: string
 
     @crdt(immutable)
-    has author_id: string
+    author_id: string
 
     @crdt(peritext, formatting="full")
-    has content: string
+    content: string
 
     @crdt(or_set)
-    has reactions: Set<Reaction>
+    reactions: Set<Reaction>
 
     @crdt(lww)
-    has timestamp: i64
+    timestamp: i64
 
     @crdt(lww)
-    has edited: bool = false
+    edited: bool = false
 
     @crdt(lww)
-    has deleted: bool = false
+    deleted: bool = false
 
     fun add_reaction(emoji: string, user_id: string) {
         this.reactions.insert(Reaction {
@@ -81,15 +81,15 @@ gen ChatMessage {
 }
 
 gen Reaction {
-    has emoji: string
-    has user_id: string
+    emoji: string
+    user_id: string
 }
 
 gen RoomSettings {
-    has max_members: i32 = 100
-    has allow_files: bool = true
-    has allow_reactions: bool = true
-    has message_retention_days: i32 = 30
+    max_members: i32 = 100
+    allow_files: bool = true
+    allow_reactions: bool = true
+    message_retention_days: i32 = 30
 }
 
 docs {

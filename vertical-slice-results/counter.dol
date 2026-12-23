@@ -3,7 +3,7 @@
 
 /// Counter gen with increment and add methods
 gen Counter {
-    has value: i64
+    value: i64
 
     fun increment() -> i64 {
         return value + 1

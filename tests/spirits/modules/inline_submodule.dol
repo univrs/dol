@@ -2,8 +2,8 @@
 // Expected: Should parse gen with inline mod block
 
 pub gen Container {
-    has id: u64
-    has state: state.ContainerState
+    id: u64
+    state: state.ContainerState
 }
 
 // Inline submodule

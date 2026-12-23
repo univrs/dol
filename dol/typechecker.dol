@@ -22,9 +22,9 @@ docs {
 
 /// Main type checker state
 pub gen TypeChecker {
-    has env: TypeEnv
-    has errors: Vec<TypeError> = []
-    has var_counter: u64 = 0
+    env: TypeEnv
+    errors: Vec<TypeError> = []
+    var_counter: u64 = 0
 
     // ═══════════════════════════════════════════════════════════════
     // FRESH TYPE VARIABLES

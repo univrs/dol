@@ -24,13 +24,13 @@ module spirit.sprout @ 0.1.0
 // ---- Records (shapes) -----------------------------------------------------
 
 gen Node {
-  has x: i32
-  has y: i32
-  has parent: u16
-  has birth_tick: u16
-  has generation: u8
-  has flags: u8
-  has reserved: u16
+  x: i32
+  y: i32
+  parent: u16
+  birth_tick: u16
+  generation: u8
+  flags: u8
+  reserved: u16
 }
 
 docs {
@@ -43,12 +43,12 @@ docs {
 }
 
 gen Meta {
-  has palette: u8
-  has arms: u8
-  has symmetry: u8
-  has reserved: u8
-  has seed_tag: u32
-  has reserved2: (u32, u32)
+  palette: u8
+  arms: u8
+  symmetry: u8
+  reserved: u8
+  seed_tag: u32
+  reserved2: (u32, u32)
 }
 
 docs {
@@ -61,15 +61,15 @@ docs {
 // ---- Manifest -------------------------------------------------------------
 
 gen sprout.manifest {
-  has fixed_hz: u32 = 60
-  has max_catchup_steps: u32 = 4
-  has max_frame_us: i64 = 250000
-  has exports: Vec<string> = [
+  fixed_hz: u32 = 60
+  max_catchup_steps: u32 = 4
+  max_frame_us: i64 = 250000
+  exports: Vec<string> = [
     "init", "tick", "frame", "state_hash_ptr", "world_tick",
     "state_bytes_ptr", "state_bytes_len",
     "sprout_nodes_ptr", "sprout_nodes_count", "sprout_meta_ptr"
   ]
-  has capabilities: Vec<string> = ["world_time", "world_input"]
+  capabilities: Vec<string> = ["world_time", "world_input"]
 }
 
 docs {
@@ -82,9 +82,9 @@ docs {
 }
 
 gen sprout.limits {
-  has max_nodes: u32 = 512
-  has max_tips: u32 = 48
-  has input_events: u32 = 64
+  max_nodes: u32 = 512
+  max_tips: u32 = 48
+  input_events: u32 = 64
 }
 
 docs {
@@ -96,10 +96,10 @@ docs {
 // ---- Seed input -----------------------------------------------------------
 
 gen sprout.seed {
-  has format_version: u32 = 1
-  has event_kind: u16 = 1
-  has code_base: u32 = 1592590336
-  has parts: u32 = 4
+  format_version: u32 = 1
+  event_kind: u16 = 1
+  code_base: u32 = 1592590336
+  parts: u32 = 4
 }
 
 docs {
@@ -113,8 +113,8 @@ docs {
 }
 
 gen sprout.session {
-  has ticks: u32 = 360
-  has dt_us: i64 = 16667
+  ticks: u32 = 360
+  dt_us: i64 = 16667
 }
 
 docs {
@@ -127,28 +127,28 @@ docs {
 // ---- Growth ---------------------------------------------------------------
 
 gen sprout.growth {
-  has grow_ticks: i64 = 345
-  has radius_max: i64 = 15770583
-  has min_speed: i64 = 3000
-  has arm_weights: Vec<u32> = [4, 10, 18, 20, 20, 16, 12]
-  has mandala_chance: u32 = 26000
-  has reach: (i64, i64) = (14260633, 20132659)
-  has seg: (i64, i64) = (419430, 620757)
-  has curl: (i64, i64) = (1789570, 13123512)
-  has wander: (i64, i64) = (2386093, 9544372)
-  has branch_angle: (i64, i64) = (214748365, 715827883)
-  has rhythm: (u32, u32) = (2, 5)
-  has branch_chance: (u32, u32) = (34000, 62000)
-  has child_speed: (i64, i64) = (36045, 55706)
-  has child_life: (i64, i64) = (32768, 55706)
-  has max_generation: (u32, u32) = (3, 7)
-  has pulse_amp: (i64, i64) = (0, 29491)
-  has pulse_period: (i64, i64) = (24, 90)
-  has deflect: i64 = 22938
-  has few_arm_life: i64 = 3000
-  has few_arm_speed: i64 = 1200
-  has few_arm_rhythm: i64 = 3
-  has lone_offset: i64 = 4194304
+  grow_ticks: i64 = 345
+  radius_max: i64 = 15770583
+  min_speed: i64 = 3000
+  arm_weights: Vec<u32> = [4, 10, 18, 20, 20, 16, 12]
+  mandala_chance: u32 = 26000
+  reach: (i64, i64) = (14260633, 20132659)
+  seg: (i64, i64) = (419430, 620757)
+  curl: (i64, i64) = (1789570, 13123512)
+  wander: (i64, i64) = (2386093, 9544372)
+  branch_angle: (i64, i64) = (214748365, 715827883)
+  rhythm: (u32, u32) = (2, 5)
+  branch_chance: (u32, u32) = (34000, 62000)
+  child_speed: (i64, i64) = (36045, 55706)
+  child_life: (i64, i64) = (32768, 55706)
+  max_generation: (u32, u32) = (3, 7)
+  pulse_amp: (i64, i64) = (0, 29491)
+  pulse_period: (i64, i64) = (24, 90)
+  deflect: i64 = 22938
+  few_arm_life: i64 = 3000
+  few_arm_speed: i64 = 1200
+  few_arm_rhythm: i64 = 3
+  lone_offset: i64 = 4194304
 }
 
 docs {
@@ -174,7 +174,7 @@ docs {
 // ---- Look -----------------------------------------------------------------
 
 gen sprout.look {
-  has palettes: Vec<(u8, u8, u8)> = [
+  palettes: Vec<(u8, u8, u8)> = [
     (232, 194, 90),
     (244, 215, 124),
     (185, 160, 108),

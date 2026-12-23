@@ -118,11 +118,11 @@ fn manifest_facts_are_declared() {
 
 #[test]
 fn malformed_world_dol_is_an_error_with_position() {
-    let bad = SOURCE.replace("has speed_raw: i32 = 8192", "has speed_raw: i32 = \"fast\"");
+    let bad = SOURCE.replace("speed_raw: i32 = 8192", "speed_raw: i32 = \"fast\"");
     let err = World::parse_for(&bad, "0.1.0").unwrap_err().to_string();
     let line = SOURCE
         .lines()
-        .position(|l| l.contains("has speed_raw"))
+        .position(|l| l.contains("speed_raw: i32"))
         .unwrap()
         + 1;
     assert_eq!(
@@ -131,7 +131,7 @@ fn malformed_world_dol_is_an_error_with_position() {
             "world.dol:{line}:3: cube.motion.speed_raw: expected an integer, found string \"fast\""
         )
     );
-    let bad = SOURCE.replace("has max_entities: u32 = 4", "has max_entities: u32 = -4");
+    let bad = SOURCE.replace("max_entities: u32 = 4", "max_entities: u32 = -4");
     let err = World::parse_for(&bad, "0.1.0").unwrap_err().to_string();
     assert!(
         err.ends_with("cube.budgets.max_entities: -4 does not fit in u32"),

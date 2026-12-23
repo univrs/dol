@@ -2,8 +2,8 @@
 // All effects inferred from usage
 
 gen ChatRoom {
-    has name: string
-    has message_count: i64
+    name: string
+    message_count: i64
 
     fun tick() {
         if pending() > 0 {
@@ -19,8 +19,8 @@ gen ChatRoom {
 }
 
 gen ChatUser {
-    has name: string
-    has room: SpiritId
+    name: string
+    room: SpiritId
 
     fun say(msg: string) {
         send(this.room, this.name + ": " + msg)
