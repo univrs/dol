@@ -15,8 +15,12 @@ Install [elan](https://github.com/leanprover/elan). The toolchain is pinned in
 ```bash
 cd lean
 lake build                      # type-check everything
-./scripts/verify.sh             # build + gate: reject sorry and non-standard axioms
-./scripts/verify.sh --self-test # prove the gate rejects sorry and custom axioms
+./scripts/verify.sh             # build + gate: reject sorry and non-standard axioms,
+                                # and require every DOL law statement to be proved
+./scripts/verify.sh --self-test # prove the gate rejects its bad fixtures
+
+# From the repo root: generate Lean from DOL, then run the gate on it
+dol-check --verify examples/traits/credit.escrow.dol
 ```
 
 The gate (`scripts/CheckAxioms.lean`) walks every declaration in modules under

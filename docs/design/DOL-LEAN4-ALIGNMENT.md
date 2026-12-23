@@ -270,8 +270,8 @@ Only features with a clear payoff for VUDO/DOLOS are listed. Each is specified s
 | **Scope creep into a dependently typed DOL** | The non-goals in §5; L3 features must each lower to both Rust/WASM and Lean |
 
 **Decisions for the maintainer:**
-1. Proof attachment: external `.lean` files first (recommended), or an inline `proof by {}` from day one?
-2. Integer model for laws (above).
+1. Proof attachment: external `.lean` files first (recommended), or an inline `proof by {}` from day one? **Decided 2026-12-22: external files.** A law is `def <law>_stmt : Prop`; its proof is `theorem <law> : <law>_stmt`, and `lean/scripts/CheckLaws.lean` checks the binding.
+2. Integer model for laws (above). **Decided 2026-12-22: exact widths everywhere**, including law statements (`u64` is `UInt64`, wrapping as in WASM). No `toNat` lifting and no no-overflow side conditions, so a proved law is true of the code that runs.
 3. Is `prop` a new keyword type, or should `law`/`rule` bodies be implicitly `prop`? Recommendation: an implicit `prop` context, plus an explicit `prop` type for `fun`s that return propositions.
 4. Should L0 ship as **v0.9** together with the planned removal of legacy syntax? Recommendation: yes. L0 is all parser and validator correctness, and v0.9 is already a breaking release.
 
@@ -303,6 +303,13 @@ Only features with a clear payoff for VUDO/DOLOS are listed. Each is specified s
   - Lean also proves commutativity is **false** when two distinct writes share a (timestamp, replica) pair.
   - **Design requirement for DOLOS:** each replica must never issue two writes with the same timestamp (a strictly increasing per-replica clock). The Rust/WASM LWW implementations must be checked against this.
 - **The §5 ledger example type-checks** (`DolLean.Examples.Ledger`).
+
+### Done (2026-12-22): roadmap L4 (this plan's L1 and L2 for a first trait)
+
+- `src/codegen/lean.rs` translates `gen` to `structure`, pure `fun` to `def`, `law` to `<law>_stmt : Prop`, and a `rule` with `holds` checks to a decidable predicate over a `State` of the file's `sex var`s. Anything Lean would model differently (division, floats, loops, recursion, effects, casts, …) is refused with a reason.
+- `dol-check --verify` writes the Lean into `lean/DolLean/Gen/`, then runs the gate: build, `CheckAxioms`, and `CheckLaws` (every law proved by exactly its statement; every generated module imported).
+- First fully proved DOL trait: `examples/traits/credit.escrow.dol`, the goal post's credit escrow invariant, with its 5 laws proved in `lean/DolLean/Proofs/Credit/Escrow.lean` over wrapping `UInt64`.
+- Not yet: `dol-codegen -t lean` and the per-law report (roadmap C2, C3); differential tests between the generated Lean and WASM (L4.2); traits whose functions have no body (`class`, needs `impl`, L3.2); field `where` proofs at construction sites.
 
 ### Next steps, in order
 

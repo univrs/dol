@@ -33,12 +33,14 @@
 mod crate_gen;
 pub mod hir_rust;
 mod jsonschema;
+mod lean;
 mod rust;
 mod typescript;
 
 pub use crate_gen::{CrateCodegen, CrateConfig, ModuleInfo};
 pub use hir_rust::HirRustCodegen;
 pub use jsonschema::JsonSchemaCodegen;
+pub use lean::{LeanCodegen, LeanModule, LeanNote};
 pub use rust::RustCodegen;
 pub use typescript::TypeScriptCodegen;
 

@@ -20,6 +20,9 @@
 //!
 //! # Enable DOL 2.0 type checking
 //! dol-check --typecheck examples/
+//!
+//! # Translate to Lean and check every law is proved (roadmap L4)
+//! dol-check --verify examples/traits/credit.escrow.dol
 //! ```
 
 use clap::{Parser, ValueEnum};
@@ -73,6 +76,16 @@ struct Args {
     /// Quiet mode
     #[arg(short, long)]
     quiet: bool,
+
+    /// Translate each file to Lean, write it into the Lean project, and run
+    /// the verification gate: the build must pass, every law must be proved
+    /// by its theorem, and no proof may use `sorry` or extra axioms
+    #[arg(long)]
+    verify: bool,
+
+    /// The Lean project `--verify` writes to and checks
+    #[arg(long, default_value = "lean")]
+    lean_dir: PathBuf,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
@@ -141,9 +154,82 @@ fn main() -> ExitCode {
     let has_warnings = results.total_warnings > 0;
 
     if has_errors || (args.strict && has_warnings) {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
+        return ExitCode::FAILURE;
+    }
+    if args.verify && !verify(&args) {
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
+
+/// `--verify`: generate Lean for each file into the Lean project, then run its
+/// gate (`scripts/verify.sh`) with the generated modules, which must be
+/// imported by `DolLean` so their laws are seen.
+fn verify(args: &Args) -> bool {
+    use metadol::codegen::LeanCodegen;
+
+    let mut modules = Vec::new();
+    let mut refused = false;
+    for path in collect_dol_files(&args.paths) {
+        let label = path.to_string_lossy();
+        let label = label.strip_prefix("./").unwrap_or(&label).to_string();
+        let source = match std::fs::read_to_string(&path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("{}: {e}", path.display());
+                return false;
+            }
+        };
+        let file = match parse_dol_file(&source) {
+            Ok(f) => f,
+            Err(e) => {
+                eprintln!("{}: {e}", path.display());
+                return false;
+            }
+        };
+        let module = LeanCodegen::generate(&file, &label);
+        for note in &module.notes {
+            eprintln!("{} {label}: {note}", "✗".red());
+            refused = true;
+        }
+        if !module.notes.is_empty() {
+            continue;
+        }
+        let out = args.lean_dir.join(LeanCodegen::module_path(&label));
+        if let Some(dir) = out.parent() {
+            if let Err(e) = std::fs::create_dir_all(dir) {
+                eprintln!("{}: {e}", dir.display());
+                return false;
+            }
+        }
+        if let Err(e) = std::fs::write(&out, &module.source) {
+            eprintln!("{}: {e}", out.display());
+            return false;
+        }
+        println!("wrote {}", out.display());
+        modules.push(LeanCodegen::module_name(&label));
+    }
+    if refused {
+        eprintln!("not verified: parts of the files above cannot be translated to Lean");
+        return false;
+    }
+    let script = args.lean_dir.join("scripts").join("verify.sh");
+    match std::process::Command::new(&script).args(&modules).status() {
+        Ok(status) if status.success() => {
+            println!("{} verified in Lean: {}", "✓".green(), modules.join(", "));
+            true
+        }
+        Ok(_) => {
+            eprintln!("{} Lean verification failed", "✗".red());
+            false
+        }
+        Err(e) => {
+            eprintln!(
+                "{}: {e} (is Lean installed? see lean/README.md)",
+                script.display()
+            );
+            false
+        }
     }
 }
 

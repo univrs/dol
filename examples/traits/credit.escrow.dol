@@ -1,0 +1,69 @@
+// Credit escrow: the reservation ledger of one account's credits.
+// Mirrors univrs/network ENR credits (`enr_bridge/credits.rs`): credits move
+// between spendable, reserved and consumed, and never appear or vanish.
+// The laws are proved in Lean: lean/DolLean/Proofs/Credit/Escrow.lean.
+
+gen Escrow {
+    has spendable: u64
+    has reserved: u64
+    has consumed: u64
+    has funded: u64
+}
+
+docs {
+    The credits of one account, by state. `funded` is everything ever put
+    in; the other three fields say where those credits are now.
+}
+
+trait credit.escrow {
+    fun reserve(e: Escrow, n: u64) -> Escrow {
+        if n <= e.spendable {
+            return Escrow { spendable: e.spendable - n, reserved: e.reserved + n, consumed: e.consumed, funded: e.funded }
+        }
+        return e
+    }
+
+    fun commit(e: Escrow, n: u64) -> Escrow {
+        if n <= e.reserved {
+            return Escrow { spendable: e.spendable, reserved: e.reserved - n, consumed: e.consumed + n, funded: e.funded }
+        }
+        return e
+    }
+
+    fun release(e: Escrow, n: u64) -> Escrow {
+        if n <= e.reserved {
+            return Escrow { spendable: e.spendable + n, reserved: e.reserved - n, consumed: e.consumed, funded: e.funded }
+        }
+        return e
+    }
+
+    law reserve_conserves(e: Escrow, n: u64) {
+        e.spendable + e.reserved + e.consumed == e.funded implies
+            reserve(e, n).spendable + reserve(e, n).reserved + reserve(e, n).consumed == e.funded
+    }
+
+    law commit_conserves(e: Escrow, n: u64) {
+        e.spendable + e.reserved + e.consumed == e.funded implies
+            commit(e, n).spendable + commit(e, n).reserved + commit(e, n).consumed == e.funded
+    }
+
+    law release_conserves(e: Escrow, n: u64) {
+        e.spendable + e.reserved + e.consumed == e.funded implies
+            release(e, n).spendable + release(e, n).reserved + release(e, n).consumed == e.funded
+    }
+
+    law reserve_never_overdraws(e: Escrow, n: u64) {
+        reserve(e, n).spendable <= e.spendable
+    }
+
+    law funded_never_changes(e: Escrow, n: u64) {
+        reserve(e, n).funded == e.funded && commit(e, n).funded == e.funded && release(e, n).funded == e.funded
+    }
+}
+
+docs {
+    Reserving, committing and releasing credits move them between states.
+    None of them creates or destroys credits: if the three states add up to
+    `funded` before, they add up to `funded` after. A reservation never
+    spends credits the account does not have.
+}
