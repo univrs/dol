@@ -382,7 +382,7 @@ pub gen Parser {
         Parses a qualified name like `foo.bar.baz`
     }
 
-    fun parse_qualified_name() -> Result<String, ParseError> {
+    fun parse_qualified_name() -> Result<string, ParseError> {
         let first = this.consume(TokenKind.Ident, "Expected identifier")?
         let name = first.text
 
@@ -2355,7 +2355,7 @@ pub gen Parser {
         Returns the precedence of the current token as an operator.
     }
 
-    fun get_precedence() -> Int32 {
+    fun get_precedence() -> i32 {
         match this.current().kind {
             Or { return 10 }
             And { return 20 }

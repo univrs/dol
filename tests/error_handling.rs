@@ -10,19 +10,19 @@ use metadol::parser::Parser;
 
 #[test]
 fn error_missing_gene_name() {
-    let result = Parser::new("gene { }").parse_file();
+    let result = Parser::new("gen { }").parse_file();
     assert!(result.is_err());
 }
 
 #[test]
 fn error_missing_gene_brace() {
-    let result = Parser::new("gene Test").parse_file();
+    let result = Parser::new("gen Test").parse_file();
     assert!(result.is_err());
 }
 
 #[test]
 fn error_unclosed_gene() {
-    let result = Parser::new("gene Test {").parse_file();
+    let result = Parser::new("gen Test {").parse_file();
     assert!(result.is_err());
 }
 
@@ -68,7 +68,7 @@ fn error_unclosed_bracket_in_list() {
 
 #[test]
 fn error_extra_close_brace() {
-    let result = Parser::new("gene Test { } }").parse_file();
+    let result = Parser::new("gen Test { } }").parse_file();
     // May produce error or handle gracefully
     let _ = result;
 }
@@ -111,7 +111,7 @@ fn error_missing_match_scrutinee() {
 fn error_missing_field_type() {
     // DOL allows untyped 'has x' statements (produces Statement::Has)
     // But 'has x:' without a type after colon is an error
-    let result = Parser::new("gene Test { has x: }").parse_file();
+    let result = Parser::new("gen Test { has x: }").parse_file();
     assert!(result.is_err());
 }
 
@@ -155,7 +155,7 @@ fn lexer_empty_input() {
 
 #[test]
 fn error_message_has_span() {
-    let result = Parser::new("gene { }").parse_file();
+    let result = Parser::new("gen { }").parse_file();
     if let Err(e) = result {
         let msg = format!("{:?}", e);
         // Error should include location info
@@ -165,7 +165,7 @@ fn error_message_has_span() {
 
 #[test]
 fn error_message_describes_expected() {
-    let result = Parser::new("gene { }").parse_file();
+    let result = Parser::new("gen { }").parse_file();
     if let Err(e) = result {
         let msg = format!("{:?}", e);
         // Error should mention what was expected
@@ -181,7 +181,7 @@ fn error_message_describes_expected() {
 fn recover_and_continue_parsing() {
     // Even with one error, parser may be able to recover
     // This depends on error recovery implementation
-    let input = "gene A { gene B { }"; // Missing close brace for A
+    let input = "gen A { gen B { }"; // Missing close brace for A
     let result = Parser::new(input).parse_file();
     // May fail or partially succeed
     let _ = result;
@@ -218,7 +218,7 @@ fn error_random_tokens() {
 
 #[test]
 fn error_mismatched_braces() {
-    let result = Parser::new("gene Test { ] }").parse_file();
+    let result = Parser::new("gen Test { ] }").parse_file();
     assert!(result.is_err());
 }
 

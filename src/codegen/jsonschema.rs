@@ -24,12 +24,12 @@
 //! use metadol::{parse_file, codegen::JsonSchemaCodegen};
 //!
 //! let source = r#"
-//! gene container.exists {
+//! gen container.exists {
 //!   id: string
 //!   image: string
 //! }
 //!
-//! exegesis {
+//! docs {
 //!   A container is the fundamental unit.
 //! }
 //! "#;

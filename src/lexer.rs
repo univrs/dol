@@ -9,9 +9,9 @@
 //! ```rust
 //! use metadol::lexer::{Lexer, TokenKind};
 //!
-//! let mut lexer = Lexer::new("gene container.exists { }");
+//! let mut lexer = Lexer::new("gen container.exists { }");
 //!
-//! assert_eq!(lexer.next_token().kind, TokenKind::Gene);
+//! assert_eq!(lexer.next_token().kind, TokenKind::Gen);
 //! assert_eq!(lexer.next_token().kind, TokenKind::Identifier);
 //! assert_eq!(lexer.next_token().kind, TokenKind::LeftBrace);
 //! assert_eq!(lexer.next_token().kind, TokenKind::RightBrace);
@@ -742,8 +742,8 @@ impl std::fmt::Display for TokenKind {
 /// use metadol::lexer::Lexer;
 ///
 /// let input = r#"
-/// gene container.exists {
-///   container has identity
+/// gen container.exists {
+///   identity: string
 /// }
 /// "#;
 ///

@@ -137,13 +137,13 @@ fn test_parse_and_validate_combined() {
 #[test]
 fn test_gene_declaration_structure() {
     let input = r#"
-gene container.exists {
+gen container.exists {
   identity: string
   status: string
   boundaries: string
 }
 
-exegesis {
+docs {
   A container is the fundamental unit of workload isolation.
   It provides identity, state management, and resource boundaries.
 }
@@ -172,7 +172,7 @@ trait container.lifecycle {
   fun is_stopped() -> bool
 }
 
-exegesis {
+docs {
   The container lifecycle manages state transitions.
 }
 "#;
@@ -191,13 +191,13 @@ exegesis {
 #[test]
 fn test_constraint_declaration_structure() {
     let input = r#"
-constraint container.integrity {
+rule container.integrity {
   holds { true }
   holds { true }
   holds { true }
 }
 
-exegesis {
+docs {
   Container integrity constraints ensure runtime safety.
 }
 "#;
@@ -221,7 +221,7 @@ system univrs.orchestrator @ 0.1.0 {
   requires node.discovery >= 0.0.1
 }
 
-exegesis {
+docs {
   The Univrs orchestrator is the primary system composition.
 }
 "#;
@@ -241,13 +241,13 @@ exegesis {
 #[test]
 fn test_evolution_declaration_structure() {
     let input = r#"
-evolves container.lifecycle @ 0.0.2 > 0.0.1 {
+evo container.lifecycle @ 0.0.2 > 0.0.1 {
   adds fun is_paused() -> bool
   adds fun is_resumed() -> bool
   because "workload migration requires state preservation"
 }
 
-exegesis {
+docs {
   Version 0.0.2 adds pause and resume capabilities for migration.
 }
 "#;
@@ -272,11 +272,11 @@ exegesis {
 
 #[test]
 fn test_span_tracking() {
-    let input = r#"gene test.span {
+    let input = r#"gen test.span {
   property: string
 }
 
-exegesis {
+docs {
   Span tracking test.
 }
 "#;
@@ -292,12 +292,12 @@ exegesis {
 #[test]
 fn test_collect_identifiers() {
     let input = r#"
-gene container.exists {
+gen container.exists {
   identity: string
   status: string
 }
 
-exegesis {
+docs {
   Identifier collection test.
 }
 "#;
@@ -333,11 +333,11 @@ exegesis { Error test. }
 #[test]
 fn test_validation_error_on_empty_exegesis() {
     let input = r#"
-gene test.empty {
+gen test.empty {
   property: string
 }
 
-exegesis {
+docs {
 }
 "#;
 
@@ -365,7 +365,7 @@ trait container.full {
   fun is_active() -> bool
 }
 
-exegesis {
+docs {
   A comprehensive trait demonstrating all supported features
   including uses, has, is, and quantified statements.
 }
@@ -388,7 +388,7 @@ system univrs.platform @ 1.0.0 {
   uses platform.audit
 }
 
-exegesis {
+docs {
   The complete Univrs platform composition bringing together
   all subsystems with strict version requirements.
 }
@@ -413,13 +413,13 @@ exegesis {
 fn test_parse_with_extra_whitespace() {
     let input = r#"
 
-gene   container.exists   {
+gen   container.exists   {
 
   identity    :    string
 
 }
 
-exegesis   {
+docs   {
   Whitespace handling test.
 }
 
@@ -431,7 +431,7 @@ exegesis   {
 
 #[test]
 fn test_parse_compact_formatting() {
-    let input = "gene container.exists{container has identity}exegesis{Compact.}";
+    let input = "gen container.exists{}docs{Compact.\n  container has identity\n}";
     let result = parse_file(input);
     // This might fail due to missing whitespace - that's expected behavior
     // The test documents the expected behavior
@@ -446,7 +446,7 @@ fn test_parse_with_many_comments() {
 // Header comment
 // Another header line
 
-gene container.exists {
+gen container.exists {
   // Property comment
   identity: string // inline comment
   // Another comment
@@ -454,7 +454,7 @@ gene container.exists {
 }
 
 // Pre-exegesis comment
-exegesis {
+docs {
   Documentation with comments around it.
 }
 // Trailing comment
@@ -472,11 +472,11 @@ exegesis {
 fn test_regression_qualified_identifier_parsing() {
     // Ensure deeply qualified identifiers parse correctly
     let input = r#"
-gene a.b.c.d.e {
+gen a.b.c.d.e {
   property: string
 }
 
-exegesis {
+docs {
   Deeply qualified identifier regression test.
 }
 "#;
@@ -493,7 +493,7 @@ system test.system @ 100.200.300 {
   requires dep.one >= 10.20.30
 }
 
-exegesis {
+docs {
   Large version number regression test.
 }
 "#;
@@ -507,11 +507,11 @@ exegesis {
 #[test]
 fn test_regression_multiline_exegesis_preservation() {
     let input = r#"
-gene test.multiline {
+gen test.multiline {
   property: string
 }
 
-exegesis {
+docs {
   Line one of the exegesis.
 
   Line two after a blank line.

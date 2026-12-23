@@ -41,11 +41,11 @@ fn test_compile_gene_declaration() {
     let source = r#"
 module example @ 1.0.0
 
-gene Counter {
-    value: Int64
+gen Counter {
+    value: i64
 }
 
-exegesis {
+docs {
     A simple counter.
 }
 "#;
@@ -85,11 +85,11 @@ fn test_compiled_spirit_has_warnings() {
     let source = r#"
 module deprecated @ 1.0.0
 
-gene Test {
-    field: Int64
+gen Test {
+    field: i64
 }
 
-exegesis {
+docs {
     Test gene.
 }
 "#;

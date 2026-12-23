@@ -15,12 +15,12 @@
 //! use metadol::{parse_file, codegen::RustCodegen};
 //!
 //! let source = r#"
-//! gene container.exists {
+//! gen container.exists {
 //!   id: string
 //!   image: string
 //! }
 //!
-//! exegesis {
+//! docs {
 //!   A container is the fundamental unit.
 //! }
 //! "#;
@@ -182,12 +182,12 @@ pub fn to_rust_ident(s: &str) -> String {
 /// use metadol::codegen::compile_to_rust_via_hir;
 ///
 /// let source = r#"
-/// gene container.exists {
+/// gen container.exists {
 ///   id: string
 ///   image: string
 /// }
 ///
-/// exegesis {
+/// docs {
 ///   A container is the fundamental unit.
 /// }
 /// "#;
@@ -221,11 +221,11 @@ pub fn compile_to_rust_via_hir(source: &str) -> Result<String, crate::error::Par
 /// use metadol::codegen::compile_with_diagnostics;
 ///
 /// let source = r#"
-/// gene test.simple {
+/// gen test.simple {
 ///     identity: string
 /// }
 ///
-/// exegesis {
+/// docs {
 ///     Simple test.
 /// }
 /// "#;
@@ -275,12 +275,12 @@ mod hir_pipeline_tests {
     #[test]
     fn test_compile_simple_gene() {
         let source = r#"
-gene test.point {
+gen test.point {
     x: string
     y: string
 }
 
-exegesis {
+docs {
     A 2D point.
 }
 "#;
@@ -293,11 +293,11 @@ exegesis {
     #[test]
     fn test_compile_with_diagnostics() {
         let source = r#"
-gene test.simple {
+gen test.simple {
     identity: string
 }
 
-exegesis {
+docs {
     Simple test.
 }
 "#;
@@ -321,7 +321,7 @@ trait test.lifecycle {
     fun is_stateful() -> bool
 }
 
-exegesis {
+docs {
     A lifecycle trait.
 }
 "#;
@@ -354,13 +354,13 @@ exegesis {
     #[test]
     fn test_hir_codegen_output_format() {
         let source = r#"
-gene container.exists {
+gen container.exists {
     id: string
     image: string
     name: string
 }
 
-exegesis {
+docs {
     A container is the fundamental unit.
 }
 "#;

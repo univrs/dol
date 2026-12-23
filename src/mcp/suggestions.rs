@@ -498,10 +498,10 @@ mod tests {
         let engine = SuggestionEngine::new();
         let source = r#"
 gen user.profile {
-  @crdt(lww) name: String
+  @crdt(lww) name: string
 }
 
-exegesis {
+docs {
   User profile.
 }
 "#;
@@ -520,11 +520,11 @@ exegesis {
         let engine = SuggestionEngine::new();
         let source = r#"
 gen document.schema {
-  @crdt(immutable) id: String
-  @crdt(peritext) content: String
+  @crdt(immutable) id: string
+  @crdt(peritext) content: string
 }
 
-exegesis {
+docs {
   Document schema.
 }
 "#;
@@ -546,13 +546,13 @@ exegesis {
         // Good schema
         let good_source = r#"
 gen document.schema {
-  @crdt(immutable) id: String
-  @crdt(peritext) content: String
+  @crdt(immutable) id: string
+  @crdt(peritext) content: string
   @crdt(immutable) created_at: i64
   @crdt(lww) updated_at: i64
 }
 
-exegesis {
+docs {
   A well-documented collaborative document schema with proper CRDT strategies.
 }
 "#;
@@ -564,7 +564,7 @@ exegesis {
         // Poor schema
         let poor_source = r#"
 gen document.schema {
-  @crdt(lww) content: String
+  @crdt(lww) content: string
 }
 "#;
 

@@ -828,7 +828,7 @@ fn type_to_wasm_info(
 /// let registry = GeneLayoutRegistry::new();
 /// let layout = compute_gene_layout(&point_gene, &registry)?;
 ///
-/// // Point { x: Float64, y: Float64 }
+/// // Point { x: f64, y: f64 }
 /// assert_eq!(layout.total_size, 16);
 /// assert_eq!(layout.alignment, 8);
 /// assert_eq!(layout.get_field("x").unwrap().offset, 0);

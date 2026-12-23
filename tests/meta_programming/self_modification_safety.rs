@@ -171,11 +171,11 @@ fn test_memory_cleanup() {
 #[test]
 fn test_codegen_terminates() {
     let source = r#"
-gene test.terminates {
+gen test.terminates {
     field: string
 }
 
-exegesis {
+docs {
     Termination test.
 }
 "#;
@@ -244,11 +244,11 @@ fn test_field_type_consistency() {
 #[test]
 fn test_empty_exegesis() {
     let source = r#"
-gene test.empty {
+gen test.empty {
     field: string
 }
 
-exegesis {
+docs {
 }
 "#;
 
@@ -483,11 +483,11 @@ fn test_span_preserved() {
 fn test_partial_parse_recovery() {
     // Test that parser can recover from some errors
     let source = r#"
-gene test.recovery {
+gen test.recovery {
     field: string
 }
 
-exegesis {
+docs {
     Recovery test.
 }
 "#;

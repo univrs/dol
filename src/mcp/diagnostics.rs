@@ -17,7 +17,7 @@
 //! use metadol::mcp::diagnostics::{SchemaDiagnostics, DiagnosticSeverity};
 //!
 //! // Parse DOL source into a Declaration first
-//! let dol_source = "gene User { name: String }";
+//! let dol_source = "gen User { name: string }";
 //! let decl = parse_dol(dol_source).unwrap();  // hypothetical parser
 //!
 //! let diagnostics = SchemaDiagnostics::new();

@@ -27,11 +27,11 @@
 //! let mut registry = SchemaRegistry::new();
 //! registry.load_schema(r#"
 //! gen user.profile {
-//!   name: String
-//!   age: Int32
+//!   name: string
+//!   age: i32
 //! }
 //!
-//! exegesis { User profile schema }
+//! docs { User profile schema }
 //! "#).unwrap();
 //!
 //! // Query the schema
@@ -147,16 +147,16 @@ mod integration_tests {
         let source = r#"
 gen chat.message {
   @crdt(immutable)
-  id: String
+  id: string
 
   @crdt(peritext)
-  content: String
+  content: string
 
   @crdt(or_set)
-  reactions: Set<String>
+  reactions: Set<string>
 }
 
-exegesis { Chat message with CRDT annotations }
+docs { Chat message with CRDT annotations }
 
 trait message.editable {
   uses chat.message
@@ -164,7 +164,7 @@ trait message.editable {
   fun is_versionable() -> bool
 }
 
-exegesis { Editable message trait }
+docs { Editable message trait }
 "#;
 
         // Load schema
@@ -203,10 +203,10 @@ exegesis { Editable message trait }
         let source = r#"
 gen counter {
   @crdt(pn_counter)
-  value: Int32
+  value: i32
 }
 
-exegesis { Counter }
+docs { Counter }
 "#;
 
         let mut registry = SchemaRegistry::new();
@@ -226,16 +226,16 @@ exegesis { Counter }
     fn test_personal_data_query() {
         let source = r#"
 gen user.profile {
-  id: String
+  id: string
 
   @personal
-  email: String
+  email: string
 
   @personal
-  phone: String
+  phone: string
 }
 
-exegesis { User profile }
+docs { User profile }
 "#;
 
         let mut registry = SchemaRegistry::new();

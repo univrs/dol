@@ -10,10 +10,10 @@ use dol_codegen_rust::{generate_rust, CodegenOptions, Target};
 fn test_simple_gen_with_immutable_field() {
     let source = r#"
 gen message {
-  @crdt(immutable) id: String
+  @crdt(immutable) id: string
 }
 
-exegesis {
+docs {
   A message with an immutable ID.
 }
 "#;
@@ -48,13 +48,13 @@ exegesis {
 fn test_gen_with_multiple_crdt_strategies() {
     let source = r#"
 gen chat_message {
-  @crdt(immutable) id: String
-  @crdt(peritext) content: String
-  @crdt(or_set) reactions: Set<String>
+  @crdt(immutable) id: string
+  @crdt(peritext) content: string
+  @crdt(or_set) reactions: Set<string>
   @crdt(pn_counter) likes: i64
 }
 
-exegesis {
+docs {
   A collaborative chat message with reactions and likes.
 }
 "#;
@@ -84,11 +84,11 @@ exegesis {
 fn test_gen_with_lww_strategy() {
     let source = r#"
 gen user_profile {
-  @crdt(lww) username: String
-  @crdt(lww) bio: String
+  @crdt(lww) username: string
+  @crdt(lww) bio: string
 }
 
-exegesis {
+docs {
   A user profile with last-write-wins semantics.
 }
 "#;
@@ -111,13 +111,13 @@ exegesis {
 fn test_gen_with_complex_types() {
     let source = r#"
 gen document {
-  @crdt(immutable) id: String
-  @crdt(rga) paragraphs: Vec<String>
-  @crdt(or_set) tags: Set<String>
-  metadata: Map<String, String>
+  @crdt(immutable) id: string
+  @crdt(rga) paragraphs: Vec<string>
+  @crdt(or_set) tags: Set<string>
+  metadata: Map<string, string>
 }
 
-exegesis {
+docs {
   A document with complex nested types.
 }
 "#;
@@ -144,7 +144,7 @@ gen counter {
   @crdt(pn_counter) value: i64
 }
 
-exegesis {
+docs {
   A distributed counter.
 }
 "#;
@@ -166,11 +166,11 @@ exegesis {
 fn test_automerge_conversion_methods() {
     let source = r#"
 gen note {
-  @crdt(immutable) id: String
-  @crdt(peritext) content: String
+  @crdt(immutable) id: string
+  @crdt(peritext) content: string
 }
 
-exegesis {
+docs {
   A simple note.
 }
 "#;
@@ -192,11 +192,11 @@ exegesis {
 fn test_standard_struct_without_crdt() {
     let source = r#"
 gen simple_data {
-  name: String
+  name: string
   age: i32
 }
 
-exegesis {
+docs {
   Simple data without CRDT annotations.
 }
 "#;
@@ -219,10 +219,10 @@ exegesis {
 fn test_serde_derives() {
     let source = r#"
 gen serializable {
-  @crdt(immutable) id: String
+  @crdt(immutable) id: string
 }
 
-exegesis {
+docs {
   Serializable data.
 }
 "#;
@@ -250,7 +250,7 @@ gen wasm_counter {
   @crdt(pn_counter) value: i64
 }
 
-exegesis {
+docs {
   A counter for WASM.
 }
 "#;
@@ -280,11 +280,11 @@ fn test_code_compiles() {
     // by parsing it with syn
     let source = r#"
 gen compilable {
-  @crdt(immutable) id: String
-  @crdt(peritext) text: String
+  @crdt(immutable) id: string
+  @crdt(peritext) text: string
 }
 
-exegesis {
+docs {
   Compilable test.
 }
 "#;

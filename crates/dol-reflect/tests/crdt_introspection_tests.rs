@@ -132,16 +132,16 @@ fn test_analyze_crdt_field() {
     let source = r#"
 gen chat.message {
   @crdt(immutable)
-  id: String
+  id: string
 
   @crdt(peritext)
-  content: String
+  content: string
 
   @crdt(or_set)
-  reactions: Set<String>
+  reactions: Set<string>
 }
 
-exegesis { Chat message }
+docs { Chat message }
 "#;
 
     let mut registry = SchemaRegistry::new();
@@ -182,16 +182,16 @@ fn test_analyze_gen_all_fields() {
     let source = r#"
 gen counter.app {
   @crdt(immutable)
-  id: String
+  id: string
 
   @crdt(pn_counter)
-  counter: Int32
+  counter: i32
 
   @crdt(lww)
-  name: String
+  name: string
 }
 
-exegesis { Counter app }
+docs { Counter app }
 "#;
 
     let mut registry = SchemaRegistry::new();
@@ -216,10 +216,10 @@ fn test_incompatible_crdt_strategy() {
     let source = r#"
 gen bad.counter {
   @crdt(peritext)
-  value: Int32
+  value: i32
 }
 
-exegesis { Bad counter with incompatible CRDT }
+docs { Bad counter with incompatible CRDT }
 "#;
 
     let mut registry = SchemaRegistry::new();
@@ -367,23 +367,23 @@ fn test_analyze_registry() {
     let source = r#"
 gen user.profile {
   @crdt(immutable)
-  id: String
+  id: string
 
   @crdt(lww)
-  name: String
+  name: string
 }
 
-exegesis { User }
+docs { User }
 
 gen message.chat {
   @crdt(immutable)
-  id: String
+  id: string
 
   @crdt(peritext)
-  content: String
+  content: string
 }
 
-exegesis { Message }
+docs { Message }
 "#;
 
     let mut registry = SchemaRegistry::new();
@@ -405,10 +405,10 @@ fn test_crdt_field_with_constraint() {
     let source = r#"
 gen bounded.counter {
   @crdt(lww)
-  value: Int32 = 0 where value >= 0 && value <= 100
+  value: i32 = 0 where value >= 0 && value <= 100
 }
 
-exegesis { Bounded counter }
+docs { Bounded counter }
 "#;
 
     let mut registry = SchemaRegistry::new();

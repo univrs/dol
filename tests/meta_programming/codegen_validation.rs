@@ -59,12 +59,12 @@ fn parse_and_generate_rust(source: &str) -> Result<String, String> {
 #[test]
 fn test_codegen_simple_gene() {
     let source = r#"
-gene test.point {
+gen test.point {
     x: string
     y: string
 }
 
-exegesis {
+docs {
     A 2D point.
 }
 "#;
@@ -79,13 +79,13 @@ exegesis {
 #[test]
 fn test_codegen_gene_with_types() {
     let source = r#"
-gene test.typed {
-    id: Int64
-    name: String
-    active: Bool
+gen test.typed {
+    id: i64
+    name: string
+    active: bool
 }
 
-exegesis {
+docs {
     Typed fields test.
 }
 "#;
@@ -97,14 +97,14 @@ exegesis {
 #[test]
 fn test_codegen_multiple_statements() {
     let source = r#"
-gene test.complex {
+gen test.complex {
     id: string
     name: string
     count: string
     active: string
 }
 
-exegesis {
+docs {
     Multiple fields.
 }
 "#;
@@ -404,11 +404,11 @@ fn test_codegen_empty_gene() {
 fn test_codegen_special_characters_in_name() {
     // Test that dots in names are handled correctly
     let source = r#"
-gene test.special.name {
+gen test.special.name {
     field: string
 }
 
-exegesis {
+docs {
     Special name handling.
 }
 "#;
@@ -420,11 +420,11 @@ exegesis {
 #[test]
 fn test_codegen_unicode_in_exegesis() {
     let source = r#"
-gene test.unicode {
+gen test.unicode {
     value: string
 }
 
-exegesis {
+docs {
     Unicode test: 你好世界 🚀 Γειά σου κόσμε
 }
 "#;
@@ -441,12 +441,12 @@ exegesis {
 #[ignore] // Only run with --ignored flag (requires rustc)
 fn test_generated_code_compiles_simple() {
     let source = r#"
-gene test.compiles {
-    id: Int64
-    name: String
+gen test.compiles {
+    id: i64
+    name: string
 }
 
-exegesis {
+docs {
     Compilation test.
 }
 "#;
@@ -470,13 +470,13 @@ exegesis {
 #[test]
 fn test_codegen_preserves_field_count() {
     let source = r#"
-gene test.fields {
+gen test.fields {
     field1: string
     field2: string
     field3: string
 }
 
-exegesis {
+docs {
     Field count test.
 }
 "#;
@@ -495,11 +495,11 @@ exegesis {
 #[test]
 fn test_codegen_includes_documentation() {
     let source = r#"
-gene test.documented {
+gen test.documented {
     field: string
 }
 
-exegesis {
+docs {
     This is comprehensive documentation.
     It spans multiple lines.
     It should be preserved.
@@ -515,12 +515,12 @@ exegesis {
 #[test]
 fn test_codegen_deterministic() {
     let source = r#"
-gene test.deterministic {
+gen test.deterministic {
     field1: string
     field2: string
 }
 
-exegesis {
+docs {
     Deterministic generation test.
 }
 "#;
@@ -539,11 +539,11 @@ exegesis {
 #[test]
 fn test_hir_pipeline_with_diagnostics() {
     let source = r#"
-gene test.diagnostics {
+gen test.diagnostics {
     field: string
 }
 
-exegesis {
+docs {
     Diagnostics test.
 }
 "#;
@@ -560,11 +560,11 @@ exegesis {
 fn test_hir_codegen_multiple_declarations() {
     // Test multiple genes in sequence (if supported)
     let source = r#"
-gene test.first {
+gen test.first {
     value: string
 }
 
-exegesis {
+docs {
     First gene.
 }
 "#;
@@ -592,11 +592,11 @@ fn test_crate_config_creation() {
 #[test]
 fn test_codegen_performance_small() {
     let source = r#"
-gene test.perf {
+gen test.perf {
     field: string
 }
 
-exegesis {
+docs {
     Performance test.
 }
 "#;

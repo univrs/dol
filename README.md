@@ -184,14 +184,14 @@ Use `parse_file_all` (or `metadol::parse_dol_file`, which also returns `module`/
 
 ### Keywords
 
-| Current | Legacy (deprecated) |
-|---------|---------------------|
+| Keyword | Removed in 0.9 |
+|---------|----------------|
 | `gen` | `gene` |
 | `rule` | `constraint` |
 | `evo` | `evolves` |
 | `docs` | `exegesis` |
 
-Legacy keywords still parse but print a deprecation warning. They are planned to become errors in v0.9. `dol-migrate 0.7-to-0.8` rewrites them.
+The 0.8 spellings are parse errors in 0.9 that name the replacement; `dol-migrate 0.8-to-0.9` renames them.
 
 Other top-level declarations: `type`, `trait`, `system`, `fun`, `sex`, `const`, `use`, `mod`/`module`.
 
@@ -212,7 +212,7 @@ Before 0.9 a body could hold English-like statements: `container has identity`, 
 
 ### Types
 
-Types follow Rust naming: `i8`…`i128`, `u8`…`u128`, `f32`, `f64`, `bool`, `string`, `()`, `Vec<T>`, `Option<T>`. Legacy names (`Int64`, `UInt64`, `String`, `Bool`, `Void`, `List<T>`, …) still parse with a deprecation warning.
+Types follow Rust naming: `i8`…`i128`, `u8`…`u128`, `f32`, `f64`, `bool`, `string`, `()`, `Vec<T>`, `Option<T>`. The 0.8 names (`Int64`, `UInt64`, `String`, `Bool`, `Void`, `List<T>`, `Optional<T>`, …) are parse errors in 0.9; `dol-migrate 0.8-to-0.9` renames them.
 
 ### Ontology declarations
 

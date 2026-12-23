@@ -538,10 +538,10 @@ mod tests {
         let validator = SchemaValidator::new();
         let source = r#"
 gen document.schema {
-  @crdt(lww) content: String
+  @crdt(lww) content: string
 }
 
-exegesis {
+docs {
   A document schema.
 }
 "#;
@@ -555,10 +555,10 @@ exegesis {
         let validator = SchemaValidator::new();
         let source = r#"
 gen user.schema {
-  @crdt(lww) name: String
+  @crdt(lww) name: string
 }
 
-exegesis {
+docs {
   A user schema.
 }
 "#;
@@ -579,7 +579,7 @@ exegesis {
         let validator = SchemaValidator::new();
         let source = r#"
 gen user.schema {
-  @crdt(immutable) id: String
+  @crdt(immutable) id: string
 }
 "#;
 

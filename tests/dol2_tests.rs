@@ -13,13 +13,13 @@ use metadol::parser::Parser;
 #[test]
 fn test_full_dol2_gene_with_expressions() {
     let input = r#"
-gene functional.transform {
+gen functional.transform {
   identity: string
   fun is_pipeline() -> bool
 }
 
-exegesis {
-  A gene demonstrating DOL 2.0 functional features.
+docs {
+  A gen demonstrating DOL 2.0 functional features.
 }
 "#;
     let mut parser = Parser::new(input);
@@ -332,7 +332,7 @@ fn test_lambda_as_argument() {
 
 #[test]
 fn test_lambda_with_multiple_typed_params() {
-    let input = "|x: Int32, y: Int32, z: Int32| -> Int32 { x }";
+    let input = "|x: i32, y: i32, z: i32| -> i32 { x }";
     let mut parser = Parser::new(input);
     let expr = parser.parse_expr(0).unwrap();
 
@@ -389,8 +389,7 @@ fn test_lambda_in_pipeline() {
 #[test]
 fn test_all_builtin_types() {
     let types = vec![
-        "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Float32",
-        "Float64", "Bool", "String", "Void",
+        "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "bool", "string", "()",
     ];
 
     for type_name in types {
@@ -402,7 +401,7 @@ fn test_all_builtin_types() {
 
 #[test]
 fn test_generic_type_nested() {
-    let input = "Result<Option<Int32>, String>";
+    let input = "Result<Option<i32>, string>";
     let mut parser = Parser::new(input);
     let type_expr = parser.parse_type().unwrap();
 
@@ -420,7 +419,7 @@ fn test_generic_type_nested() {
 
 #[test]
 fn test_complex_function_type() {
-    let input = "(Int32, String, Bool) -> Result<Int32, String>";
+    let input = "(i32, string, bool) -> Result<i32, string>";
     let mut parser = Parser::new(input);
     let type_expr = parser.parse_type().unwrap();
 
@@ -613,13 +612,13 @@ fn test_pipe_vs_compose_precedence() {
 #[test]
 fn test_gene_with_dol1_and_dol2_features() {
     let input = r#"
-gene mixed.features {
+gen mixed.features {
   identity: string
   fun is_functional() -> bool
 }
 
-exegesis {
-  A gene mixing fields with function signatures.
+docs {
+  A gen mixing fields with function signatures.
 }
 "#;
     let mut parser = Parser::new(input);
@@ -674,7 +673,7 @@ fn test_let_with_complex_expression() {
 
 #[test]
 fn test_let_with_lambda() {
-    let input = "let transform = |x: Int32| -> Int32 { x };";
+    let input = "let transform = |x: i32| -> i32 { x };";
     let mut parser = Parser::new(input);
     let stmt = parser.parse_stmt().unwrap();
 

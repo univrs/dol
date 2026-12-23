@@ -21,7 +21,7 @@
 //!   <statements>
 //! }
 //!
-//! exegesis {
+//! docs {
 //!   <plain english description>
 //! }
 //! ```
@@ -597,7 +597,7 @@ pub type Gene = Gen;
 ///   each transition emits event
 /// }
 ///
-/// exegesis {
+/// docs {
 ///   The container lifecycle defines the state machine.
 /// }
 /// ```
@@ -696,7 +696,7 @@ pub type Constraint = Rule;
 ///   all operations are authenticated
 /// }
 ///
-/// exegesis {
+/// docs {
 ///   The Univrs orchestrator is the primary system composition.
 /// }
 /// ```
@@ -1035,7 +1035,7 @@ pub enum TypeExpr {
         /// Type arguments
         args: Vec<TypeExpr>,
     },
-    /// Function type (e.g., `(Int32, String) -> Bool`)
+    /// Function type (e.g., `(i32, string) -> bool`)
     Function {
         /// Parameter types
         params: Vec<TypeExpr>,
@@ -1649,8 +1649,8 @@ pub struct VarDecl {
 /// # DOL Syntax
 ///
 /// ```dol
-/// const PI: Float64 = 3.14159
-/// const MAX_HOPS: Int32 = 100
+/// const PI: f64 = 3.14159
+/// const MAX_HOPS: i32 = 100
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]

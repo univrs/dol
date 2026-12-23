@@ -49,13 +49,14 @@
  *   - `sex extern fun ...` produces a placeholder gen node (no `ExternDecl` in the AST).
  *
  * Documentation blocks
- *   `docs { ... }` / `exegesis { ... }` contain free text. The parser finds the end of
+ *   `docs { ... }` contains free text. The parser finds the end of
  *   the block at the first `}` token, so the text must not contain `{` or `}`. The text
  *   is still tokenized, so an unbalanced `"` on one line can produce a lexer error.
- *   The parser does not require a docs block. `dol-check --require-exegesis` does.
+ *   The parser does not require a docs block. The validator (`dol-check`) does, on a gen,
+ *   trait, rule, system or evo (0.9).
  *
- * Deprecated spellings (accepted with a "deprecated in v0.8.0" warning on stderr;
- * planned to become errors in 0.9, which is unreleased)
+ * Removed spellings (0.9): each is a parse error that names its replacement, and
+ * `dol-migrate 0.8-to-0.9` renames it. The lexer still knows them, for that message.
  *   keywords: gene -> gen, constraint -> rule, evolves -> evo, exegesis -> docs
  *   types:    Int8..Int64 -> i8..i64, UInt8..UInt64 -> u8..u64, Float32/Float64 -> f32/f64,
  *             Bool -> bool, String -> string, Void -> (), List<T> -> Vec<T>,
@@ -115,7 +116,8 @@ char             = "'" , ( ? any character ? | '\' , ? any character ? ) , "'" ;
 
 (* Keywords (reserved; several may still be used as names where the parser calls
    `expect_identifier_or_keyword`, e.g. field names, parameters, function names). *)
-(* Declarations:  gen gene trait rule constraint system evo evolves docs exegesis
+(* Declarations:  gen trait rule system evo docs
+                  (removed in 0.9: gene constraint evolves exegesis)
                   type fun sex var val const extern module mod use pub spirit config
    Predicates:    uses requires (system versions)
    Removed (0.9): has is derives from emits matches never each all no
@@ -126,7 +128,7 @@ char             = "'" , ( ? any character ? | '\' , ? any character ? ) , "'" ;
    Control flow:  let if else match for while loop break continue return in where
    Types:         i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 bool string
                   Int8 Int16 Int32 Int64 UInt8 UInt16 UInt32 UInt64 Float32 Float64
-                  Bool String Void                                   (deprecated)
+                  Bool String Void                       (removed in 0.9, see header)
    Other:         law state extends forall exists implies impl as mut not this
                   true false null                                                   *)
 
@@ -183,11 +185,11 @@ declaration_body = gen_decl
                  | 'mod' , [ identifier ] , [ balanced_braces ] , [ declaration ] ;
 
 file_docs        = docs_block ;
-docs_block       = ( 'docs' | 'exegesis' ) , '{' , ? free text without braces ? , '}' ;
+docs_block       = 'docs' , '{' , ? free text without braces ? , '}' ;
 balanced_braces  = '{' , ? any tokens with balanced braces ? , '}' ;
 
 (* --- gen / type (identical; `type` produces a gen node) --- *)
-gen_decl         = ( 'gen' | 'gene' ) , gen_rest ;
+gen_decl         = 'gen' , gen_rest ;
 type_decl        = 'type' , gen_rest ;
 gen_rest         = identifier , [ skipped_generics ] , [ 'extends' , identifier ] ,
                    '{' , { gen_statement } , [ docs_block ] , '}' , [ docs_block ] ;
@@ -196,12 +198,12 @@ skipped_generics = '<' , ? tokens up to the matching '>' ? ;   (* ignored *)
 (* --- trait --- *)
 trait_decl       = 'trait' , identifier , [ skipped_generics ] ,
                    '{' , { law_decl | gen_statement } , [ docs_block ] , '}' , [ docs_block ] ;
-law_decl         = 'law' , identifier , '(' , [ params ] , ')' , '{' , expression , '}' ,
-                   [ 'exegesis' , docs_text ] ;             (* parsed, then discarded *)
-docs_text        = '{' , ? free text without braces ? , '}' ;
+law_decl         = 'law' , identifier , '(' , [ params ] , ')' , '{' , expression , '}' ;
+                   (* 0.9 removed the law's `exegesis { }` clause: a `docs` block
+                      after a law is the trait's. *)
 
 (* --- rule (formerly constraint) --- *)
-rule_decl        = ( 'rule' | 'constraint' ) , identifier , [ skipped_generics ] ,
+rule_decl        = 'rule' , identifier , [ skipped_generics ] ,
                    '{' , holds_clause , { holds_clause } , [ docs_block ] , '}' ,
                    [ docs_block ] ;
                    (* 0.9: a rule holds checks and docs, nothing else. A rule with
@@ -220,7 +222,7 @@ system_item      = 'requires' , identifier , ( '>=' | '>' | '=' ) , version
                  | gen_statement ;
 
 (* --- evo (formerly evolves) --- *)
-evo_decl         = ( 'evo' | 'evolves' ) , identifier , '@' , version , '>' , version ,
+evo_decl         = 'evo' , identifier , '@' , version , '>' , version ,
                    '{' , { evo_item } , [ docs_block ] , '}' , [ docs_block ] ;
 evo_item         = 'adds' , gen_statement
                  | 'deprecates' , gen_statement   (* a field, a `fun` or `uses` *)

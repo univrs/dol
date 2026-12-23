@@ -20,10 +20,10 @@
 //! let mut repl = SpiritRepl::new();
 //!
 //! // Define a gene
-//! repl.eval("gene Point { point has x: Int64; point has y: Int64 }")?;
+//! repl.eval("gen Point { x: i64  y: i64 }")?;
 //!
 //! // Define a function
-//! repl.eval("fun add(a: Int64, b: Int64) -> Int64 { a + b }")?;
+//! repl.eval("fun add(a: i64, b: i64) -> i64 { a + b }")?;
 //!
 //! // Call the function
 //! let result = repl.eval("add(3, 4)")?;
@@ -922,7 +922,7 @@ mod tests {
     #[test]
     fn test_repl_gene_declaration_legacy() {
         let mut repl = SpiritRepl::new();
-        let result = repl.eval("gene Point { x: Int64\n y: Int64 }");
+        let result = repl.eval("gen Point { x: i64\n y: i64 }");
         match result {
             Ok(EvalResult::Defined { name, kind, .. }) => {
                 assert_eq!(name, "Point");

@@ -49,13 +49,13 @@ mod modules {
     #[test]
     fn test_basic_module_gene() {
         let source = r#"
-gene Container {
+gen Container {
     id: string
     name: string
 }
 
-exegesis {
-    A basic container gene for testing module parsing.
+docs {
+    A basic container gen for testing module parsing.
 }
         "#;
         assert!(should_parse(source), "Basic module gene should parse");
@@ -64,13 +64,13 @@ exegesis {
     #[test]
     fn test_qualified_gene_name() {
         let source = r#"
-gene container.exists {
+gen container.exists {
     identity: string
     state: string
 }
 
-exegesis {
-    Qualified gene name with dot notation.
+docs {
+    Qualified gen name with dot notation.
 }
         "#;
         assert!(should_parse(source), "Qualified gene name should parse");
@@ -79,11 +79,11 @@ exegesis {
     #[test]
     fn test_nested_module_path() {
         let source = r#"
-gene internal.helpers.utils {
+gen internal.helpers.utils {
     data: string
 }
 
-exegesis {
+docs {
     Deeply nested module path.
 }
         "#;
@@ -93,7 +93,7 @@ exegesis {
     #[test]
     fn test_gene_with_multiple_statements() {
         let source = r#"
-gene container.exists {
+gen container.exists {
     identity: string
     state: string
     boundaries: string
@@ -101,8 +101,8 @@ gene container.exists {
     image: string
 }
 
-exegesis {
-    The container gene defines the essential properties of a container.
+docs {
+    The container gen defines the essential properties of a container.
 }
         "#;
         assert!(
@@ -122,12 +122,12 @@ mod visibility {
     #[test]
     fn test_public_visibility() {
         let source = r#"
-pub gene PublicGene {
+pub gen PublicGene {
     value: string
 }
 
-exegesis {
-    Public gene accessible everywhere.
+docs {
+    Public gen accessible everywhere.
 }
         "#;
         assert!(should_parse(source), "Public visibility should parse");
@@ -136,11 +136,11 @@ exegesis {
     #[test]
     fn test_private_default_visibility() {
         let source = r#"
-gene PrivateGene {
+gen PrivateGene {
     value: string
 }
 
-exegesis {
+docs {
     Private by default.
 }
         "#;
@@ -153,11 +153,11 @@ exegesis {
     #[test]
     fn test_pub_spirit_visibility() {
         let source = r#"
-pub(spirit) gene SpiritGene {
+pub(spirit) gen SpiritGene {
     value: string
 }
 
-exegesis {
+docs {
     Spirit-level visibility (pub crate).
 }
         "#;
@@ -167,11 +167,11 @@ exegesis {
     #[test]
     fn test_pub_parent_visibility() {
         let source = r#"
-pub(parent) gene ParentGene {
+pub(parent) gen ParentGene {
     value: string
 }
 
-exegesis {
+docs {
     Parent-level visibility (pub super).
 }
         "#;
@@ -189,7 +189,7 @@ pub trait container.lifecycle {
     fun is_stopped() -> bool
 }
 
-exegesis {
+docs {
     Public trait with lifecycle states.
 }
         "#;
@@ -199,12 +199,12 @@ exegesis {
     #[test]
     fn test_pub_constraint() {
         let source = r#"
-pub constraint container.integrity {
+pub rule container.integrity {
     holds { true }
     holds { true }
 }
 
-exegesis {
+docs {
     Public constraint for container integrity.
 }
         "#;
@@ -228,7 +228,7 @@ trait container.lifecycle {
     fun is_created() -> bool
 }
 
-exegesis {
+docs {
     Simple use statement.
 }
         "#;
@@ -246,7 +246,7 @@ trait complex.behavior {
     fun is_managed() -> bool
 }
 
-exegesis {
+docs {
     Multiple use statements.
 }
         "#;
@@ -266,7 +266,7 @@ trait container.states {
     fun is_stopped() -> bool
 }
 
-exegesis {
+docs {
     Trait with multiple is statements for state machine.
 }
         "#;
@@ -292,7 +292,7 @@ system univrs.orchestrator @ 0.1.0 {
     requires node.discovery >= 0.0.1
 }
 
-exegesis {
+docs {
     The Univrs orchestrator system composition.
 }
         "#;
@@ -308,7 +308,7 @@ system production.cluster @ 2.0.0 {
     requires monitoring.telemetry >= 1.0.0
 }
 
-exegesis {
+docs {
     Production cluster with multiple dependencies.
 }
         "#;
@@ -322,7 +322,7 @@ system strict.system @ 1.0.0 {
     requires dependency = 1.2.3
 }
 
-exegesis {
+docs {
     System with exact version requirement.
 }
         "#;
@@ -343,13 +343,13 @@ mod constraints {
     #[test]
     fn test_basic_constraint() {
         let source = r#"
-constraint container.integrity {
+rule container.integrity {
     holds { true }
     holds { true }
     holds { true }
 }
 
-exegesis {
+docs {
     holds { true }
 }
         "#;
@@ -359,12 +359,12 @@ exegesis {
     #[test]
     fn test_constraint_with_matches() {
         let source = r#"
-constraint version.compatibility {
+rule version.compatibility {
     holds { true }
     holds { true }
 }
 
-exegesis {
+docs {
     Version compatibility constraint.
 }
         "#;
@@ -374,13 +374,13 @@ exegesis {
     #[test]
     fn test_constraint_with_never() {
         let source = r#"
-constraint security.secrets {
+rule security.secrets {
     holds { true }
     holds { true }
     holds { true }
 }
 
-exegesis {
+docs {
     Security constraint for secret handling.
 }
         "#;
@@ -398,7 +398,7 @@ mod evolutions {
     #[test]
     fn test_evolution_declaration() {
         let source = r#"
-evolves container.lifecycle @ 0.0.2 > 0.0.1 {
+evo container.lifecycle @ 0.0.2 > 0.0.1 {
     adds fun is_paused() -> bool
     adds fun is_resumed() -> bool
     deprecates fun is_suspended() -> bool
@@ -406,7 +406,7 @@ evolves container.lifecycle @ 0.0.2 > 0.0.1 {
     because "workload migration requires state preservation"
 }
 
-exegesis {
+docs {
     Version 0.0.2 extends the lifecycle with pause and resume.
 }
         "#;
@@ -417,7 +417,7 @@ exegesis {
     fn test_evolution_with_removes() {
         // removes expects identifier, adds/deprecates expect statements
         let source = r#"
-evolves api.endpoints @ 2.0.0 > 1.0.0 {
+evo api.endpoints @ 2.0.0 > 1.0.0 {
     removes legacy_endpoint
     adds fun is_available() -> bool
     deprecates fun is_deprecated() -> bool
@@ -425,7 +425,7 @@ evolves api.endpoints @ 2.0.0 > 1.0.0 {
     because "API modernization"
 }
 
-exegesis {
+docs {
     Major version bump with breaking changes.
 }
         "#;
@@ -443,7 +443,7 @@ mod errors {
     #[test]
     fn test_missing_exegesis_is_an_error() {
         let source = r#"
-gene MissingExegesis {
+gen MissingExegesis {
     id: string
 }
         "#;
@@ -461,11 +461,11 @@ gene MissingExegesis {
     #[test]
     fn test_empty_gene_with_exegesis() {
         let source = r#"
-gene EmptyGene {
+gen EmptyGene {
 }
 
-exegesis {
-    An empty gene is valid syntactically.
+docs {
+    An empty gen is valid syntactically.
 }
         "#;
         // Empty genes are valid syntactically
@@ -481,7 +481,7 @@ exegesis {
 system invalid.version @ not.a.version {
 }
 
-exegesis {
+docs {
     Invalid version format.
 }
         "#;
@@ -492,10 +492,10 @@ exegesis {
     #[test]
     fn test_unclosed_brace() {
         let source = r#"
-gene Unclosed {
+gen Unclosed {
     value: string
 
-exegesis {
+docs {
     Missing closing brace.
 }
         "#;
@@ -513,12 +513,12 @@ mod exegesis_validation {
     #[test]
     fn test_valid_exegesis() {
         let source = r#"
-gene documented.entity {
+gen documented.entity {
     property: string
 }
 
-exegesis {
-    This is a well-documented gene with a substantial exegesis
+docs {
+    This is a well-documented gen with a substantial exegesis
     that explains the purpose and usage of the entity.
 }
         "#;
@@ -531,11 +531,11 @@ exegesis {
     #[test]
     fn test_short_exegesis_warning() {
         let source = r#"
-gene short.doc {
+gen short.doc {
     value: string
 }
 
-exegesis {
+docs {
     Too short.
 }
         "#;
@@ -628,15 +628,15 @@ mod dol2_features {
     #[test]
     fn test_gene_with_function() {
         let source = r#"
-gene Counter {
+gen Counter {
     value: string
 
-    fun get() -> Int64 {
+    fun get() -> i64 {
         return 42
     }
 }
 
-exegesis {
+docs {
     Gene with function definition - DOL 2.0 feature.
 }
         "#;
@@ -646,15 +646,15 @@ exegesis {
     #[test]
     fn test_function_with_parameters() {
         let source = r#"
-gene Calculator {
+gen Calculator {
     result: string
 
-    fun add(a: Int64, b: Int64) -> Int64 {
+    fun add(a: i64, b: i64) -> i64 {
         return a + b
     }
 }
 
-exegesis {
+docs {
     Gene with parameterized function.
 }
         "#;
@@ -667,15 +667,15 @@ exegesis {
     #[test]
     fn test_sex_keyword_function() {
         let source = r#"
-gene IO {
+gen IO {
     buffer: string
 
-    sex fun print(msg: String) -> Void {
+    sex fun print(msg: string) -> () {
         // side effect function
     }
 }
 
-exegesis {
+docs {
     Gene with sex (side effect) function marker.
 }
         "#;
@@ -686,9 +686,9 @@ exegesis {
     fn test_const_declaration() {
         // Const is a top-level declaration in DOL
         let source = r#"
-const PI: Float64 = 3.14159
+const PI: f64 = 3.14159
 
-exegesis {
+docs {
     Top-level constant declaration for pi value.
 }
         "#;

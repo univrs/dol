@@ -15,32 +15,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let schema = r#"
 gen chat.message {
   @crdt(immutable)
-  id: String
+  id: string
 
   @crdt(peritext)
-  content: String
+  content: string
 
   @crdt(or_set)
-  reactions: Set<String>
+  reactions: Set<string>
 
   @crdt(lww)
-  edited_at: String
+  edited_at: string
 }
 
-exegesis { Chat message with CRDT strategies }
+docs { Chat message with CRDT strategies }
 
 gen counter.app {
   @crdt(immutable)
-  id: String
+  id: string
 
   @crdt(pn_counter)
-  click_count: Int32
+  click_count: i32
 
   @crdt(lww)
-  last_user: String
+  last_user: string
 }
 
-exegesis { Counter application }
+docs { Counter application }
 "#;
 
     // Load schema

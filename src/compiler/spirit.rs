@@ -50,7 +50,7 @@
 //! let source = r#"
 //!     module calculator @ 1.0
 //!
-//!     fun add(a: Int64, b: Int64) -> Int64 {
+//!     fun add(a: i64, b: i64) -> i64 {
 //!         return a + b
 //!     }
 //! "#;
@@ -251,7 +251,7 @@ pub fn compile_file(path: &Path) -> Result<CompiledSpirit, CompilerError> {
 /// let source = r#"
 ///     module math @ 1.0
 ///
-///     fun multiply(x: Int64, y: Int64) -> Int64 {
+///     fun multiply(x: i64, y: i64) -> i64 {
 ///         return x * y
 ///     }
 /// "#;

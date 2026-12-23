@@ -32,7 +32,7 @@ were checked by wrapping them in a `fun`.
 8. [Side effects (`sex`)](#side-effects-sex)
 9. [Modules and imports](#modules-and-imports)
 10. [Attributes and annotations](#attributes-and-annotations)
-11. [Legacy (deprecated) syntax](#legacy-deprecated-syntax)
+11. [Spellings removed in 0.9](#spellings-removed-in-09)
 12. [Accepted but ignored](#accepted-but-ignored)
 13. [Not yet supported in 0.8.2](#not-yet-supported-in-082)
 
@@ -630,13 +630,15 @@ the AST.
 
 ---
 
-## Legacy (deprecated) syntax
+## Spellings removed in 0.9
 
-The pre-0.8 keywords and type names still parse. Each use prints a warning of the form
-`'gene' keyword is deprecated in v0.8.0, use 'gen' instead`. They are planned to become
-errors in 0.9. To convert files, run `dol-migrate 0.7-to-0.8 <path>`.
+The pre-0.8 keywords and type names were deprecated in 0.8 and are parse errors in 0.9.
+Each error names the replacement, for example
+`` DOL 0.9 removed `gene`: write `gen` ``. To convert files, run
+`dol-migrate 0.8-to-0.9 <path>`. A law's `exegesis { }` clause is removed too: put its
+sentence in the trait's docs block.
 
-| Deprecated | Use instead |
+| Removed | Use instead |
 |------------|-------------|
 | `gene` | `gen` |
 | `constraint` | `rule` |

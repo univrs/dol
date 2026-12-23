@@ -11,7 +11,7 @@ use metadol::parser::Parser;
 
 #[test]
 fn integration_lexer_produces_valid_stream() {
-    let input = "gene Test { field: Int64 }";
+    let input = "gen Test { field: i64 }";
     let mut lexer = Lexer::new(input);
 
     // Collect all tokens
@@ -82,10 +82,10 @@ fn integration_all_keywords_lexable() {
 
 #[test]
 fn complete_gene_container() {
-    let input = r#"gene Container {
-        id: UInt64
-        name: String
-        running: Bool
+    let input = r#"gen Container {
+        id: u64
+        name: string
+        running: bool
     }"#;
 
     let result = Parser::new(input).parse_file();
@@ -97,8 +97,8 @@ fn complete_gene_container() {
 
 #[test]
 fn complete_gene_with_type() {
-    let input = r#"gene Counter {
-        type: Int64
+    let input = r#"gen Counter {
+        type: i64
     }"#;
 
     let result = Parser::new(input).parse_file();
@@ -107,7 +107,7 @@ fn complete_gene_with_type() {
 
 #[test]
 fn complete_gene_minimal() {
-    let input = "gene Empty { }";
+    let input = "gen Empty { }";
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());
 }
@@ -144,7 +144,7 @@ fn complete_trait_with_uses() {
 
 #[test]
 fn complete_constraint_validation() {
-    let input = r#"constraint NonEmpty {
+    let input = r#"rule NonEmpty {
         holds { true }
     }"#;
 
@@ -154,7 +154,7 @@ fn complete_constraint_validation() {
 
 #[test]
 fn complete_constraint_with_law() {
-    let input = r#"constraint Positive {
+    let input = r#"rule Positive {
         holds { true }
     }"#;
 
@@ -168,21 +168,21 @@ fn complete_constraint_with_law() {
 
 #[test]
 fn complete_function_identity() {
-    let input = "fun identity(x: Int64) -> Int64 { return x }";
+    let input = "fun identity(x: i64) -> i64 { return x }";
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());
 }
 
 #[test]
 fn complete_function_binary() {
-    let input = "fun add(a: Int64, b: Int64) -> Int64 { return a + b }";
+    let input = "fun add(a: i64, b: i64) -> i64 { return a + b }";
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());
 }
 
 #[test]
 fn complete_function_no_params() {
-    let input = "fun answer() -> Int64 { return 42 }";
+    let input = "fun answer() -> i64 { return 42 }";
     let result = Parser::new(input).parse_file();
     if result.is_ok() {
         // Return literal parsing works
@@ -218,9 +218,9 @@ fn complete_system_runtime() {
 #[test]
 fn multi_gene_file() {
     let input = r#"
-gene A { x: Int64 }
-gene B { y: String }
-gene C { z: Bool }
+gen A { x: i64 }
+gen B { y: string }
+gen C { z: bool }
     "#;
 
     let result = Parser::new(input).parse_file();
@@ -233,9 +233,9 @@ gene C { z: Bool }
 #[test]
 fn multi_mixed_file() {
     let input = r#"
-gene Container { id: UInt64 }
+gen Container { id: u64 }
 trait Lifecycle { fun is_active() -> bool }
-constraint Valid { holds { true } }
+rule Valid { holds { true } }
 fun process() { }
 system Runtime { uses x.state }
     "#;
@@ -290,17 +290,17 @@ fn expr_match_in_function() {
 #[test]
 fn realworld_entity_model() {
     let input = r#"
-gene User {
-    id: UInt64
-    username: String
-    email: String
-    active: Bool
+gen User {
+    id: u64
+    username: string
+    email: string
+    active: bool
 }
 
-gene Post {
-    id: UInt64
-    title: String
-    content: String
+gen Post {
+    id: u64
+    title: string
+    content: string
 }
     "#;
 
@@ -325,11 +325,11 @@ trait StateMachine {
 #[test]
 fn realworld_validation() {
     let input = r#"
-constraint EmailValid {
+rule EmailValid {
     holds { true }
 }
 
-constraint PasswordStrong {
+rule PasswordStrong {
     holds { true }
 }
     "#;
@@ -359,7 +359,7 @@ system API {
 
 #[test]
 fn span_covers_declaration() {
-    let input = "gene Test { }";
+    let input = "gen Test { }";
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());
 
@@ -371,7 +371,7 @@ fn span_covers_declaration() {
 
 #[test]
 fn span_line_tracking() {
-    let input = "gene Test { }";
+    let input = "gen Test { }";
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());
 
@@ -387,7 +387,7 @@ fn span_line_tracking() {
 
 #[test]
 fn unicode_in_string() {
-    let input = r#"gene Test { }"#;
+    let input = r#"gen Test { }"#;
     // Unicode in identifiers may not be supported
     // but Unicode in strings should be
     let result = Parser::new(input).parse_file();
@@ -400,21 +400,21 @@ fn unicode_in_string() {
 
 #[test]
 fn extra_whitespace() {
-    let input = "   gene   Test   {   }   ";
+    let input = "   gen   Test   {   }   ";
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());
 }
 
 #[test]
 fn tabs_instead_of_spaces() {
-    let input = "gene\tTest\t{\t}";
+    let input = "gen\tTest\t{\t}";
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());
 }
 
 #[test]
 fn mixed_line_endings() {
-    let input = "gene Test {\r\n}\r\n";
+    let input = "gen Test {\r\n}\r\n";
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());
 }
@@ -426,9 +426,9 @@ fn mixed_line_endings() {
 #[test]
 fn comments_between_declarations() {
     let input = r#"
-gene A { }
+gen A { }
 // This is a comment
-gene B { }
+gen B { }
     "#;
 
     let result = Parser::new(input).parse_file();
@@ -437,7 +437,7 @@ gene B { }
 
 #[test]
 fn inline_comments() {
-    let input = "gene Test { } // inline comment";
+    let input = "gen Test { } // inline comment";
     let result = Parser::new(input).parse_file();
     assert!(result.is_ok());
 }
@@ -448,14 +448,14 @@ fn inline_comments() {
 
 #[test]
 fn error_recovery_missing_brace() {
-    let input = "gene Test {";
+    let input = "gen Test {";
     let result = Parser::new(input).parse_file();
     assert!(result.is_err());
 }
 
 #[test]
 fn error_recovery_extra_brace() {
-    let input = "gene Test { } }";
+    let input = "gen Test { } }";
     let result = Parser::new(input).parse_file();
     // May produce error or partial parse
     let _ = result;
@@ -476,7 +476,7 @@ fn error_recovery_missing_name() {
 fn stress_large_file() {
     let mut input = String::new();
     for i in 0..100 {
-        input.push_str(&format!("gene Gene{} {{ field: Int64 }}\n", i));
+        input.push_str(&format!("gen Gene{} {{ field: i64 }}\n", i));
     }
 
     let result = Parser::new(&input).parse_file();
@@ -504,9 +504,9 @@ fn stress_long_chain() {
 fn stress_many_fields() {
     let mut fields = String::new();
     for i in 0..50 {
-        fields.push_str(&format!("    field{}: Int64\n", i));
+        fields.push_str(&format!("    field{}: i64\n", i));
     }
-    let input = format!("gene ManyFields {{\n{}}}", fields);
+    let input = format!("gen ManyFields {{\n{}}}", fields);
 
     let result = Parser::new(&input).parse_file();
     assert!(result.is_ok());

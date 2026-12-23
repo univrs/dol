@@ -19,16 +19,16 @@
 //! let source = r#"
 //! gen ChatMessage {
 //!   @crdt(immutable)
-//!   id: String
+//!   id: string
 //!
 //!   @crdt(peritext)
-//!   content: String
+//!   content: string
 //!
 //!   @crdt(or_set)
-//!   reactions: Set<String>
+//!   reactions: Set<string>
 //! }
 //!
-//! exegesis {
+//! docs {
 //!   A chat message with CRDT-based collaborative editing.
 //! }
 //! "#;
