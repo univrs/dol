@@ -6704,3 +6704,73 @@ mod sized_integers {
             .is_err());
     }
 }
+
+/// No implicit numeric conversion (decision 2026-12-22, Rust's rule):
+/// integers and floats do not mix, and an integer literal is not a float
+/// literal (`x * 2` on an `f64` is `x * 2.0`). Write `as`.
+mod no_int_float_mixing {
+    use super::*;
+
+    fn err(src: &str) -> String {
+        WasmCompiler::new()
+            .compile_file(&parse_dol_file(src).expect("parse"))
+            .expect_err(src)
+            .message
+    }
+
+    fn ok(src: &str) {
+        WasmCompiler::new()
+            .compile_file(&parse_dol_file(src).expect("parse"))
+            .unwrap_or_else(|e| panic!("{src}: {}", e.message));
+    }
+
+    #[test]
+    fn mixing_is_an_error_that_suggests_as() {
+        for src in [
+            "fun f(a: i64, b: f64) -> f64 {\n    return a + b\n}\n",
+            "fun f(a: f64, b: u8) -> bool {\n    return a < b\n}\n",
+            "fun f(a: i64) -> f64 {\n    return a\n}\n",
+            "fun f(a: f64) -> i64 {\n    let x: i64 = a\n    return x\n}\n",
+            "fun g(x: f64) -> f64 {\n    return x\n}\nfun f(a: i64) -> f64 {\n    return g(a)\n}\n",
+        ] {
+            let e = err(src);
+            assert!(e.contains("as"), "{src}: {e}");
+        }
+    }
+
+    #[test]
+    fn an_integer_literal_is_not_a_float() {
+        for src in [
+            "fun f(x: f64) -> f64 {\n    return x * 2\n}\n",
+            "fun f(x: f64) -> bool {\n    return x < 1\n}\n",
+            "fun f() -> f64 {\n    return 3\n}\n",
+            "fun g(x: f64) -> f64 {\n    return x\n}\nfun f() -> f64 {\n    return g(1)\n}\n",
+        ] {
+            let e = err(src);
+            assert!(e.contains(".0"), "suggests a float literal: {src}: {e}");
+        }
+        assert!(!err("fun f() -> i64 {\n    let x: i64 = 1.5\n    return x\n}\n").is_empty());
+    }
+
+    /// Assignment follows the same rule; it once accepted any number.
+    #[test]
+    fn assignment_does_not_convert() {
+        for src in [
+            "fun f(a: i32) -> i64 {\n    let x: i64 = 0\n    x = a\n    return x\n}\n",
+            "fun f() -> i64 {\n    let x: i64 = 0\n    x = 1.5\n    return x\n}\n",
+            "fun f() -> f64 {\n    let x: f64 = 0.0\n    x = 1\n    return x\n}\n",
+        ] {
+            let e = err(src);
+            assert!(e.contains("as") || e.contains(".0"), "{src}: {e}");
+        }
+        ok("fun f(a: i32) -> i64 {\n    let x: i64 = 0\n    x = a as i64\n    return x\n}\n");
+    }
+
+    #[test]
+    fn written_conversions_compile() {
+        ok("fun f(x: f64) -> f64 {\n    return x * 2.0\n}\n");
+        ok("fun f(a: i64, b: f64) -> f64 {\n    return a as f64 + b\n}\n");
+        ok("fun f(a: f64) -> i64 {\n    return a as i64\n}\n");
+        ok("fun f() -> f64 {\n    let y: f64 = 1.0\n    return y\n}\n");
+    }
+}

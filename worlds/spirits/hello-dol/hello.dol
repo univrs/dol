@@ -331,7 +331,7 @@ sex fun poll_input() {
     let kind = 0
     mem_store_i32(res, 1)
     mem_store_i32(res + 4, 24)
-    status = host_input_poll(buf, 8208, res, 24)
+    status = host_input_poll(buf, 8208, res, 24) as i64
     if status == 0 {
         count = mem_load_i32(buf + 8)
     }
@@ -374,12 +374,12 @@ sex fun create_render() {
     mem_store_i32(d + 60, 0)
     mem_store_i32(d + 64, 1)
     mem_store_i32(d + 68, 2)
-    s1 = host_gpu_create_mesh(d, 72, h)
+    s1 = host_gpu_create_mesh(d, 72, h) as i64
     mem_store_i32(m, 1)
     mem_store_i32(m + 4, 24)
     mem_store_i32(m + 12, 4284137192)
     mem_store_u8(m + 17, 128)
-    s2 = host_gpu_create_material(m, 24, h + 4)
+    s2 = host_gpu_create_material(m, 24, h + 4) as i64
     if s1 == 0 {
         if s2 == 0 {
             RENDER = 1
@@ -424,7 +424,7 @@ sex fun submit() {
     mem_store_f32(p + 220, 1)
     mem_store_f32(p + 224, 1)
     mem_store_f32(p + 228, 1)
-    SUBMIT_STATUS = host_gpu_submit(p, 232)
+    SUBMIT_STATUS = host_gpu_submit(p, 232) as i64
 }
 
 sex fun init() -> i32 {
