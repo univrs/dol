@@ -213,3 +213,48 @@ fn module_names_come_from_the_file_name() {
         "DolLean.Gen.MyWorld.State"
     );
 }
+
+/// A final bare expression is the function's value, as in Rust and in DOL's
+/// WASM output (also an `if`/`else` whose branches end in one).
+#[test]
+fn a_final_expression_is_the_value() {
+    let code = clean("fun f(x: i64) -> i64 {\n    let y = x + 1\n    y\n}\n");
+    assert!(code.contains("let y : Int64 := x + 1\n  y\n"), "{code}");
+    let code = clean("fun f(x: i64) -> i64 {\n    if x > 0 {\n        let k = 10\n        k\n    } else {\n        2\n    }\n}\n");
+    assert!(
+        code.contains("if x > 0 then\n    let k : Int64 := 10\n    k\n  else\n    2\n"),
+        "{code}"
+    );
+    let code = clean("fun f(x: i64) -> i64 {\n    if x > 0 {\n        return 1\n    }\n    x\n}\n");
+    assert!(
+        code.contains("if x > 0 then\n    1\n  else\n    x\n"),
+        "{code}"
+    );
+}
+
+/// A bare expression before the end has no effect in a pure function; it is
+/// still refused, and so is a final `if` without `else`, which has no value.
+#[test]
+fn a_bare_expression_before_the_end_or_a_final_if_without_else_is_refused() {
+    let notes = refused("fun f(x: i64) -> i64 {\n    x + 5\n    return x\n}\n");
+    assert!(notes.contains("no effect"), "{notes}");
+    let notes = refused("fun f(x: i64) -> i64 {\n    if x > 0 {\n        1\n    }\n}\n");
+    assert!(notes.contains("else"), "{notes}");
+}
+
+/// Top-level functions live in a namespace named after the file, so a DOL
+/// `fun main() -> string` does not collide with Lean's reserved `main`
+/// (which must be an `IO` action), nor with another file's functions.
+#[test]
+fn top_level_functions_are_in_the_file_namespace() {
+    let file = parse_dol_file("fun main() -> string {\n    return \"hi\"\n}\n\nfun twice(x: i64) -> i64 {\n    return x + x\n}\n\ntrait t.law {\n    law l(x: i64) {\n        twice(x) == x + x\n    }\n}\n\ndocs {\n    L.\n}\n").unwrap();
+    let out = LeanCodegen::generate(&file, "x/hello.dol");
+    assert!(out.notes.is_empty(), "{:?}", out.notes);
+    let code = out.source;
+    assert!(
+        code.contains("namespace Hello\n\ndef main : String :=\n"),
+        "{code}"
+    );
+    assert!(code.contains("end Hello\n"), "{code}");
+    assert!(code.contains("Hello.twice x = x + x"), "{code}");
+}
