@@ -102,6 +102,7 @@ pub mod host_abi;
 pub mod imports;
 pub mod layout;
 #[cfg(feature = "wasm-compile")]
+pub(crate) mod props;
 pub(crate) mod rules;
 pub mod runtime;
 

@@ -6428,3 +6428,105 @@ mod bitwise_and_vs_logical_and {
         }
     }
 }
+
+/// `prop` and `decide` (2026-12-22 decision, Lean as the guide): a `prop` is
+/// erased at run time, and `decide(p)` compiles to a `bool` exactly when `p`
+/// is decidable: comparisons, `&&`, `||`, `!`, `&`, `implies`, and calls to
+/// `prop` functions whose bodies are decidable. Quantifiers over unbounded
+/// types and opaque `prop` parameters are compile errors, never guesses.
+mod prop_and_decide {
+    use super::*;
+
+    fn build(src: &str, hir: bool) -> Result<Vec<u8>, String> {
+        let file = parse_dol_file(src).expect("parse");
+        WasmCompiler::new()
+            .with_hir_emitter(hir)
+            .compile_file(&file)
+            .map_err(|e| e.message)
+    }
+
+    fn run(src: &str, func: &str, arg: i64, hir: bool) -> i64 {
+        let wasm = build(src, hir).unwrap_or_else(|e| panic!("hir={hir}: {e}"));
+        let runtime = WasmRuntime::new().expect("runtime");
+        let mut module = runtime.load(&wasm).expect("load");
+        let out = module.call(func, &[arg.into()]).expect("call");
+        out[0]
+            .i64()
+            .or_else(|| out[0].i32().map(i64::from))
+            .unwrap()
+    }
+
+    fn exports(wasm: &[u8]) -> Vec<String> {
+        let engine = wasmtime::Engine::default();
+        let module = wasmtime::Module::new(&engine, wasm).expect("valid module");
+        module.exports().map(|e| e.name().to_string()).collect()
+    }
+
+    #[test]
+    fn decide_on_a_comparison_is_that_bool() {
+        let src = "fun a(x: i64) -> bool {\n    return decide(x > 0 && x < 10)\n}\n";
+        for hir in [true, false] {
+            assert_eq!(run(src, "a", 5, hir), 1, "hir={hir}");
+            assert_eq!(run(src, "a", 10, hir), 0, "hir={hir}");
+            assert_eq!(run(src, "a", -1, hir), 0, "hir={hir}");
+        }
+    }
+
+    #[test]
+    fn decide_on_a_prop_function_runs_its_decision_procedure() {
+        let src = "fun small(x: i64) -> prop {\n    return x > 0 && x < 10\n}\n\
+                   fun c(x: i64) -> bool {\n    return decide(small(x))\n}\n";
+        for hir in [true, false] {
+            assert_eq!(run(src, "c", 3, hir), 1, "hir={hir}");
+            assert_eq!(run(src, "c", 30, hir), 0, "hir={hir}");
+            let names = exports(&build(src, hir).unwrap());
+            assert!(names.contains(&"c".to_string()), "{names:?}");
+            assert!(
+                !names.contains(&"small".to_string()),
+                "a prop is erased, not a runtime function: {names:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn implies_is_decidable() {
+        // x > 5 implies x > 3 holds for all x; x > 3 implies x > 5 does not.
+        let src = "fun up(x: i64) -> prop {\n    return x > 3 implies x > 5\n}\n\
+                   fun g(x: i64) -> bool {\n    return decide(up(x))\n}\n";
+        for hir in [true, false] {
+            assert_eq!(run(src, "g", 1, hir), 1, "false antecedent, hir={hir}");
+            assert_eq!(run(src, "g", 4, hir), 0, "hir={hir}");
+            assert_eq!(run(src, "g", 9, hir), 1, "hir={hir}");
+        }
+    }
+
+    #[test]
+    fn a_quantifier_over_i64_is_not_decidable() {
+        let src = "fun all_above(x: i64) -> prop {\n    return forall y: i64. y > x\n}\n\
+                   fun d(x: i64) -> bool {\n    return decide(all_above(x))\n}\n";
+        let err = build(src, true).expect_err("forall over i64");
+        assert!(err.contains("not decidable"), "{err}");
+        assert!(err.contains("forall"), "{err}");
+        assert!(err.contains("`d`"), "names the function: {err}");
+    }
+
+    #[test]
+    fn an_opaque_prop_parameter_is_not_decidable() {
+        let src = "fun f(p: prop) -> bool {\n    return decide(p)\n}\n";
+        let err = build(src, true).expect_err("prop param");
+        assert!(err.contains("prop"), "{err}");
+        assert!(err.contains("`p`"), "{err}");
+    }
+
+    #[test]
+    fn props_that_are_never_decided_are_erased() {
+        // Proof-only content (for Lean) does not stop a module compiling.
+        let src = "fun all_above(x: i64) -> prop {\n    return forall y: i64. y > x\n}\n\
+                   fun h(x: i64) -> i64 {\n    return x + 1\n}\n";
+        for hir in [true, false] {
+            assert_eq!(run(src, "h", 1, hir), 2, "hir={hir}");
+            let names = exports(&build(src, hir).unwrap());
+            assert!(!names.contains(&"all_above".to_string()), "{names:?}");
+        }
+    }
+}

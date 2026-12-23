@@ -1456,6 +1456,9 @@ impl WasmCompiler {
             file.declarations.clone()
         };
 
+        // `prop` is erased; `decide(p)` becomes its decision procedure.
+        crate::wasm::props::desugar(&mut declarations)?;
+
         // Executable rules (RFC 0007): `dol_rule.*` exports and, for a world
         // that calls `check_rules`, the prelude and its VCIL v3 log.
         let rules = crate::wasm::rules::desugar(&mut declarations)?;
@@ -4755,6 +4758,13 @@ impl WasmCompiler {
                     _ => self.infer_expression_type(left, locals),
                 }
             }
+            // `!` is `i32.eqz`/`i64.eqz`, a bool (`i32`) either way; `-x`
+            // keeps the type of `x`.
+            Expr::Unary {
+                op: crate::ast::UnaryOp::Not,
+                ..
+            } => ValType::I32,
+            Expr::Unary { operand, .. } => self.infer_expression_type(operand, locals),
             Expr::Call { callee, .. } => {
                 if let Expr::Identifier(func_name) = callee.as_ref() {
                     if let Some(intrinsic) = MemIntrinsic::from_name(func_name) {
