@@ -514,8 +514,12 @@ fn validate_exegesis(decl: &Declaration, result: &mut ValidationResult) {
     let exegesis = decl.exegesis();
     let span = decl.span();
 
-    // Warn about very short exegesis
+    // A gen, trait, rule, system or evo must have docs (an error in 0.9); a
+    // fun or const may have them. Present but very short docs get a warning.
     let trimmed_len = exegesis.trim().len();
+    if trimmed_len == 0 && !decl.requires_docs() {
+        return;
+    }
     if trimmed_len < 20 {
         result.add_warning(ValidationWarning::ShortExegesis {
             length: trimmed_len,

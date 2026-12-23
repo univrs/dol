@@ -399,6 +399,13 @@ pub enum ValidationWarning {
 impl std::fmt::Display for ValidationWarning {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            ValidationWarning::ShortExegesis { length: 0, span } => {
+                write!(
+                    f,
+                    "no docs block: a gen, trait, rule, system or evo needs one (an error in 0.9) at line {}, column {}",
+                    span.line, span.column
+                )
+            }
             ValidationWarning::ShortExegesis { length, span } => {
                 write!(
                     f,

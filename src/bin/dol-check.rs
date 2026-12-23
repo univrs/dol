@@ -424,7 +424,9 @@ fn check_declaration(
     let exegesis = decl.exegesis();
     let exegesis_length = exegesis.trim().len();
 
-    if args.require_exegesis {
+    // `--require-exegesis` makes missing docs an error now, under the same
+    // policy as the validator's warning: gen, trait, rule, system and evo.
+    if args.require_exegesis && decl.requires_docs() {
         if exegesis.trim().is_empty() {
             errors.push(CheckError {
                 path: path.to_path_buf(),
@@ -443,15 +445,6 @@ fn check_declaration(
                 line: None,
             });
         }
-    }
-
-    // v0.3.0: Always warn about empty exegesis
-    if exegesis.trim().is_empty() && !args.require_exegesis {
-        warnings.push(CheckWarning {
-            path: path.to_path_buf(),
-            message: format!("'{}' has no exegesis", decl.name()),
-            line: None,
-        });
     }
 
     let decl_type = match decl {

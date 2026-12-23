@@ -346,6 +346,19 @@ impl Declaration {
         }
     }
 
+    /// Whether this declaration must have a `docs` block: a gen, trait,
+    /// rule, system or evo does (an error in 0.9); a fun or const may.
+    pub fn requires_docs(&self) -> bool {
+        matches!(
+            self,
+            Declaration::Gene(_)
+                | Declaration::Trait(_)
+                | Declaration::Constraint(_)
+                | Declaration::System(_)
+                | Declaration::Evolution(_)
+        )
+    }
+
     /// Returns the exegesis text.
     pub fn exegesis(&self) -> &str {
         match self {

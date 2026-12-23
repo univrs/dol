@@ -185,8 +185,10 @@ gen size {
 }
 ```
 
-The parser does not require `docs`. `dol-check --require-exegesis` enforces it, but only on
-the first declaration of each file.
+The parser does not require `docs`. The validator requires them on a `gen`, `trait`, `rule`,
+`system` or `evo`: missing docs are a warning now and an error in 0.9, and
+`dol-check --require-exegesis` makes them an error today, on every declaration in the file.
+A `fun` or `const` may have docs but needs none.
 
 ### `gen` (genes) and `type`
 

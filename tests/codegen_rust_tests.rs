@@ -198,15 +198,15 @@ fn test_codegen_gene_with_legacy_has_statement() {
 
     let code = RustCodegen::generate(&Declaration::Gene(gene));
 
-    // Legacy has statements default to String type
-    assert!(
-        code.contains("pub prop1: String"),
-        "Should generate prop1 with String type"
-    );
-    assert!(
-        code.contains("pub prop2: String"),
-        "Should generate prop2 with String type"
-    );
+    // Untyped (legacy) fields never get an invented type: each is a
+    // compile error that names the field.
+    for prop in ["prop1", "prop2"] {
+        assert!(
+            code.contains(&format!("compile_error!(\"DOL field `{prop}` has no type")),
+            "{code}"
+        );
+        assert!(!code.contains(&format!("pub {prop}: String")), "{code}");
+    }
 }
 
 // ============================================
@@ -904,11 +904,25 @@ fn test_codegen_type_info() {
         extends: None,
         name: "User".to_string(),
         statements: vec![
-            Statement::Has {
-                subject: "user".to_string(),
-                property: "name".to_string(),
+            Statement::HasField(Box::new(HasField {
+                name: "name".to_string(),
+                type_: TypeExpr::Named("string".to_string()),
+                default: None,
+                constraint: None,
+                crdt_annotation: None,
+                personal: false,
                 span: Span::default(),
-            },
+            })),
+            Statement::HasField(Box::new(HasField {
+                name: "age".to_string(),
+                type_: TypeExpr::Named("u32".to_string()),
+                default: None,
+                constraint: None,
+                crdt_annotation: None,
+                personal: false,
+                span: Span::default(),
+            })),
+            // Untyped: no type to record, so it is left out.
             Statement::Has {
                 subject: "user".to_string(),
                 property: "email".to_string(),
@@ -921,8 +935,15 @@ fn test_codegen_type_info() {
 
     let output = gen.gen_type_info(&gene);
     assert!(output.contains("TypeInfo::record(\"User\")"));
-    assert!(output.contains(".with_field(FieldInfo::new(\"name\", \"String\"))"));
-    assert!(output.contains(".with_field(FieldInfo::new(\"email\", \"String\"))"));
+    assert!(
+        output.contains(".with_field(FieldInfo::new(\"name\", \"String\"))"),
+        "{output}"
+    );
+    assert!(
+        output.contains(".with_field(FieldInfo::new(\"age\", \"u32\"))"),
+        "{output}"
+    );
+    assert!(!output.contains("\"email\""), "{output}");
     assert!(output.contains(".with_doc(\"A user entity\")"));
 }
 
