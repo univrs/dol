@@ -33,6 +33,10 @@ theorem release_conserves : release_conserves_stmt := by
   · simp only; rw [← h]; grind
   · exact h
 
+theorem fund_conserves : fund_conserves_stmt := by
+  intro e n h
+  unfold fund; simp only; rw [← h]; grind
+
 theorem reserve_never_overdraws : reserve_never_overdraws_stmt := by
   intro e n
   unfold reserve
@@ -116,6 +120,17 @@ theorem reserved_can_wrap_without_fits :
     ¬ ∀ (e : Escrow) (n : UInt64), (reserve e n).reserved ≥ e.reserved := by
   intro h
   have := h ⟨1, 18446744073709551615, 0, 0⟩ 1
+  revert this; decide
+
+/-- Funding has no limit yet, so it can wrap: funding the 64-bit maximum
+into an account with one spendable credit leaves it with none, and
+`funded` wraps the same way, so `fund_conserves` still holds and `fits`
+cannot see it afterwards. A limit on `fund` will have to rule this out;
+until then `total_never_overflows` covers reserve, commit and release only. -/
+theorem fund_can_wrap :
+    ¬ ∀ (e : Escrow) (n : UInt64), (fund e n).spendable ≥ e.spendable := by
+  intro h
+  have := h ⟨1, 0, 0, 1⟩ 18446744073709551615
   revert this; decide
 
 end Credit.Escrow

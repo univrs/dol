@@ -37,6 +37,12 @@ trait credit.escrow {
         return e
     }
 
+    // Puts n new credits into the account: they are spendable and count as
+    // funded. No limit yet, so any amount is accepted.
+    fun fund(e: Escrow, n: u64) -> Escrow {
+        return Escrow { spendable: e.spendable + n, reserved: e.reserved, consumed: e.consumed, funded: e.funded + n }
+    }
+
     // Whether the real (unbounded) total spendable + reserved + consumed
     // fits in 64 bits: a wrapping u64 addition overflowed exactly when its
     // result is smaller than an operand.
@@ -57,6 +63,11 @@ trait credit.escrow {
     law release_conserves(e: Escrow, n: u64) {
         e.spendable + e.reserved + e.consumed == e.funded implies
             release(e, n).spendable + release(e, n).reserved + release(e, n).consumed == e.funded
+    }
+
+    law fund_conserves(e: Escrow, n: u64) {
+        e.spendable + e.reserved + e.consumed == e.funded implies
+            fund(e, n).spendable + fund(e, n).reserved + fund(e, n).consumed == fund(e, n).funded
     }
 
     law reserve_never_overdraws(e: Escrow, n: u64) {
@@ -82,5 +93,9 @@ docs {
     `funded` before, they add up to `funded` after. A reservation never
     spends credits the account does not have. If the real total of the three
     states fits in 64 bits, it still fits after any of them, so no balance
-    ever wraps around; in particular `reserved` never does.
+    ever wraps around; in particular `reserved` never does. Funding adds new
+    credits to both `spendable` and `funded`, so the states still add up to
+    `funded`. It has no limit yet, so a large enough amount wraps
+    `spendable` and `funded` around and the account loses credits; a limit
+    will have to prevent that.
 }

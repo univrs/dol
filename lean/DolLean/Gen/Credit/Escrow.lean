@@ -20,7 +20,11 @@ None of them creates or destroys credits: if the three states add up to
 `funded` before, they add up to `funded` after. A reservation never
 spends credits the account does not have. If the real total of the three
 states fits in 64 bits, it still fits after any of them, so no balance
-ever wraps around; in particular `reserved` never does. -/
+ever wraps around; in particular `reserved` never does. Funding adds new
+credits to both `spendable` and `funded`, so the states still add up to
+`funded`. It has no limit yet, so a large enough amount wraps
+`spendable` and `funded` around and the account loses credits; a limit
+will have to prevent that. -/
 
 namespace Credit.Escrow
 
@@ -42,6 +46,9 @@ def release (e : Escrow) (n : UInt64) : Escrow :=
   else
     e
 
+def fund (e : Escrow) (n : UInt64) : Escrow :=
+  ({ spendable := e.spendable + n, reserved := e.reserved, consumed := e.consumed, funded := e.funded + n } : Escrow)
+
 def fits (e : Escrow) : Bool :=
   decide (e.spendable + e.reserved ≥ e.spendable ∧ e.spendable + e.reserved + e.consumed ≥ e.spendable + e.reserved)
 
@@ -53,6 +60,9 @@ def commit_conserves_stmt : Prop :=
 
 def release_conserves_stmt : Prop :=
   ∀ (e : Escrow) (n : UInt64), e.spendable + e.reserved + e.consumed = e.funded → (release e n).spendable + (release e n).reserved + (release e n).consumed = e.funded
+
+def fund_conserves_stmt : Prop :=
+  ∀ (e : Escrow) (n : UInt64), e.spendable + e.reserved + e.consumed = e.funded → (fund e n).spendable + (fund e n).reserved + (fund e n).consumed = (fund e n).funded
 
 def reserve_never_overdraws_stmt : Prop :=
   ∀ (e : Escrow) (n : UInt64), (reserve e n).spendable ≤ e.spendable
