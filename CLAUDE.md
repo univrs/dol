@@ -167,6 +167,6 @@ cargo run --bin dol-check -- examples/ --require-exegesis
 
 - DOL files use `.dol` extension
 - Test files use `.dol.test` extension
-- Exegesis is MANDATORY for all declarations
+- One `docs { }` block is MANDATORY for `gen`, `trait`, `rule`, `system` and `evo` declarations; `fun` and `const` do not need one (a missing block warns now and becomes an error in 0.9)
 - Version numbers follow semver (X.Y.Z)
 - Qualified identifiers use dot notation (domain.property)
