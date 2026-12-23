@@ -146,6 +146,16 @@ pub(crate) enum Num {
     I64,
     /// Unsigned integer, in the same 64-bit slot
     U64,
+    /// Sized integers (roadmap L1b), in the same 64-bit slot in canonical
+    /// form: sign-extended (`I8`, `I16`, `I32`) or zero-extended (`U8`,
+    /// `U16`, `U32`) from their width, restored after every operation so
+    /// they wrap like Rust's `wrapping_*`.
+    I8,
+    I16,
+    I32,
+    U8,
+    U16,
+    U32,
     F64,
     /// `i32` 0 or 1
     Bool,
@@ -154,7 +164,15 @@ pub(crate) enum Num {
 impl Num {
     fn val(self) -> ValType {
         match self {
-            Num::Lit | Num::I64 | Num::U64 => ValType::I64,
+            Num::Lit
+            | Num::I64
+            | Num::U64
+            | Num::I8
+            | Num::I16
+            | Num::I32
+            | Num::U8
+            | Num::U16
+            | Num::U32 => ValType::I64,
             Num::F64 => ValType::F64,
             Num::Bool => ValType::I32,
         }
@@ -162,6 +180,40 @@ impl Num {
 
     fn is_int(self) -> bool {
         self.val() == ValType::I64
+    }
+
+    /// Width and signedness of a sized integer.
+    fn sized(self) -> Option<(u32, bool)> {
+        match self {
+            Num::I8 => Some((8, true)),
+            Num::I16 => Some((16, true)),
+            Num::I32 => Some((32, true)),
+            Num::U8 => Some((8, false)),
+            Num::U16 => Some((16, false)),
+            Num::U32 => Some((32, false)),
+            _ => None,
+        }
+    }
+
+    /// Whether `/ % < <= > >=` are unsigned on this type.
+    fn unsigned(self) -> bool {
+        matches!(self, Num::U8 | Num::U16 | Num::U32 | Num::U64)
+    }
+
+    /// Restores canonical form after an operation: wraps a sized integer
+    /// at its width. Nothing for other types.
+    fn wrap(self, code: &mut Code) {
+        use Instruction as I;
+        match self.sized() {
+            Some((8, true)) => code.push(I::I64Extend8S),
+            Some((16, true)) => code.push(I::I64Extend16S),
+            Some((32, true)) => code.push(I::I64Extend32S),
+            Some((bits, false)) => {
+                code.push(I::I64Const(((1u64 << bits) - 1) as i64));
+                code.push(I::I64And);
+            }
+            _ => {}
+        }
     }
 
     /// The type a literal has once it is stored somewhere.
@@ -179,6 +231,9 @@ impl Num {
             (a, b) if a == b => Some(a),
             (Num::Lit, b) if b.is_int() => Some(b),
             (a, Num::Lit) if a.is_int() => Some(a),
+            // Different widths never mix (write `as`); i64 with u64 is i64,
+            // as it always was.
+            (a, b) if a.sized().is_some() || b.sized().is_some() => None,
             (a, b) if a.is_int() && b.is_int() => Some(Num::I64),
             _ => None,
         }
@@ -672,8 +727,14 @@ impl ModuleCtx {
             HirType::Named(named) if named.args.is_empty() => {
                 let name = symbols.resolve(named.name).unwrap_or_default();
                 let ty = match name.to_lowercase().as_str() {
-                    "i32" | "i64" | "int" | "int32" | "int64" => Num::I64,
+                    "i64" | "int" | "int64" => Num::I64,
                     "u64" | "uint64" => Num::U64,
+                    "i8" | "int8" => Num::I8,
+                    "i16" | "int16" => Num::I16,
+                    "i32" | "int32" => Num::I32,
+                    "u8" | "uint8" => Num::U8,
+                    "u16" | "uint16" => Num::U16,
+                    "u32" | "uint32" => Num::U32,
                     "f32" | "f64" | "float" | "float32" | "float64" => Num::F64,
                     "bool" | "boolean" => Num::Bool,
                     "string" | "str" => return Ok(Some(VTy::Str)),
@@ -1152,10 +1213,17 @@ impl<'a> Emitter<'a> {
                         let mut inner = Code::new();
                         let ty = self.emit_scalar(&unary.operand, &mut inner)?;
                         match ty {
+                            _ if ty.sized().is_some_and(|(_, signed)| !signed) => {
+                                return unsupported(format!(
+                                    "negation of an unsigned {:?}, which Rust does not allow either",
+                                    ty
+                                ))
+                            }
                             _ if ty.is_int() => {
                                 code.push(Instruction::I64Const(0));
                                 code.extend(inner);
                                 code.push(Instruction::I64Sub);
+                                ty.wrap(code);
                             }
                             Num::F64 => {
                                 code.extend(inner);
@@ -1883,21 +1951,48 @@ impl<'a> Emitter<'a> {
         };
         if let HirType::Named(named) = target {
             let name = self.symbols.resolve(named.name).unwrap_or_default();
-            if matches!(name, "i8" | "i16" | "i32" | "u8" | "u16" | "u32" | "f32") {
-                // These still live in a 64-bit slot without wrapping, so the
-                // cast would be a silent no-op until they are real types.
-                return unsupported(format!(
-                    "cast to `{}`: casts to sized types come with sized integers",
-                    name
-                ));
+            if name == "f32" {
+                // `f32` still lives in an f64 without rounding, so the cast
+                // would be a silent no-op until it is a real type.
+                return unsupported("cast to `f32`: comes with an exact f32");
             }
         }
         let to = match self.ctx.val_type(target, self.symbols, &self.env.enums)? {
             Some(VTy::Scalar(num)) => num,
             _ => return unsupported(format!("cast to {:?}", target)),
         };
+        // To a sized integer (Rust's `as`): from an integer, keep the low
+        // bits and extend; from a float, toward zero and clamped to the
+        // target's range (NaN is 0).
+        if let Some((bits, signed)) = to.sized() {
+            match from {
+                f if f.is_int() => to.wrap(code),
+                Num::Bool => code.push(I::I64ExtendI32U),
+                Num::F64 => {
+                    let (lo, hi) = if signed {
+                        (
+                            -(2f64.powi(bits as i32 - 1)),
+                            2f64.powi(bits as i32 - 1) - 1.0,
+                        )
+                    } else {
+                        (0.0, 2f64.powi(bits as i32) - 1.0)
+                    };
+                    code.push(I::F64Const(lo));
+                    code.push(I::F64Max);
+                    code.push(I::F64Const(hi));
+                    code.push(I::F64Min);
+                    code.push(I::I64TruncSatF64S);
+                }
+                _ => return unsupported(format!("cast from {:?} to {:?}", from, to)),
+            }
+            return Ok(Ty::Value(VTy::Scalar(to)));
+        }
         let instruction = match (from, to) {
             (a, b) if a == b => None,
+            // From a sized integer: its canonical value already is the
+            // result (sign- or zero-extended), as Rust's `as` gives.
+            (f, Num::I64 | Num::U64) if f.sized().is_some() => None,
+            (f, Num::F64) if f.sized().is_some() => Some(I::F64ConvertI64S),
             (Num::I64 | Num::U64, Num::I64 | Num::U64) => None,
             (Num::I64, Num::F64) => Some(I::F64ConvertI64S),
             (Num::U64, Num::F64) => Some(I::F64ConvertI64U),
@@ -3315,7 +3410,7 @@ fn emit_if(then: (Ty, Code), otherwise: Option<(Ty, Code)>, code: &mut Code) -> 
 fn binary_op(op: HirBinaryOp, ty: Num, code: &mut Code) -> Result<Ty, WasmError> {
     use HirBinaryOp::*;
     use Instruction as I;
-    let unsigned = ty == Num::U64;
+    let unsigned = ty.unsigned();
     let sign = |s: I<'static>, u: I<'static>| if unsigned { u } else { s };
     let (instruction, result) = match (op, ty.val()) {
         (Add, ValType::I64) => (I::I64Add, ty),
@@ -3349,6 +3444,10 @@ fn binary_op(op: HirBinaryOp, ty: Num, code: &mut Code) -> Result<Ty, WasmError>
         _ => return unsupported(format!("operator {:?} on {:?}", op, ty)),
     };
     code.push(instruction);
+    if result == ty {
+        // A sized integer wraps at its width.
+        ty.wrap(code);
+    }
     Ok(Ty::Value(VTy::Scalar(result)))
 }
 

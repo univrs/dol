@@ -264,11 +264,14 @@ fn p0_03_as_casts_run_on_hir_only() {
         let err = compile_err(src, Path::Ast);
         assert!(err.contains("Type casts not yet supported"), "{err}");
     }
+    // Since L1b a cast to `i32` keeps the low 32 bits (HIR only).
     let to_i32 = "fun f(a: i64) -> i32 { return a as i32 }";
-    for path in [Path::Hir, Path::Ast] {
-        let err = compile_err(to_i32, path);
-        assert!(err.contains("Type casts not yet supported"), "{err}");
-    }
+    let c = build(to_i32, Path::Hir);
+    let (mut s, i) = instantiate(&c.wasm);
+    let r = call(&mut s, &i, "f", &[Val::I64((1 << 32) + 5)]);
+    assert_eq!(r.unwrap().unwrap_i32(), ((1i64 << 32) + 5) as i32);
+    let err = compile_err(to_i32, Path::Ast);
+    assert!(err.contains("only the HIR emitter"), "{err}");
 }
 
 fn call_i64_from_f64(store: &mut Store<()>, inst: &Instance, a: f64) -> i64 {
@@ -976,11 +979,12 @@ fun div(a: i64, b: i64) -> i64 { return a / b }
 fun rem(a: i64, b: i64) -> i64 { return a % b }
 fun qmul(a: i64, b: i64) -> i64 { return (a * b) / 65536 }
 fun qdiv(a: i64, b: i64) -> i64 { return (a * 65536) / b }
-fun w32(a: i32) -> i32 { return a + 1 }
 "#;
 
+/// Sized integers (L1b) compile only through the HIR emitter.
+const W32: &str = "fun w32(a: i32) -> i32 { return a + 1 }";
+
 fn check_int_ops(path: Path) {
-    // Both paths now accept `w32` (B5 fixed; see p0_13_i32_on_ast_is_valid).
     let c = build(INT_OPS, path);
     let (mut s, i) = instantiate(&c.wasm);
     let mut f = |name: &str, a: i64, b: i64| call_i64(&mut s, &i, name, &[a, b]);
@@ -1016,15 +1020,15 @@ fn p0_13_i64_wrapping_and_division_on_ast() {
     check_int_ops(Path::Ast);
 }
 
-/// Updated by RFC 0004 D2 (2). At P0, `i32` was an i64 in the exported
-/// signature. Now the export is an exact WASM `i32` on both paths and the
-/// result wraps at 32 bits at the boundary. Inside the module `i32` is
-/// still an i64, so intermediate values do not wrap: Q16.16 code that
-/// relies on i32 overflow inside a function would still differ (D3).
+/// Updated by RFC 0004 D2 (2), then L1b. At P0, `i32` was an i64 in the
+/// exported signature. The export is an exact WASM `i32`, and since L1b an
+/// `i32` also wraps at 32 bits inside the module, so Q16.16 code that relies
+/// on i32 overflow behaves as in Rust (D3).
 #[test]
 fn p0_13_i32_is_exact_at_the_export_boundary() {
-    for path in [Path::Hir, Path::Ast] {
-        let c = build(INT_OPS, path);
+    {
+        let path = Path::Hir;
+        let c = build(W32, path);
         assert_eq!(
             export_types(&c.wasm, "w32"),
             (vec!["i32".into()], vec!["i32".into()])
@@ -1037,15 +1041,19 @@ fn p0_13_i32_is_exact_at_the_export_boundary() {
     }
 }
 
-/// Fixed (B5, RFC 0004 D2 (2)): the AST emitter typed an `i32` param as an
-/// i32 local while the signature widened it to i64, so the module was
-/// invalid. Both now agree on i64 inside the module.
+/// Since L1b, sized integers wrap at their width, which only the HIR
+/// emitter does: the AST emitter refuses an `i32` function rather than
+/// compile one that does not wrap.
 #[test]
-fn p0_13_i32_on_ast_is_valid() {
-    let c = build("fun f(a: i32) -> i32 { return a + 1 }", Path::Ast);
+fn p0_13_i32_on_ast_is_refused() {
+    let err = compile_err(W32, Path::Ast);
+    assert!(err.contains("only the HIR emitter"), "{err}");
+    let c = build(W32, Path::Hir);
     let (mut s, i) = instantiate(&c.wasm);
     assert_eq!(
-        call(&mut s, &i, "f", &[Val::I32(-2)]).unwrap().unwrap_i32(),
+        call(&mut s, &i, "w32", &[Val::I32(-2)])
+            .unwrap()
+            .unwrap_i32(),
         -1
     );
 }

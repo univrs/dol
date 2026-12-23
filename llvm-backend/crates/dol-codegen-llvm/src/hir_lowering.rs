@@ -596,9 +596,9 @@ impl<'a, 'ctx> HirLowering<'a, 'ctx> {
                         .into(),
                 ))
             }
-            HirExpr::Loop(_) | HirExpr::While(_) | HirExpr::For(_) => Err(
-                CodegenError::LlvmError("loops not yet supported in native codegen".to_string()),
-            ),
+            HirExpr::Loop(_) | HirExpr::While(_) | HirExpr::For(_) => Err(CodegenError::LlvmError(
+                "loops not yet supported in native codegen".to_string(),
+            )),
             HirExpr::Tuple(_) | HirExpr::List(_) => Err(CodegenError::LlvmError(
                 "tuple/list literals not yet supported in native codegen".to_string(),
             )),
@@ -933,7 +933,11 @@ impl<'a, 'ctx> HirLowering<'a, 'ctx> {
                 self.builder
                     .build_int_compare(IntPredicate::SGE, lhs_int, rhs_int, "ge")
             }
-            HirBinaryOp::And => self.builder.build_and(lhs_int, rhs_int, "and"),
+            // `&` on ints is bitwise and, on bools (i1) a non-short-circuit
+            // and: LLVM's `and` is both.
+            HirBinaryOp::And | HirBinaryOp::BitAnd => {
+                self.builder.build_and(lhs_int, rhs_int, "and")
+            }
             HirBinaryOp::Or => self.builder.build_or(lhs_int, rhs_int, "or"),
         }
         .map_err(|e| CodegenError::LlvmError(e.to_string()))?;

@@ -1725,6 +1725,23 @@ impl WasmCompiler {
                 }
             }
         }
+        // The old emitter does not wrap sized integers: refuse rather than
+        // compile a different meaning (roadmap L1b).
+        for (i, f) in functions.iter().enumerate() {
+            if hir_bodies.contains_key(&i) {
+                continue;
+            }
+            if let Some(ty) = Self::sized_type_in(f.func) {
+                let why = fallback_reasons[i]
+                    .clone()
+                    .unwrap_or_else(|| "the HIR emitter is off".to_string());
+                return Err(WasmError::new(format!(
+                    "`{}` uses `{ty}`, which only the HIR emitter wraps at its width, \
+                     and it cannot use the HIR emitter: {why}",
+                    f.exported_name
+                )));
+            }
+        }
         if self.hir_emitter {
             self.ast_fallbacks = functions
                 .iter()
@@ -2161,11 +2178,32 @@ impl WasmCompiler {
             let self_offset = usize::from(extracted.gene_context.is_some());
             for (p, ty) in params.iter().enumerate() {
                 function.instruction(&wasm_encoder::Instruction::LocalGet(p as u32));
-                let declared_i32 = p >= self_offset
-                    && Self::is_i32_type(&extracted.func.params[p - self_offset].type_ann);
-                if declared_i32 {
+                let small = (p >= self_offset)
+                    .then(|| Self::small_int_type(&extracted.func.params[p - self_offset].type_ann))
+                    .flatten();
+                if let Some((bits, signed)) = small {
+                    // Into canonical form: an out-of-range argument becomes
+                    // what Rust's `as` gives (300 for a `u8` is 44).
+                    use wasm_encoder::Instruction as I;
                     debug_assert_eq!(*ty, ValType::I32);
-                    function.instruction(&wasm_encoder::Instruction::I64ExtendI32S);
+                    function.instruction(&if signed {
+                        I::I64ExtendI32S
+                    } else {
+                        I::I64ExtendI32U
+                    });
+                    match (bits, signed) {
+                        (8, true) => {
+                            function.instruction(&I::I64Extend8S);
+                        }
+                        (16, true) => {
+                            function.instruction(&I::I64Extend16S);
+                        }
+                        (b, false) if b < 32 => {
+                            function.instruction(&I::I64Const(((1u64 << b) - 1) as i64));
+                            function.instruction(&I::I64And);
+                        }
+                        _ => {}
+                    }
                 }
             }
             function.instruction(&wasm_encoder::Instruction::Call(
@@ -2493,8 +2531,66 @@ impl WasmCompiler {
 
     /// Whether a DOL type is a 32-bit signed integer (`i32` / `int32`).
     fn is_i32_type(type_expr: &crate::ast::TypeExpr) -> bool {
-        matches!(type_expr, crate::ast::TypeExpr::Named(n)
-            if matches!(n.to_lowercase().as_str(), "i32" | "int32"))
+        Self::small_int_type(type_expr).is_some()
+    }
+
+    /// Width and signedness of an integer type of 32 bits or less: such a
+    /// value is an i64 inside the module and a WASM `i32` at the export
+    /// boundary, as wasm-bindgen passes Rust's `i8`..`u32`.
+    fn small_int_type(type_expr: &crate::ast::TypeExpr) -> Option<(u32, bool)> {
+        let crate::ast::TypeExpr::Named(n) = type_expr else {
+            return None;
+        };
+        Some(match n.to_lowercase().as_str() {
+            "i8" | "int8" => (8, true),
+            "i16" | "int16" => (16, true),
+            "i32" | "int32" => (32, true),
+            "u8" | "uint8" => (8, false),
+            "u16" | "uint16" => (16, false),
+            "u32" | "uint32" => (32, false),
+            _ => return None,
+        })
+    }
+
+    /// A sized integer type (`i8`..`u32`) that `func` names in its
+    /// signature, a `let` annotation or an `as` target.
+    fn sized_type_in(func: &crate::ast::FunctionDecl) -> Option<String> {
+        use crate::ast::{Expr, Stmt, TypeExpr};
+        use crate::transform::visitor::{walk_expr, walk_stmt, Visitor};
+        fn sized(t: &TypeExpr) -> Option<String> {
+            WasmCompiler::small_int_type(t).map(|_| match t {
+                TypeExpr::Named(n) => n.clone(),
+                _ => unreachable!(),
+            })
+        }
+        struct Find(Option<String>);
+        impl Visitor for Find {
+            fn visit_stmt(&mut self, stmt: &Stmt) {
+                if let Stmt::Let {
+                    type_ann: Some(t), ..
+                } = stmt
+                {
+                    self.0 = self.0.take().or_else(|| sized(t));
+                }
+                walk_stmt(self, stmt);
+            }
+            fn visit_expr(&mut self, expr: &Expr) {
+                if let Expr::Cast { target_type, .. } = expr {
+                    self.0 = self.0.take().or_else(|| sized(target_type));
+                }
+                walk_expr(self, expr);
+            }
+        }
+        let mut find = Find(
+            func.params
+                .iter()
+                .find_map(|p| sized(&p.type_ann))
+                .or_else(|| func.return_type.as_ref().and_then(sized)),
+        );
+        for stmt in &func.body {
+            find.visit_stmt(stmt);
+        }
+        find.0
     }
 
     /// Whether a function needs an exact-i32 export adapter: some declared
@@ -3043,6 +3139,10 @@ impl WasmCompiler {
                     "i32" | "i64" | "int" | "int32" | "int64" => Ok(ValType::I64),
                     // u64 is the same 64 bits as i64 at the WASM level.
                     "u64" | "uint64" => Ok(ValType::I64),
+                    // Sized integers live in the same slot (roadmap L1b); only
+                    // the HIR emitter wraps them, see `sized_type_in`.
+                    "i8" | "i16" | "u8" | "u16" | "u32" | "int8" | "int16" | "uint8" | "uint16"
+                    | "uint32" => Ok(ValType::I64),
                     "f32" | "f64" | "float" | "float32" | "float64" => Ok(ValType::F64),
                     "bool" | "boolean" => Ok(ValType::I32),
                     // String is represented as a single i32 pointer to length-prefixed data
@@ -5282,6 +5382,14 @@ impl Default for WasmCompiler {
     }
 }
 
+/// Whether a type checker message names an unsolved type variable (`?0`).
+fn mentions_type_variable(message: &str) -> bool {
+    message
+        .as_bytes()
+        .windows(2)
+        .any(|w| w[0] == b'?' && w[1].is_ascii_digit())
+}
+
 #[cfg(test)]
 #[cfg(feature = "wasm-compile")]
 mod tests {
@@ -5555,12 +5663,4 @@ fn sum_type_decls(
             }
         })
         .collect()
-}
-
-/// Whether a type checker message names an unsolved type variable (`?0`).
-fn mentions_type_variable(message: &str) -> bool {
-    message
-        .as_bytes()
-        .windows(2)
-        .any(|w| w[0] == b'?' && w[1].is_ascii_digit())
 }

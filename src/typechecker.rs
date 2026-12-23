@@ -923,12 +923,19 @@ impl TypeChecker {
                     self.error(err);
                     return Ok(Type::Error);
                 }
+                if left_type.is_integer() && right_type.is_integer() {
+                    return Ok(self.int_operands(left, &left_type, right, &right_type));
+                }
                 // Promote to larger type
                 Ok(self.promote_numeric(&left_type, &right_type))
             }
 
             // Comparison operators
             BinaryOp::Eq | BinaryOp::Ne => {
+                if left_type.is_integer() && right_type.is_integer() {
+                    self.int_operands(left, &left_type, right, &right_type);
+                    return Ok(Type::Bool);
+                }
                 // Equality works on any matching types
                 if !self.types_compatible(&left_type, &right_type) {
                     self.error(TypeError::new(format!(
@@ -946,6 +953,8 @@ impl TypeChecker {
                         left_type, right_type
                     ));
                     self.operand_error(&[&left_type, &right_type], err);
+                } else if left_type.is_integer() && right_type.is_integer() {
+                    self.int_operands(left, &left_type, right, &right_type);
                 }
                 Ok(Type::Bool)
             }
@@ -954,6 +963,9 @@ impl TypeChecker {
             // Rust's `&`: bitwise and on two integers of one type, and a
             // non-short-circuit and on two bools.
             BinaryOp::BitAnd => {
+                if left_type.is_integer() && right_type.is_integer() {
+                    return Ok(self.int_operands(left, &left_type, right, &right_type));
+                }
                 let same = left_type == right_type;
                 if !(same && (left_type.is_integer() || left_type == Type::Bool)) {
                     let unknown = left_type.is_indeterminate() || right_type.is_indeterminate();
@@ -1203,7 +1215,9 @@ impl TypeChecker {
                 // Check argument types
                 for (i, (arg, param)) in args.iter().zip(params.iter()).enumerate() {
                     let arg_type = self.infer(arg)?;
-                    if !self.types_compatible(&arg_type, param) {
+                    let what = format!("argument {i}{callee}");
+                    if self.int_meets_declared(arg, &arg_type, param, &what) {
+                    } else if !self.types_compatible(&arg_type, param) {
                         self.error(TypeError::new(format!(
                             "argument {}{} has type {}, expected {}{}",
                             i,
@@ -1444,7 +1458,9 @@ impl TypeChecker {
                 let ty = match type_ann {
                     Some(ann) => {
                         let declared = self.annotation_type(ann);
-                        if !self.types_compatible(&inferred, &declared) {
+                        let what = format!("let {name}");
+                        if self.int_meets_declared(value, &inferred, &declared, &what) {
+                        } else if !self.types_compatible(&inferred, &declared) {
                             self.error(TypeError::new(format!(
                                 "type mismatch: let {}: expected {}, found {}",
                                 name, declared, inferred
@@ -1513,7 +1529,8 @@ impl TypeChecker {
             Stmt::Return(Some(e)) => {
                 let actual = self.infer(e)?;
                 if let Some(expected) = self.return_type.clone() {
-                    if !self.types_compatible(&actual, &expected) {
+                    if self.int_meets_declared(e, &actual, &expected, "return") {
+                    } else if !self.types_compatible(&actual, &expected) {
                         self.error(TypeError::new(format!(
                             "return type mismatch: expected {}, found {}{}",
                             expected,
@@ -1529,6 +1546,68 @@ impl TypeChecker {
     }
 
     /// Promotes two numeric types to their common supertype.
+    /// Rust's rule where two integers meet at an operator: a literal takes
+    /// the other side's type and must fit it; two different integer types
+    /// do not mix (roadmap L1, decision 2026-12-21). Returns the type of the
+    /// operands.
+    fn int_operands(&mut self, left: &Expr, lt: &Type, right: &Expr, rt: &Type) -> Type {
+        match (int_literal(left), int_literal(right)) {
+            (Some(_), Some(_)) => Type::Int64,
+            (Some(v), None) => {
+                self.check_literal_fits(v, rt);
+                rt.clone()
+            }
+            (None, Some(v)) => {
+                self.check_literal_fits(v, lt);
+                lt.clone()
+            }
+            (None, None) => {
+                if lt != rt {
+                    self.error(TypeError::new(format!(
+                        "mismatched integer types {} and {}: convert one with `as`",
+                        lt, rt
+                    )));
+                }
+                lt.clone()
+            }
+        }
+    }
+
+    /// Rust's rule where an integer meets a declared integer type (`let`,
+    /// `return`, an argument). `true` when the rule decided the case.
+    fn int_meets_declared(
+        &mut self,
+        expr: &Expr,
+        actual: &Type,
+        expected: &Type,
+        what: &str,
+    ) -> bool {
+        if !expected.is_integer() {
+            return false;
+        }
+        if let Some(v) = int_literal(expr) {
+            self.check_literal_fits(v, expected);
+            return true;
+        }
+        if actual.is_integer() && actual != expected {
+            self.error(TypeError::new(format!(
+                "{what}: expected {expected}, found {actual}: convert with `as`"
+            )));
+            return true;
+        }
+        false
+    }
+
+    fn check_literal_fits(&mut self, v: i128, ty: &Type) {
+        if let Some((lo, hi)) = int_range(ty) {
+            if v < lo || v > hi {
+                self.error(TypeError::new(format!(
+                    "literal {v} does not fit in {ty} ({lo}..={hi})"
+                )));
+            }
+        }
+    }
+
     fn promote_numeric(&self, left: &Type, right: &Type) -> Type {
         // Float > Int, larger width wins, signed > unsigned at same width
         let left_width = left.bit_width().unwrap_or(64);
@@ -1607,6 +1686,43 @@ impl TypeChecker {
         }
         Ok(())
     }
+}
+
+/// The value of an integer literal, or of an expression made only of them
+/// (`-1`, `2 * 8`): such an expression takes the type it meets, as in Rust.
+fn int_literal(expr: &Expr) -> Option<i128> {
+    match expr {
+        Expr::Literal(Literal::Int(v)) => Some(i128::from(*v)),
+        Expr::Unary {
+            op: UnaryOp::Neg,
+            operand,
+        } => int_literal(operand).map(|v| -v),
+        Expr::Binary { left, op, right } => {
+            let (a, b) = (int_literal(left)?, int_literal(right)?);
+            match op {
+                BinaryOp::Add => a.checked_add(b),
+                BinaryOp::Sub => a.checked_sub(b),
+                BinaryOp::Mul => a.checked_mul(b),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// The values an integer type holds.
+fn int_range(ty: &Type) -> Option<(i128, i128)> {
+    Some(match ty {
+        Type::Int8 => (i8::MIN.into(), i8::MAX.into()),
+        Type::Int16 => (i16::MIN.into(), i16::MAX.into()),
+        Type::Int32 => (i32::MIN.into(), i32::MAX.into()),
+        Type::Int64 => (i64::MIN.into(), i64::MAX.into()),
+        Type::UInt8 => (0, u8::MAX.into()),
+        Type::UInt16 => (0, u16::MAX.into()),
+        Type::UInt32 => (0, u32::MAX.into()),
+        Type::UInt64 => (0, u64::MAX.into()),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
