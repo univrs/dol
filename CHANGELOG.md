@@ -11,6 +11,8 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-23
+
 ### Added
 - Fields are written `name: type`, without `has` (approved 2026-12-23): `sender: string`, `n: u64 = 5 where n > 0`, `@crdt(lww) title: string`, `@personal email: string`. A name followed by `:` is always a field, so a keyword can name one (`docs: string`, `exegesis`, `law`, `rule`, `uses`, `each`, `all`). `dol-migrate 0.8-to-0.9` removes the `has`, driven by the parser: it deletes exactly the bytes the parser marked, so prose, strings and comments are never touched. All 734 `has` fields in the repo's own `.dol` files were migrated this way; each of the 72 files parses to the same AST as before, and `dol-check` gives the same result on all 228.
 - Lean codegen: a final bare expression is the function's value, as in Rust and in DOL's WASM output, including an `if`/`else` whose branches end in one (a final `if` without `else` is refused: it has no value). Top-level functions go in a namespace named after the file (`hello.dol` gives `Hello.main`), because Lean reserves a top-level `main` for `IO` programs; this also keeps two files' functions apart.
@@ -471,7 +473,8 @@ cargo run --bin dol-migrate --features cli -- 0.2-to-0.3 src/
 
 ---
 
-[Unreleased]: https://github.com/univrs/dol/compare/v0.8.5...HEAD
+[Unreleased]: https://github.com/univrs/dol/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/univrs/dol/compare/v0.8.5...v0.9.0
 [0.8.5]: https://github.com/univrs/dol/compare/v0.8.4...v0.8.5
 [0.8.4]: https://github.com/univrs/dol/compare/v0.8.3...v0.8.4
 [0.8.3]: https://github.com/univrs/dol/compare/v0.8.2...v0.8.3

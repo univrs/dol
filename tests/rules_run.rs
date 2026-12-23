@@ -57,9 +57,9 @@ fn holds_clauses_are_parsed() {
 #[test]
 fn a_rule_without_a_check_or_with_prose_is_rejected() {
     for src in [
-        "rule counter.prose {\n}\n\ndocs {\n    D.\n\n  count never wraps\n}\n",
+        "rule counter.prose {\n    count never wraps\n}\n\ndocs {\n    D.\n}\n",
         "rule counter.prose {\n}\n\ndocs {\n    D.\n}\n",
-        "rule c.b {\n    holds { COUNT <= 3 }\n}\n\ndocs {\n    D.\n\n  count never overflows\n}\n",
+        "rule c.b {\n    holds { COUNT <= 3 }\n    count never overflows\n}\n\ndocs {\n    D.\n}\n",
     ] {
         assert!(parse_file_all(src).is_err(), "accepted: {src}");
     }
