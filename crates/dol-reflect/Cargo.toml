@@ -12,7 +12,7 @@ categories = ["development-tools", "parser-implementations"]
 
 [dependencies]
 # Core DOL library for AST and parsing
-metadol = { path = "../..", package = "dol", version = "0.8.1", features = ["serde"] }
+metadol = { path = "../..", package = "dol", version = "0.9.0", features = ["serde"] }
 
 # Error handling
 thiserror = "1.0"
