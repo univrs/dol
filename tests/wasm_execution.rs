@@ -6774,3 +6774,23 @@ mod no_int_float_mixing {
         ok("fun f() -> f64 {\n    let y: f64 = 1.0\n    return y\n}\n");
     }
 }
+
+/// Docs are a `dol-check` rule, not a compile rule: the WASM compiler (and so
+/// the browser REPL) accepts a gen with no docs block. Negative oracle: a
+/// missing docs block never stops a module compiling or running.
+mod docs_not_required_to_compile {
+    use super::*;
+
+    #[test]
+    fn a_gen_without_docs_compiles_and_runs() {
+        let src = "gen Point { x: i64  y: i64 }\n\nfun main() -> i64 {\n    let p = Point { x: 2, y: 3 }\n    return p.x + p.y\n}\n";
+        let file = parse_dol_file(src).expect("parse");
+        let wasm = WasmCompiler::new()
+            .compile_file(&file)
+            .expect("a missing docs block must not stop compilation");
+        let rt = WasmRuntime::new().expect("runtime");
+        let mut module = rt.load(&wasm).expect("load");
+        let out = module.call("main", &[]).expect("run");
+        assert_eq!(out[0].i64(), Some(5));
+    }
+}
