@@ -7,7 +7,7 @@ sex fun host_log(level: i32, msg: string) -> i32
 // Function that prints a greeting
 sex fun greet() -> i64 {
     // level 2 = Info; the string lowers to the ABI's (ptr, len)
-    return host_log(2, "Hello, World!")
+    return host_log(2, "Hello, World!") as i64
 }
 
 // Simple function for testing non-string code

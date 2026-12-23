@@ -923,17 +923,13 @@ impl TypeChecker {
                     self.error(err);
                     return Ok(Type::Error);
                 }
-                if left_type.is_integer() && right_type.is_integer() {
-                    return Ok(self.int_operands(left, &left_type, right, &right_type));
-                }
-                // Promote to larger type
-                Ok(self.promote_numeric(&left_type, &right_type))
+                Ok(self.numeric_operands(left, &left_type, right, &right_type))
             }
 
             // Comparison operators
             BinaryOp::Eq | BinaryOp::Ne => {
-                if left_type.is_integer() && right_type.is_integer() {
-                    self.int_operands(left, &left_type, right, &right_type);
+                if left_type.is_numeric() && right_type.is_numeric() {
+                    self.numeric_operands(left, &left_type, right, &right_type);
                     return Ok(Type::Bool);
                 }
                 // Equality works on any matching types
@@ -953,13 +949,12 @@ impl TypeChecker {
                         left_type, right_type
                     ));
                     self.operand_error(&[&left_type, &right_type], err);
-                } else if left_type.is_integer() && right_type.is_integer() {
-                    self.int_operands(left, &left_type, right, &right_type);
+                } else {
+                    self.numeric_operands(left, &left_type, right, &right_type);
                 }
                 Ok(Type::Bool)
             }
 
-            // Bitwise and: two integers of one type, giving that type
             // Rust's `&`: bitwise and on two integers of one type, and a
             // non-short-circuit and on two bools.
             BinaryOp::BitAnd => {
@@ -1475,7 +1470,8 @@ impl TypeChecker {
             Stmt::Assign { target, value } => {
                 let target_type = self.infer(target)?;
                 let value_type = self.infer(value)?;
-                if !self.types_compatible(&value_type, &target_type) {
+                if self.int_meets_declared(value, &value_type, &target_type, "assignment") {
+                } else if !self.types_compatible(&value_type, &target_type) {
                     self.error(TypeError::mismatch(target_type, value_type));
                 }
             }
@@ -1573,7 +1569,36 @@ impl TypeChecker {
         }
     }
 
-    /// Rust's rule where an integer meets a declared integer type (`let`,
+    /// Rust's rule where two numbers meet at an operator: integers as in
+    /// [`Self::int_operands`]; an integer never mixes with a float, nor
+    /// `f32` with `f64`, and an integer literal is not a float literal
+    /// (decision 2026-12-22: no implicit numeric conversion).
+    fn numeric_operands(&mut self, left: &Expr, lt: &Type, right: &Expr, rt: &Type) -> Type {
+        if lt.is_integer() && rt.is_integer() {
+            return self.int_operands(left, lt, right, rt);
+        }
+        if lt.is_float() && rt.is_float() {
+            if lt != rt {
+                self.error(TypeError::new(format!(
+                    "mismatched float types {lt} and {rt}: convert one with `as`"
+                )));
+            }
+            return lt.clone();
+        }
+        // One integer, one float.
+        let (int_expr, int_ty, float_ty) = if lt.is_integer() {
+            (left, lt, rt)
+        } else {
+            (right, rt, lt)
+        };
+        self.error(TypeError::new(match int_literal(int_expr) {
+            Some(v) => format!("integer literal {v} where {float_ty} is expected: write {v}.0"),
+            None => format!("mixed {int_ty} and {float_ty}: convert one with `as`"),
+        }));
+        float_ty.clone()
+    }
+
+    /// Rust's rule where a number meets a declared numeric type (`let`,
     /// `return`, an argument). `true` when the rule decided the case.
     fn int_meets_declared(
         &mut self,
@@ -1582,8 +1607,29 @@ impl TypeChecker {
         expected: &Type,
         what: &str,
     ) -> bool {
+        if expected.is_float() {
+            if let Some(v) = int_literal(expr) {
+                self.error(TypeError::new(format!(
+                    "{what}: integer literal {v} where {expected} is expected: write {v}.0"
+                )));
+                return true;
+            }
+            if actual.is_numeric() && actual != expected {
+                self.error(TypeError::new(format!(
+                    "{what}: expected {expected}, found {actual}: convert with `as`"
+                )));
+                return true;
+            }
+            return false;
+        }
         if !expected.is_integer() {
             return false;
+        }
+        if actual.is_float() {
+            self.error(TypeError::new(format!(
+                "{what}: expected {expected}, found {actual}: convert with `as`"
+            )));
+            return true;
         }
         if let Some(v) = int_literal(expr) {
             self.check_literal_fits(v, expected);
@@ -1647,8 +1693,9 @@ impl TypeChecker {
             // Lean plan L0.6: a Bool may stand where a Prop is expected
             // (the first type is the actual one), never the reverse.
             (Type::Bool, Type::Prop) => true,
-            // Numeric coercion
-            (a, b) if a.is_numeric() && b.is_numeric() => true,
+            // No numeric coercion: different number types are different
+            // types, as in Rust (decision 2026-12-22); literals are handled
+            // where they meet a type (`int_meets_declared`).
             // Generic types
             (Type::Generic { name: n1, args: a1 }, Type::Generic { name: n2, args: a2 }) => {
                 n1 == n2
