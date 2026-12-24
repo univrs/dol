@@ -1,6 +1,6 @@
 # RFC 0008: Deontic norms
 
-Version 0.1.0 · Draft · 2026-12-24 · Roadmap steps L5 (dol) and V4 (vudo) · Builds on RFC 0003 (0.2.2), RFC 0005 (0.1.4) §9, RFC 0007 (0.1.1)
+Version 0.1.1 · Draft · 2026-12-24 (0.1.1: VM-side review for V4) · Roadmap steps L5 (dol) and V4 (vudo) · Builds on RFC 0003 (0.2.2), RFC 0005 (0.1.4) §9, RFC 0007 (0.1.1)
 
 ## 1. Summary
 
@@ -227,7 +227,7 @@ exist; this RFC fixes their fields and adds two.
 
 | kind | name | written by | aux | subject | value[0] | value[1] | value[2] |
 |---|---|---|---|---|---|---|---|
-| 0x8003 | `norm_refusal` | VM (host layer) | status code | world ABI function index | 0 | 0 | 0 |
+| 0x8003 | `norm_refusal` | VM (host layer) | status code | world ABI function index (§9) | 0 | 0 | 0 |
 | 0x8004 | `obligation_missed` | world | 0, or 1 overflow | norm index | actor (low 32 bits) | actor (high 32 bits) | due tick (low 32 bits) |
 | 0x8006 | `action_refused` | world | 0 | norm index of the prohibition (lowest if several) | actor (low) | actor (high) | action index |
 | 0x8007 | `sanction_applied` | world | 0 | norm index | actor (low) | actor (high) | due tick (low) |
@@ -239,17 +239,49 @@ decoder accepts the same range (V4).
 
 ## 9. VM side (V4)
 
-- Read `dol.capabilities.v1` when it is present. The effective grant is
-  the intersection of its `host_caps` with the capabilities the signed
-  Spirit manifest declares (RFC 0005 §9 rule 4), and the run budget is
-  `min(request, fuel_max, resources.fuel)` (rule 3). Outside `[nbf, exp]`
-  the run is refused before it starts.
-- A call into a family that is not granted returns `CAPABILITY_DENIED`
-  (as today) and the VM records `norm_refusal` through the guest's
-  `vcil_record_event`, as it does for rule failures. A granted call
-  records nothing (roadmap V4: "a permitted one never does").
-- Model norms need no VM change: their events are ordinary world events
-  that V2 already collects.
+**The grant.** When `dol.capabilities.v1` is present, the effective grant
+is the intersection of its `host_caps` with the capabilities the signed
+Spirit manifest declares (RFC 0005 §9 rule 4). The grant is part of the
+run: the run record carries it (a `capabilities` field in V5's core,
+sorted, omitted when empty so existing record hashes stay), and a replay
+or fork runs with exactly the recorded grant, so it records the same
+`norm_refusal` events.
+
+**Fuel.** `fuel_max` caps whichever budget the host uses (RFC 0005 §9
+rule 3): a session budget gives `min(max_fuel, fuel_max, resources.fuel)`,
+and a per-call refill gives `min(fuel_per_call, fuel_max, resources.fuel)`.
+
+**The window.** `[nbf, exp]` is checked once, when a live run starts.
+Replay and fork never check it, so an old run can still be replayed after
+`exp`.
+
+**A family that is not granted.** Today the world driver refuses, at
+load, a module that imports an implemented family it was not granted
+(`DriverError::CapabilityDenied`; render is exempt). That stays the rule
+for modules without the section, so existing Spirits are unaffected. With
+the section, the driver links each imported family that is not granted to
+stubs instead:
+
+- each stub returns `CAPABILITY_DENIED`, and fuel bounds a guest that
+  keeps calling it;
+- the VM buffers the refusal and writes `norm_refusal` in `after_commit`,
+  at the tick the frame committed, where rule events are written. Calling
+  the guest's `vcil_record_event` from inside the import would re-enter
+  the guest and stamp the previous tick;
+- at most one `norm_refusal` is written per (tick, function index), so a
+  guest that polls a denied clock every frame does not fill the log.
+
+A granted call records nothing (roadmap V4: "a permitted one never does").
+
+**Function index.** The subject of `norm_refusal` is the function's
+position among the `[[world_v1.functions]]` entries of
+`worlds/abi/vudo-world-v1.toml`, counted from 0. From this RFC on, that
+list is append-only: a new function goes at the end, and none is removed
+or reordered, so an index never changes meaning. L5 adds a test that pins
+the current order.
+
+**Model norms** need no VM change: their events are ordinary world events
+that V2 already collects.
 
 ## 10. Lean and SMT
 
@@ -284,7 +316,10 @@ runtime events are the first evidence.
 - with the same inputs and no norms the world records none of these
   events;
 - a host call outside the manifest returns `CAPABILITY_DENIED` and
-  records `norm_refusal`; a granted call records nothing.
+  records `norm_refusal` at the tick its frame committed; a granted call
+  records nothing; a module without the section is refused at load as
+  today;
+- a replay with the recorded grant reproduces the same events.
 
 ## 12. Open questions
 
@@ -297,4 +332,4 @@ runtime events are the first evidence.
    changes.
 4. **Ticks and wall-clock time.** Model deadlines are ticks; the host
    window `[nbf, exp]` is wall-clock time, because a host enforces it
-   before any tick exists.
+   before any tick exists, and only when a live run starts (§9).
