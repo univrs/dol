@@ -6794,3 +6794,590 @@ mod docs_not_required_to_compile {
         assert_eq!(out[0].i64(), Some(5));
     }
 }
+
+// ============================================
+// Deontic norms (roadmap L5, RFC 0008)
+// ============================================
+
+/// Roles, actions and norms compile into the world: a prohibited action is
+/// refused and logged, an override lifts a prohibition, a missed obligation
+/// is logged and sanctioned, and `permit spirit` becomes the
+/// `dol.capabilities.v1` section. Expected events come from RFC 0008 §5 and
+/// §8 and the commons world's documented script, never from the compiler.
+mod deontic_norms {
+    use metadol::parse_dol_file;
+    use metadol::wasm::WasmCompiler;
+    use wasmtime::{Engine, Instance, Linker, Module, Store};
+
+    const SOURCE: &str = include_str!("../worlds/spirits/commons-grazing/commons.dol");
+    const COMMITTED: &[u8] = include_bytes!("../worlds/spirits/commons-grazing/commons.wasm");
+    const COMMITTED_FREE: &[u8] =
+        include_bytes!("../worlds/spirits/commons-grazing/commons-free.wasm");
+    const NORMS_START: &str = "// ---- norms ----\n";
+    const NORMS_END: &str = "// ---- end of norms ----\n";
+
+    const OBLIGATION_MISSED: u16 = 0x8004;
+    const ACTION_REFUSED: u16 = 0x8006;
+    const SANCTION_APPLIED: u16 = 0x8007;
+
+    /// commons.dol with everything between the norm markers cut out.
+    fn without_norms(src: &str) -> String {
+        let a = src.find(NORMS_START).expect("norms start marker");
+        let b = src.find(NORMS_END).expect("norms end marker") + NORMS_END.len();
+        format!("{}{}", &src[..a], &src[b..])
+    }
+
+    fn compile(src: &str) -> (Vec<u8>, Vec<String>) {
+        let file = parse_dol_file(src).expect("parses");
+        let mut c = WasmCompiler::new();
+        let wasm = c
+            .compile_file(&file)
+            .unwrap_or_else(|e| panic!("compiles: {e}"));
+        assert!(c.ast_fallbacks().is_empty(), "{:?}", c.ast_fallbacks());
+        (wasm, c.warnings().to_vec())
+    }
+
+    fn compile_err(src: &str) -> String {
+        let file = match parse_dol_file(src) {
+            Ok(f) => f,
+            Err(e) => return e.to_string(),
+        };
+        match WasmCompiler::new().compile_file(&file) {
+            Ok(_) => String::new(),
+            Err(e) => e.to_string(),
+        }
+    }
+
+    /// A log record: tick, kind, aux, subject, value.
+    type Rec = (u64, u16, u16, u32, [i32; 3]);
+
+    struct World {
+        store: Store<()>,
+        inst: Instance,
+    }
+
+    impl World {
+        fn new(wasm: &[u8]) -> World {
+            let engine = Engine::default();
+            let module = Module::new(&engine, wasm).expect("valid module");
+            let mut linker = Linker::new(&engine);
+            // No rules in these worlds: every check holds.
+            linker
+                .func_wrap("vudo_world_v1", "host_rule_check", |_: i32| -> i32 { 1 })
+                .unwrap();
+            let mut store = Store::new(&engine, ());
+            let inst = linker.instantiate(&mut store, &module).expect("links");
+            World { store, inst }
+        }
+
+        fn call(&mut self, name: &str) -> i32 {
+            self.inst
+                .get_typed_func::<(), i32>(&mut self.store, name)
+                .unwrap_or_else(|_| panic!("exports {name}"))
+                .call(&mut self.store, ())
+                .unwrap()
+        }
+
+        fn bytes(&mut self, ptr: usize, len: usize) -> Vec<u8> {
+            let mem = self.inst.get_memory(&mut self.store, "memory").unwrap();
+            mem.data(&self.store)[ptr..ptr + len].to_vec()
+        }
+
+        fn log(&mut self) -> Vec<Rec> {
+            let ptr = self.call("input_log_ptr") as usize;
+            let len = self.call("input_log_len") as usize;
+            let log = self.bytes(ptr, len);
+            assert_eq!(&log[0..4], b"VCIL");
+            assert_eq!(u16::from_le_bytes([log[4], log[5]]), 3, "VCIL v3");
+            assert_eq!(&log[12..16], &[0; 4], "nothing dropped");
+            let n = u32::from_le_bytes(log[8..12].try_into().unwrap()) as usize;
+            assert_eq!(len, 48 + 32 * n);
+            (0..n)
+                .map(|i| {
+                    let r = &log[48 + 32 * i..80 + 32 * i];
+                    let v = |o: usize| i32::from_le_bytes(r[o..o + 4].try_into().unwrap());
+                    assert_eq!(&r[16..20], &[0; 4], "record {i}: reserved");
+                    (
+                        u64::from_le_bytes(r[0..8].try_into().unwrap()),
+                        u16::from_le_bytes([r[8], r[9]]),
+                        u16::from_le_bytes([r[10], r[11]]),
+                        u32::from_le_bytes(r[12..16].try_into().unwrap()),
+                        [v(20), v(24), v(28)],
+                    )
+                })
+                .collect()
+        }
+    }
+
+    fn events(log: &[Rec]) -> Vec<Rec> {
+        log.iter().copied().filter(|r| r.1 & 0x8000 != 0).collect()
+    }
+
+    /// The commons state after each tick: (plot 1, plot 2, fines of 2, fines of 3).
+    fn run_commons(wasm: &[u8], ticks: u64) -> (Vec<Rec>, Vec<[i64; 4]>) {
+        let mut w = World::new(wasm);
+        assert_eq!(w.call("init"), 0);
+        let mut states = Vec::new();
+        for t in 1..=ticks {
+            assert_eq!(w.call("tick"), 0, "tick {t}");
+            let ptr = w.call("state_bytes_ptr") as usize;
+            let b = w.bytes(ptr, 68);
+            assert_eq!(&b[20..24], b"CMNS");
+            assert_eq!(u64::from_le_bytes(b[28..36].try_into().unwrap()), t);
+            let f = |o: usize| i64::from_le_bytes(b[o..o + 8].try_into().unwrap());
+            states.push([f(36), f(44), f(52), f(60)]);
+        }
+        (w.log(), states)
+    }
+
+    #[test]
+    fn commons_compiles_to_the_committed_wasm() {
+        assert!(
+            compile(SOURCE).0 == COMMITTED,
+            "commons.wasm drift: run worlds/spirits/commons-grazing/build.sh and commit"
+        );
+        assert!(
+            compile(&without_norms(SOURCE)).0 == COMMITTED_FREE,
+            "commons-free.wasm drift: run worlds/spirits/commons-grazing/build.sh and commit"
+        );
+    }
+
+    /// RFC 0008 §11, done when: the refusal at the tick the herder exceeds
+    /// the quota, the warden's relief, the missed report at due + 1 with
+    /// its sanction, and the fine in the state.
+    #[test]
+    fn commons_day_refuses_relieves_and_fines_at_the_scripted_ticks() {
+        let (log, states) = run_commons(COMMITTED, 20);
+        let inputs: Vec<u64> = log.iter().filter(|r| r.1 == 0).map(|r| r.0).collect();
+        assert_eq!(
+            inputs,
+            (1..=20).collect::<Vec<_>>(),
+            "one input record per tick"
+        );
+        assert_eq!(
+            events(&log),
+            [
+                // herder 3 at tick 3: 30 + 20 > 40; commons.quota (1), graze (0)
+                (3, ACTION_REFUSED, 0, 1, [3, 0, 0]),
+                // herder 3 grazed at tick 4, due 14, never reported
+                (15, OBLIGATION_MISSED, 0, 2, [3, 0, 14]),
+                (15, SANCTION_APPLIED, 0, 2, [3, 0, 14]),
+            ]
+        );
+        for e in events(&log) {
+            let at = log.iter().position(|r| *r == e).unwrap();
+            let input = log[..at].iter().rev().find(|r| r.1 == 0).unwrap();
+            assert_eq!(input.0, e.0, "{e:?} follows its tick's input record");
+        }
+        // plot 1: 30 at tick 1, the refused 20 never lands, the warden's 20 does
+        assert_eq!(states[0], [30, 0, 0, 0]);
+        assert_eq!(states[2], [30, 0, 0, 0], "the quota holds against herder 3");
+        assert_eq!(states[3], [30, 10, 0, 0]);
+        assert_eq!(
+            states[4],
+            [50, 10, 0, 0],
+            "the warden's relief overrides the quota"
+        );
+        assert_eq!(
+            states[13],
+            [50, 10, 0, 0],
+            "no fine while the report is not yet due"
+        );
+        assert_eq!(states[14], [50, 10, 0, 1], "herder 3 fined at tick 15");
+        assert_eq!(states[19], [50, 10, 0, 1], "herder 2 reported: never fined");
+    }
+
+    /// Same inputs, no norms: none of the norm events, and nothing refused.
+    #[test]
+    fn commons_without_norms_records_no_norm_event() {
+        let (log, states) = run_commons(COMMITTED_FREE, 20);
+        assert_eq!(events(&log), []);
+        assert_eq!(log.len(), 20);
+        assert_eq!(states[19], [70, 10, 0, 0]);
+    }
+
+    /// `permit spirit to use world.time.v1 fuel 50_000_000`: deterministic
+    /// CBOR `{"fuel_max": 50000000, "host_caps": ["world.time.v1"]}`.
+    #[test]
+    fn the_host_grant_is_the_capabilities_section() {
+        let mut want = vec![0xa2, 0x68];
+        want.extend(b"fuel_max");
+        want.extend([0x1a, 0x02, 0xfa, 0xf0, 0x80]);
+        want.push(0x69);
+        want.extend(b"host_caps");
+        want.extend([0x81, 0x6d]);
+        want.extend(b"world.time.v1");
+        let section = |wasm: &[u8]| {
+            wasmparser::Parser::new(0)
+                .parse_all(wasm)
+                .filter_map(|p| match p.unwrap() {
+                    wasmparser::Payload::CustomSection(c) if c.name() == "dol.capabilities.v1" => {
+                        Some(c.data().to_vec())
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(section(COMMITTED), [want]);
+        assert!(section(COMMITTED_FREE).is_empty(), "no grant, no section");
+    }
+
+    #[test]
+    fn roles_are_exported_as_predicates() {
+        let mut w = World::new(COMMITTED);
+        let mut role = |name: &str, a: i64| {
+            w.inst
+                .get_typed_func::<i64, i32>(&mut w.store, name)
+                .unwrap()
+                .call(&mut w.store, a)
+                .unwrap()
+        };
+        assert_eq!(role("dol_role.commons.herder", 2), 1);
+        assert_eq!(role("dol_role.commons.herder", 7), 0);
+        assert_eq!(role("dol_role.commons.warden", 1), 1);
+        assert_eq!(role("dol_role.commons.warden", 2), 0);
+    }
+
+    /// A small world: actor 5 is a member; `script(t)` runs at tick t.
+    fn world(norms: &str, script: &str) -> String {
+        format!(
+            r#"sex var T: i64 = 0
+sex var PAID: i64 = 0
+sex var FINED: i64 = 0
+
+role club.member(a: i64) {{
+    holds {{ a == 5 || a == 6 }}
+}}
+
+docs {{
+    Members of the club.
+}}
+
+action enter(by: i64, room: i64) {{
+}}
+
+action pay(by: i64, room: i64) {{
+    PAID = PAID + 1
+}}
+
+{norms}
+
+sex fun script(t: i64) {{
+    let ran = true
+{script}}}
+
+sex fun tick() -> i32 {{
+    T = T + 1
+    begin_tick(T)
+    script(T)
+    check_rules(T)
+    return 0
+}}
+
+fun fined() -> i64 {{
+    return FINED
+}}
+"#
+        )
+    }
+
+    fn run(src: &str, ticks: u64) -> (Vec<Rec>, i64) {
+        let (wasm, _) = compile(src);
+        let mut w = World::new(&wasm);
+        for _ in 0..ticks {
+            assert_eq!(w.call("tick"), 0);
+        }
+        let fined = w
+            .inst
+            .get_typed_func::<(), i64>(&mut w.store, "fined")
+            .unwrap()
+            .call(&mut w.store, ())
+            .unwrap();
+        (w.log(), fined)
+    }
+
+    const PAY: &str = r#"norm club.pay {
+    oblige club.member to pay(by, room) after enter(by, room) within 2 ticks else {
+        FINED = FINED + 1
+    }
+}
+
+docs {
+    A member pays for the room they entered within two ticks.
+}"#;
+
+    #[test]
+    fn an_obligation_is_discharged_only_by_the_same_actor_and_shared_binding() {
+        // tick 1: 5 enters room 1 (due 3); tick 2: 5 pays for room 2, 6 pays
+        // for room 1; neither discharges it, so it is missed at tick 4.
+        let script = "    if t == 1 {\n        ran = enter(5, 1)\n    }\n    if t == 2 {\n        ran = pay(5, 2)\n        ran = pay(6, 1)\n    }\n";
+        let (log, fined) = run(&world(PAY, script), 6);
+        assert_eq!(
+            events(&log),
+            [
+                (4, OBLIGATION_MISSED, 0, 0, [5, 0, 3]),
+                (4, SANCTION_APPLIED, 0, 0, [5, 0, 3]),
+            ]
+        );
+        assert_eq!(fined, 1);
+        // paying for room 1 at the due tick discharges it
+        let script = "    if t == 1 {\n        ran = enter(5, 1)\n    }\n    if t == 3 {\n        ran = pay(5, 1)\n    }\n";
+        let (log, fined) = run(&world(PAY, script), 6);
+        assert_eq!(events(&log), []);
+        assert_eq!(fined, 0);
+    }
+
+    #[test]
+    fn paying_after_the_due_tick_does_not_erase_the_miss() {
+        let script = "    if t == 1 {\n        ran = enter(5, 1)\n    }\n    if t == 4 {\n        ran = pay(5, 1)\n    }\n";
+        let (log, fined) = run(&world(PAY, script), 6);
+        assert_eq!(
+            events(&log),
+            [
+                (4, OBLIGATION_MISSED, 0, 0, [5, 0, 3]),
+                (4, SANCTION_APPLIED, 0, 0, [5, 0, 3]),
+            ]
+        );
+        assert_eq!(fined, 1);
+    }
+
+    #[test]
+    fn one_call_discharges_the_oldest_obligation_only() {
+        // two entries (due 3 and 4), one payment at tick 3: the tick-1 entry
+        // is discharged, the tick-2 entry is missed at tick 5.
+        let script = "    if t == 1 {\n        ran = enter(5, 1)\n    }\n    if t == 2 {\n        ran = enter(5, 1)\n    }\n    if t == 3 {\n        ran = pay(5, 1)\n    }\n";
+        let (log, _) = run(&world(PAY, script), 6);
+        assert_eq!(
+            events(&log),
+            [
+                (5, OBLIGATION_MISSED, 0, 0, [5, 0, 4]),
+                (5, SANCTION_APPLIED, 0, 0, [5, 0, 4]),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_missed_obligation_without_a_sanction_records_only_the_miss() {
+        let norm = "norm club.pay {\n    oblige club.member to pay(by, room) after enter(by, room) within 0 ticks\n}\n\ndocs {\n    Pay on entry.\n}";
+        let script = "    if t == 2 {\n        ran = enter(6, 9)\n    }\n";
+        let (log, fined) = run(&world(norm, script), 4);
+        assert_eq!(events(&log), [(3, OBLIGATION_MISSED, 0, 0, [6, 0, 2])]);
+        assert_eq!(fined, 0);
+    }
+
+    #[test]
+    fn missed_obligations_are_logged_in_due_then_norm_then_creation_order() {
+        let norms = format!(
+            "{PAY}\n\nnorm club.a_quick {{\n    oblige club.member to pay(by, room) after enter(by, room) within 1 ticks\n}}\n\ndocs {{\n    A faster rule.\n}}"
+        );
+        // tick 1: 6 enters 1, 5 enters 2. club.a_quick (0) is due 2, club.pay (1) due 3.
+        let script =
+            "    if t == 1 {\n        ran = enter(6, 1)\n        ran = enter(5, 2)\n    }\n";
+        let (log, fined) = run(&world(&norms, script), 5);
+        assert_eq!(
+            events(&log),
+            [
+                (3, OBLIGATION_MISSED, 0, 0, [6, 0, 2]),
+                (3, OBLIGATION_MISSED, 0, 0, [5, 0, 2]),
+                (4, OBLIGATION_MISSED, 0, 1, [6, 0, 3]),
+                (4, SANCTION_APPLIED, 0, 1, [6, 0, 3]),
+                (4, OBLIGATION_MISSED, 0, 1, [5, 0, 3]),
+                (4, SANCTION_APPLIED, 0, 1, [5, 0, 3]),
+            ]
+        );
+        assert_eq!(fined, 2);
+    }
+
+    #[test]
+    fn a_full_obligation_table_records_the_overflow_at_once() {
+        // 4,097 entries in one tick: the last finds the table full.
+        let script = "    let i = 0\n    if t == 1 {\n        while i < 4097 {\n            ran = enter(5, i)\n            i = i + 1\n        }\n    }\n";
+        let (log, fined) = run(&world(PAY, script), 1);
+        assert_eq!(
+            events(&log),
+            [
+                (1, OBLIGATION_MISSED, 1, 0, [5, 0, 3]),
+                (1, SANCTION_APPLIED, 0, 0, [5, 0, 3]),
+            ]
+        );
+        assert_eq!(fined, 1);
+    }
+
+    #[test]
+    fn a_permit_and_a_prohibit_without_overrides_refuse_and_warn() {
+        let norms = "norm club.closed {\n    prohibit club.member to enter(by, room) when { room == 2 }\n}\n\ndocs {\n    Room 2 is closed.\n}\n\nnorm club.open {\n    permit club.member to enter(by, room)\n}\n\ndocs {\n    Members may enter.\n}";
+        let script =
+            "    if t == 1 {\n        ran = enter(6, 2)\n        ran = enter(6, 1)\n    }\n";
+        let src = world(norms, script);
+        let (_, warnings) = compile(&src);
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("`club.open` (permit) and `club.closed` (prohibit)")),
+            "{warnings:?}"
+        );
+        let (log, _) = run(&src, 1);
+        assert_eq!(events(&log), [(1, ACTION_REFUSED, 0, 0, [6, 0, 0])]);
+    }
+
+    #[test]
+    fn overrides_are_transitive() {
+        let norms = "norm club.a {\n    prohibit club.member to enter(by, room)\n}\n\ndocs {\n    No one enters.\n}\n\nnorm club.b {\n    prohibit club.member to enter(by, room) when { by == 6 } overrides club.a\n}\n\ndocs {\n    Only 6 is kept out.\n}\n\nnorm club.c {\n    permit club.member to enter(by, room) when { room == 7 } overrides club.b\n}\n\ndocs {\n    Room 7 is open to all members.\n}";
+        // 5 → only club.a applies... and is overridden only if b applies: refused.
+        // 6 into 7: a, b, c apply; c removes b and (transitively) a: ran.
+        // 6 into 1: a and b apply; b removes a; b refuses.
+        let script = "    if t == 1 {\n        ran = enter(5, 1)\n        ran = enter(6, 7)\n        ran = enter(6, 1)\n    }\n";
+        let (log, _) = run(&world(norms, script), 1);
+        assert_eq!(
+            events(&log),
+            [
+                (1, ACTION_REFUSED, 0, 0, [5, 0, 0]),
+                (1, ACTION_REFUSED, 0, 1, [6, 0, 0]),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_action_returns_whether_it_ran_and_a_refused_one_triggers_nothing() {
+        let norms = format!(
+            "{PAY}\n\nnorm club.no_room_3 {{\n    prohibit club.member to enter(by, room) when {{ room == 3 }}\n}}\n\ndocs {{\n    Room 3 is closed.\n}}"
+        );
+        let script = "    if t == 1 {\n        if enter(5, 3) {\n            FINED = FINED + 100\n        }\n    }\n";
+        let (log, fined) = run(&world(&norms, script), 5);
+        // club.no_room_3 sorts before club.pay: norm index 0
+        assert_eq!(events(&log), [(1, ACTION_REFUSED, 0, 0, [5, 0, 0])]);
+        assert_eq!(fined, 0, "refused: returned false, no obligation");
+    }
+
+    #[test]
+    fn a_negative_actor_is_split_into_low_and_high_words() {
+        let norms = "role club.anyone(a: i64) {\n    holds { true }\n}\n\ndocs {\n    Everyone.\n}\n\nnorm club.none {\n    prohibit club.anyone to enter(by, room)\n}\n\ndocs {\n    No one enters.\n}";
+        let script = "    if t == 1 {\n        ran = enter(-2, 1)\n    }\n";
+        let (log, _) = run(&world(norms, script), 1);
+        assert_eq!(events(&log), [(1, ACTION_REFUSED, 0, 0, [-2, -1, 0])]);
+    }
+
+    #[test]
+    fn norm_mistakes_are_compile_errors() {
+        let cases: &[(&str, &str)] = &[
+            (
+                "norm club.x {\n    prohibit club.member to leave(by)\n}\n\ndocs {\n    D.\n}",
+                "`leave` is not an action",
+            ),
+            (
+                "norm club.x {\n    prohibit club.guest to enter(by, room)\n}\n\ndocs {\n    D.\n}",
+                "`club.guest` is not a role",
+            ),
+            (
+                "norm club.x {\n    prohibit club.member to enter(by)\n}\n\ndocs {\n    D.\n}",
+                "takes 2 parameter(s), the norm names 1",
+            ),
+            (
+                "norm club.x {\n    prohibit club.member to enter(by, by)\n}\n\ndocs {\n    D.\n}",
+                "names two parameters",
+            ),
+            (
+                "norm club.x {\n    prohibit club.member to enter(by, room) when { PAID = 1 }\n}\n\ndocs {\n    D.\n}",
+                "",
+            ),
+            (
+                "norm club.x {\n    prohibit club.member to enter(by, room) when { pay(by, room) }\n}\n\ndocs {\n    D.\n}",
+                "`when`",
+            ),
+            (
+                "norm club.x {\n    oblige club.member to pay(who, room) after enter(by, room) within 2 ticks\n}\n\ndocs {\n    D.\n}",
+                "name both actors `by`",
+            ),
+            (
+                "norm club.x {\n    oblige club.member to pay(by, room) after enter(by, room) within 2 ticks else {\n        let r = pay(by, room)\n    }\n}\n\ndocs {\n    D.\n}",
+                "a sanction may not call the action `pay`",
+            ),
+            (
+                "norm club.x {\n    prohibit club.member to enter(by, room) overrides club.y\n}\n\ndocs {\n    D.\n}\n\nnorm club.y {\n    permit club.member to enter(by, room) overrides club.x\n}\n\ndocs {\n    D.\n}",
+                "through a cycle",
+            ),
+            (
+                "norm club.x {\n    prohibit club.member to enter(by, room) overrides club.y\n}\n\ndocs {\n    D.\n}\n\nnorm club.y {\n    permit club.member to pay(by, room)\n}\n\ndocs {\n    D.\n}",
+                "both must govern the same action",
+            ),
+            (
+                "norm club.x {\n    permit spirit to use world.teleport.v1\n}\n\ndocs {\n    D.\n}",
+                "`world.teleport.v1` is not a world ABI family",
+            ),
+            (
+                "norm club.x {\n    permit spirit to use world.time.v1\n}\n\ndocs {\n    D.\n}\n\nnorm club.y {\n    permit spirit to use world.render.v1\n}\n\ndocs {\n    D.\n}",
+                "one norm per module may",
+            ),
+            (
+                "norm club.x {\n    permit spirit to use world.time.v1 valid from 20 until 10\n}\n\ndocs {\n    D.\n}",
+                "is empty",
+            ),
+        ];
+        for (norm, want) in cases {
+            let e = compile_err(&world(norm, ""));
+            assert!(!e.is_empty(), "accepted:\n{norm}");
+            assert!(e.contains(want), "{norm}\n→ {e}");
+        }
+    }
+
+    #[test]
+    fn the_compilers_names_are_reserved_and_props_still_compile() {
+        let src = world(PAY, "") + "\nfun dol_ob_scan(t: i64) -> i64 {\n    return t\n}\n";
+        assert!(compile_err(&src).contains("`dol_ob_scan`: this name belongs to the compiler"));
+        // a decided prop's helper (`dol_decide_…`) is not one of them
+        let src = world(PAY, "")
+            + "\nfun small(x: i64) -> prop {\n    x < 10\n}\n\nfun is_small(x: i64) -> bool {\n    return decide(small(x))\n}\n";
+        compile(&src);
+    }
+
+    #[test]
+    fn a_world_with_norms_must_begin_and_check_its_ticks() {
+        let src = world(PAY, "").replace("    begin_tick(T)\n", "");
+        assert!(compile_err(&src).contains("calls `begin_tick(tick)`"));
+        let src = world(PAY, "").replace("    check_rules(T)\n", "");
+        assert!(compile_err(&src).contains("calls `check_rules(tick)`"));
+    }
+
+    #[test]
+    fn roles_and_actions_are_typed() {
+        for (decl, want) in [
+            (
+                "role club.odd(a: i64) {\n    holds { a + 1 }\n}\n\ndocs {\n    D.\n}",
+                "holds",
+            ),
+            (
+                "role club.odd(a: i32) {\n    holds { a == 1 }\n}\n\ndocs {\n    D.\n}",
+                "is an i64 id",
+            ),
+            (
+                "norm club.x {\n    prohibit club.member to enter(by, room) when { room }\n}\n\ndocs {\n    D.\n}",
+                "when",
+            ),
+        ] {
+            let e = compile_err(&world(decl, ""));
+            assert!(e.contains(want), "{decl}\n→ {e}");
+        }
+        let e = compile_err(&world("", "").replace(
+            "action pay(by: i64, room: i64)",
+            "action pay(by: i64, room: bool)",
+        ));
+        assert!(e.contains("parameter `room` must be i64"), "{e}");
+        let e = compile_err(&world("", "").replace(
+            "action pay(by: i64, room: i64) {",
+            "action pay(by: i64, room: i64) -> i64 {",
+        ));
+        assert!(e.contains("declares a result"), "{e}");
+    }
+
+    #[test]
+    fn role_action_and_norm_stay_usable_as_names() {
+        let src = "fun norm(role: i64) -> i64 {\n    let action = role + 1\n    return action\n}\n";
+        let (wasm, _) = compile(src);
+        let engine = Engine::default();
+        let module = Module::new(&engine, &wasm).unwrap();
+        let mut store = Store::new(&engine, ());
+        let inst = Instance::new(&mut store, &module, &[]).unwrap();
+        let f = inst.get_typed_func::<i64, i64>(&mut store, "norm").unwrap();
+        assert_eq!(f.call(&mut store, 41).unwrap(), 42);
+    }
+}

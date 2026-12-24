@@ -560,3 +560,58 @@ fn world_core_declares_state_hash_ptr_and_optional_world_id_ptr() {
         assert_ne!(t.str("name"), "world_id_ptr");
     }
 }
+
+// ---------------------------------------------------------------------------
+// RFC 0008 §9: world ABI function indices are append-only
+// ---------------------------------------------------------------------------
+
+/// A `norm_refusal` event names the refused host call by its position in
+/// `[[world_v1.functions]]` (RFC 0008 §8, §9). Those positions are now part
+/// of the event format: a new function goes at the end, and no entry moves.
+/// Extend this table at the end; never edit a row.
+const WORLD_V1_FUNCTION_INDEX: [(u32, &str); 17] = [
+    (0, "host_capability_query"),
+    (1, "host_rule_check"),
+    (2, "host_time_monotonic_us"),
+    (3, "host_input_poll"),
+    (4, "host_pointer_lock"),
+    (5, "host_surface_info"),
+    (6, "host_gpu_create_mesh"),
+    (7, "host_gpu_create_texture"),
+    (8, "host_gpu_create_material"),
+    (9, "host_gpu_destroy"),
+    (10, "host_gpu_submit"),
+    (11, "host_physics_move_character"),
+    (12, "host_physics_raycast"),
+    (13, "host_asset_request"),
+    (14, "host_asset_poll"),
+    (15, "host_world_fetch"),
+    (16, "host_crypto_verify"),
+];
+
+#[test]
+fn world_v1_function_indices_are_pinned_for_norm_refusals() {
+    let fns = &doc().arrays["world_v1.functions"];
+    assert!(
+        fns.len() >= WORLD_V1_FUNCTION_INDEX.len(),
+        "a world ABI function was removed: indices are append-only (RFC 0008 §9)"
+    );
+    for (index, name) in WORLD_V1_FUNCTION_INDEX {
+        assert_eq!(
+            fns[index as usize].str("name"),
+            name,
+            "function index {index} moved: append new functions at the end (RFC 0008 §9)"
+        );
+    }
+}
+
+/// The families a `permit spirit to use …` norm may name are the file's.
+#[test]
+fn norm_host_grants_name_the_abi_families() {
+    let doc = doc();
+    let names: Vec<&str> = doc.arrays["world_v1.families"]
+        .iter()
+        .map(|t| t.str("name"))
+        .collect();
+    assert_eq!(names, metadol::wasm::WORLD_FAMILIES);
+}

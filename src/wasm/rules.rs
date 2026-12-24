@@ -30,8 +30,9 @@ pub const RULE_LOG_RECORDS: u32 = 16_384;
 pub const RULE_LOG_PAGES: u32 = 16;
 
 /// Names the prelude defines; a world that calls `check_rules` may not.
-const PRELUDE_NAMES: [&str; 6] = [
+const PRELUDE_NAMES: [&str; 7] = [
     "check_rules",
+    "begin_tick",
     "input_log_ptr",
     "input_log_len",
     "vcil_record_event",
@@ -54,10 +55,21 @@ pub(crate) struct Desugared {
 /// called, the prelude. Checks that could trap, loop or write are errors.
 pub(crate) fn desugar(decls: &mut Vec<Declaration>) -> Result<Desugared, WasmError> {
     let mut out = Desugared::default();
-    let calls_check_rules = decls.iter().any(|d| match d {
-        Declaration::Function(f) => f.body.iter().any(|s| stmt_calls(s, "check_rules")),
-        _ => false,
-    });
+    let calls = |name: &str| {
+        decls.iter().any(|d| match d {
+            Declaration::Function(f) => f.body.iter().any(|s| stmt_calls(s, name)),
+            _ => false,
+        })
+    };
+    let calls_check_rules = calls("check_rules");
+    // `begin_tick(tick)` (RFC 0008 §5) writes the tick's input record before
+    // its actions; the deontic desugaring requires it when there are norms.
+    let calls_begin_tick = calls("begin_tick");
+    if calls_begin_tick && !calls_check_rules {
+        return Err(WasmError::new(
+            "a world that calls `begin_tick(tick)` also calls `check_rules(tick)` after the tick's actions",
+        ));
+    }
 
     // Checked rules, by export name (BTreeMap: byte order = rule index).
     let mut rules: BTreeMap<String, Vec<Expr>> = BTreeMap::new();
@@ -124,7 +136,14 @@ pub(crate) fn desugar(decls: &mut Vec<Declaration>) -> Result<Desugared, WasmErr
     }
     if calls_check_rules {
         out.prelude = true;
-        src.push_str(&prelude(vis, rules.len(), !funcs_has_import(decls)));
+        let scan = funcs.contains_key("dol_ob_scan");
+        src.push_str(&prelude(
+            vis,
+            rules.len(),
+            !funcs_has_import(decls),
+            calls_begin_tick,
+            scan,
+        ));
     }
     let generated = crate::parse_file_all(&src)
         .map_err(|e| WasmError::new(format!("internal: rule prelude does not parse: {e}")))?;
@@ -163,7 +182,12 @@ fn funcs_has_import(decls: &[Declaration]) -> bool {
 /// The `check_rules` prelude for `n` rules. Log layout: VCIL v3, header
 /// 48 bytes, 32-byte records; `dol_vcil_tick` holds the tick of the last
 /// input record (events before the first have tick 0).
-fn prelude(vis: &str, n: usize, import: bool) -> String {
+///
+/// With `begin_tick`, the world writes each tick's input record when the
+/// tick starts and `check_rules` writes it only if `begin_tick` did not;
+/// `scan` makes `check_rules` find missed obligations (RFC 0008 §5) before
+/// it runs the rule checks, so the checks see the sanctions' effects.
+fn prelude(vis: &str, n: usize, import: bool, begin_tick: bool, scan: bool) -> String {
     let bytes = 48 + 32 * RULE_LOG_RECORDS;
     let cap = RULE_LOG_RECORDS;
     let mut checks = String::new();
@@ -176,6 +200,34 @@ fn prelude(vis: &str, n: usize, import: bool) -> String {
         "sex fun host_rule_check(rule_index: i32) -> i32\n\n"
     } else {
         ""
+    };
+    let tick_start = if begin_tick {
+        let scan = if scan { "    dol_ob_scan(tick)\n" } else { "" };
+        format!(
+            r#"sex fun begin_tick(tick: i64) {{
+    mem_store_i64(mem_static("dol_vcil_tick", 8, 8), tick)
+    if tick != 0 {{
+        dol_vcil_push(tick, 0, 0, 0, 0, 0, 0)
+    }}
+}}
+
+sex fun check_rules(tick: i64) {{
+    if mem_load_i64(mem_static("dol_vcil_tick", 8, 8)) != tick {{
+        begin_tick(tick)
+    }}
+{scan}{checks}}}
+"#
+        )
+    } else {
+        format!(
+            r#"sex fun check_rules(tick: i64) {{
+    mem_store_i64(mem_static("dol_vcil_tick", 8, 8), tick)
+    if tick != 0 {{
+        dol_vcil_push(tick, 0, 0, 0, 0, 0, 0)
+    }}
+{checks}}}
+"#
+        )
     };
     format!(
         r#"{import}fun dol_vcil_base() -> i64 {{
@@ -209,13 +261,7 @@ fun dol_vcil_push(tick: i64, kind: i64, aux: i64, subject: i64, v0: i64, v1: i64
     return 0
 }}
 
-sex fun check_rules(tick: i64) {{
-    mem_store_i64(mem_static("dol_vcil_tick", 8, 8), tick)
-    if tick != 0 {{
-        dol_vcil_push(tick, 0, 0, 0, 0, 0, 0)
-    }}
-{checks}}}
-
+{tick_start}
 {vis}fun input_log_ptr() -> i32 {{
     return dol_vcil_base()
 }}
@@ -257,7 +303,7 @@ sex fun check_rules(tick: i64) {{
 }
 
 /// Whether a statement calls `name` anywhere.
-fn stmt_calls(s: &Stmt, name: &str) -> bool {
+pub(super) fn stmt_calls(s: &Stmt, name: &str) -> bool {
     match s {
         Stmt::Let { value, .. } => expr_calls(value, name),
         Stmt::Assign { target, value } => expr_calls(target, name) || expr_calls(value, name),
@@ -315,7 +361,7 @@ const MAP_READS: [&str; 3] = ["contains_key", "get_or", "len"];
 /// RFC 0007 §4: a check is a read-only expression that runs in bounded
 /// time and cannot trap. `ok` caches functions already accepted; `stack`
 /// detects recursion; `locals` are the names a function body may assign.
-fn check_expr(
+pub(super) fn check_expr(
     e: &Expr,
     funcs: &HashMap<&str, &FunctionDecl>,
     ok: &mut HashSet<String>,
@@ -385,6 +431,14 @@ fn check_expr(
                 Expr::Identifier(name)
                     if BitIntrinsic::from_name(name).is_some()
                         || FloatIntrinsic::from_name(name).is_some() =>
+                {
+                    Ok(())
+                }
+                // `M.get_or(k, d)` lexes as one qualified name.
+                Expr::Identifier(name)
+                    if name
+                        .rsplit_once('.')
+                        .is_some_and(|(_, m)| MAP_READS.contains(&m)) =>
                 {
                     Ok(())
                 }

@@ -274,6 +274,14 @@ impl RustCodegen {
             Declaration::Function(func) => self.generate_toplevel_function(func),
             Declaration::Const(c) => self.generate_const(c),
             Declaration::SexVar(v) => self.generate_sex_var(v),
+            Declaration::Role(_) | Declaration::Action(_) | Declaration::Norm(_) => {
+                let mut output = self.format_doc_comment(decl.exegesis());
+                output.push_str(&format!(
+                    "// `{}`: roles, actions and norms are enforced only in WASM worlds (RFC 0008)\n",
+                    decl.name()
+                ));
+                output
+            }
         }
     }
 

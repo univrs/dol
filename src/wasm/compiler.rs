@@ -1459,12 +1459,22 @@ impl WasmCompiler {
         // `prop` is erased; `decide(p)` becomes its decision procedure.
         crate::wasm::props::desugar(&mut declarations)?;
 
+        // Deontic norms (RFC 0008): roles, action wrappers, the obligation
+        // table and the host capability manifest. Runs before the rules
+        // desugaring, whose prelude (`check_rules`, `begin_tick`, the log)
+        // the generated code uses.
+        let norms = crate::wasm::deontic::desugar(&mut declarations)?;
+        self.warnings.extend(norms.warnings.iter().cloned());
+
         // Executable rules (RFC 0007): `dol_rule.*` exports and, for a world
         // that calls `check_rules`, the prelude and its VCIL v3 log.
-        let rules = crate::wasm::rules::desugar(&mut declarations)?;
+        let mut rules = crate::wasm::rules::desugar(&mut declarations)?;
         self.warnings.extend(rules.warnings.iter().cloned());
+        rules.exports.extend(norms.exports);
         let memory_pages = if rules.prelude {
-            self.memory_pages.max(crate::wasm::rules::RULE_LOG_PAGES)
+            self.memory_pages
+                .max(crate::wasm::rules::RULE_LOG_PAGES)
+                .max(norms.min_pages)
         } else {
             self.memory_pages
         };
@@ -2239,6 +2249,15 @@ impl WasmCompiler {
                 string_pool.get_data().iter().copied(),
             );
             wasm_module.section(&data);
+        }
+
+        // The host capability manifest (RFC 0008 §7), inside the module
+        // bytes and so inside the signed package hash.
+        if let Some(manifest) = &norms.capabilities {
+            wasm_module.section(&wasm_encoder::CustomSection {
+                name: crate::wasm::deontic::CAPABILITIES_SECTION.into(),
+                data: manifest.as_slice().into(),
+            });
         }
 
         validate_module(wasm_module.finish()).map_err(|e| self.explain_fallback(e))

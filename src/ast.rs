@@ -326,6 +326,16 @@ pub enum Declaration {
 
     /// A SEX mutable variable declaration.
     SexVar(VarDecl),
+
+    /// A role: a predicate over an actor id (RFC 0008).
+    Role(Role),
+
+    /// An action: a `sex fun` whose calls norms check (RFC 0008). Its
+    /// first parameter is the actor.
+    Action(Box<FunctionDecl>),
+
+    /// A norm: permit, prohibit or oblige (RFC 0008).
+    Norm(Norm),
 }
 
 impl Declaration {
@@ -340,6 +350,9 @@ impl Declaration {
             Declaration::Function(f) => &f.name,
             Declaration::Const(c) => &c.name,
             Declaration::SexVar(v) => &v.name,
+            Declaration::Role(r) => &r.name,
+            Declaration::Action(f) => &f.name,
+            Declaration::Norm(n) => &n.name,
         }
     }
 
@@ -353,6 +366,8 @@ impl Declaration {
                 | Declaration::Constraint(_)
                 | Declaration::System(_)
                 | Declaration::Evolution(_)
+                | Declaration::Role(_)
+                | Declaration::Norm(_)
         )
     }
 
@@ -364,7 +379,9 @@ impl Declaration {
             Declaration::Constraint(c) => &c.exegesis,
             Declaration::System(s) => &s.exegesis,
             Declaration::Evolution(e) => &e.exegesis,
-            Declaration::Function(f) => &f.exegesis,
+            Declaration::Function(f) | Declaration::Action(f) => &f.exegesis,
+            Declaration::Role(r) => &r.exegesis,
+            Declaration::Norm(n) => &n.exegesis,
             Declaration::Const(_) | Declaration::SexVar(_) => "", // Constants and SexVars don't have exegesis
         }
     }
@@ -380,6 +397,9 @@ impl Declaration {
             Declaration::Function(f) => f.span,
             Declaration::Const(c) => c.span,
             Declaration::SexVar(v) => v.span,
+            Declaration::Role(r) => r.span,
+            Declaration::Action(f) => f.span,
+            Declaration::Norm(n) => n.span,
         }
     }
 
@@ -393,7 +413,11 @@ impl Declaration {
             Declaration::Function(f) => f.visibility,
             Declaration::Const(c) => c.visibility,
             // Evolutions and SexVars don't have explicit visibility (internal by default)
-            Declaration::Evolution(_) | Declaration::SexVar(_) => Visibility::Private,
+            Declaration::Action(f) => f.visibility,
+            Declaration::Evolution(_)
+            | Declaration::SexVar(_)
+            | Declaration::Role(_)
+            | Declaration::Norm(_) => Visibility::Private,
         }
     }
 
@@ -409,7 +433,10 @@ impl Declaration {
             | Declaration::Evolution(_)
             | Declaration::Function(_)
             | Declaration::Const(_)
-            | Declaration::SexVar(_) => return ids,
+            | Declaration::SexVar(_)
+            | Declaration::Role(_)
+            | Declaration::Action(_)
+            | Declaration::Norm(_) => return ids,
         };
 
         for stmt in statements {
@@ -680,6 +707,106 @@ pub struct Rule {
 /// Backward compatibility alias for Rule (v0.8.0)
 #[deprecated(since = "0.8.0", note = "Use `Rule` instead")]
 pub type Constraint = Rule;
+
+/// A role (RFC 0008 §4): a predicate over an actor id.
+///
+/// `role commons.herder(a: i64) { holds { HERDERS.contains_key(a) } }`
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub struct Role {
+    /// The fully qualified name.
+    pub name: String,
+    /// The actor parameter's name.
+    pub param: String,
+    /// The actor parameter's type (`i64`).
+    pub param_type: TypeExpr,
+    /// The `holds { … }` check: a read-only boolean expression (RFC 0007 §4).
+    pub check: Expr,
+    /// The mandatory docs.
+    pub exegesis: String,
+    /// Source location.
+    pub span: Span,
+}
+
+/// An action named in a norm, its parameters bound by position (RFC 0008 §4).
+///
+/// `graze(by, plot, head)`: each name is a new binding.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub struct ActionRef {
+    /// The action's name.
+    pub action: String,
+    /// One binding per parameter of the action, by position.
+    pub bindings: Vec<String>,
+    /// Source location.
+    pub span: Span,
+}
+
+/// Whether a `permit`/`prohibit` norm allows or forbids its action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum Modality {
+    /// `permit`: matters only by overriding a prohibition (RFC 0008 §5).
+    Permit,
+    /// `prohibit`: the action is refused when the norm applies and remains.
+    Prohibit,
+}
+
+/// The single clause of a norm (RFC 0008 §4).
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum NormClause {
+    /// `permit|prohibit <role> to <action>(…) [when { … }]`.
+    Deontic {
+        /// Permit or prohibit.
+        modality: Modality,
+        /// The role the norm addresses.
+        role: String,
+        /// The action and its bindings.
+        action: ActionRef,
+        /// The condition, over the bindings and world state; none = true.
+        when: Option<Expr>,
+    },
+    /// `oblige <role> to <action>(…) after <action>(…) within N ticks [else { … }]`.
+    Oblige {
+        /// The role the norm addresses.
+        role: String,
+        /// The action the role must take.
+        required: ActionRef,
+        /// The action that creates the obligation.
+        trigger: ActionRef,
+        /// Ticks after the trigger by which the action is due.
+        within: u64,
+        /// The sanction run when the obligation is missed.
+        sanction: Option<Vec<Stmt>>,
+    },
+    /// `permit spirit to use <family>, … [fuel N] [valid from N until N]`:
+    /// the module's host capability manifest (RFC 0008 §7).
+    Host {
+        /// World ABI families, e.g. `world.time.v1`.
+        families: Vec<String>,
+        /// `fuel_max`, if given.
+        fuel: Option<u64>,
+        /// `(nbf, exp)` in Unix seconds, if given.
+        window: Option<(u64, u64)>,
+    },
+}
+
+/// A norm (RFC 0008): one clause, the norms it overrides, and its docs.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub struct Norm {
+    /// The fully qualified name.
+    pub name: String,
+    /// The norm's clause.
+    pub clause: NormClause,
+    /// Norms this one removes when both apply (RFC 0008 §6).
+    pub overrides: Vec<String>,
+    /// The mandatory docs.
+    pub exegesis: String,
+    /// Source location.
+    pub span: Span,
+}
 
 /// A system declaration for top-level composition.
 ///

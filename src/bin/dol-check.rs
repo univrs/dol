@@ -447,6 +447,9 @@ fn check_declaration(
         Declaration::Function(_) => "function",
         Declaration::Const(_) => "const",
         Declaration::SexVar(_) => "sex_var",
+        Declaration::Role(_) => "role",
+        Declaration::Action(_) => "action",
+        Declaration::Norm(_) => "norm",
     };
 
     DeclarationInfo {

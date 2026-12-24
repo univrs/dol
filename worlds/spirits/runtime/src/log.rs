@@ -38,16 +38,23 @@
 //!   0  u64     tick           the committed tick it belongs to
 //!   8  u16     kind           0x8001 rule_violation, 0x8002 rule_failure,
 //!                             0x8003 norm_refusal, 0x8004 obligation_missed,
-//!                             0x8005 observable
+//!                             0x8005 observable, 0x8006 action_refused,
+//!                             0x8007 sanction_applied
 //!  10  u16     aux            rule_failure: 1 trap, 2 out of fuel, 3 bad
 //!                             return value; norm_refusal: status code;
-//!                             else 0
+//!                             obligation_missed: 0, or 1 when the
+//!                             obligation table was full; else 0
 //!  12  u32     subject        rule_*: index of the rule among the module's
 //!                             `dol_rule.` exports in byte order of their
-//!                             names; norm_*: world ABI function index;
+//!                             names; norm_refusal: world ABI function index;
+//!                             obligation_missed, action_refused,
+//!                             sanction_applied: norm index (RFC 0008 §8);
 //!                             observable: an id the Spirit chooses
 //!  16  u32     reserved = 0
-//!  20  i32[3]  value          observable payload; else 0
+//!  20  i32[3]  value          observable: payload; obligation_missed and
+//!                             sanction_applied: actor low, actor high, due
+//!                             tick low; action_refused: actor low, actor
+//!                             high, action index; else 0
 //! ```
 //!
 //! Every record maps to kernel inputs with player [`PLAYER`] and sequence 0
@@ -76,6 +83,10 @@ pub const EVENT_NORM_REFUSAL: u16 = 0x8003;
 pub const EVENT_OBLIGATION_MISSED: u16 = 0x8004;
 /// v3 event: a value the Spirit observes, with an id of its choosing.
 pub const EVENT_OBSERVABLE: u16 = 0x8005;
+/// v3 event: a norm refused a model action (RFC 0008 §8).
+pub const EVENT_ACTION_REFUSED: u16 = 0x8006;
+/// v3 event: a missed obligation's sanction ran (RFC 0008 §8).
+pub const EVENT_SANCTION_APPLIED: u16 = 0x8007;
 /// Header size.
 pub const HEADER_BYTES: usize = 48;
 /// Record size.
@@ -202,13 +213,21 @@ impl LogRecord {
             let aux_ok = match self.kind {
                 EVENT_RULE_FAILURE => (1..=3).contains(&self.aux),
                 EVENT_NORM_REFUSAL => true,
+                EVENT_OBLIGATION_MISSED => self.aux <= 1,
                 _ => self.aux == 0,
             };
+            let carries_values = matches!(
+                self.kind,
+                EVENT_OBSERVABLE
+                    | EVENT_OBLIGATION_MISSED
+                    | EVENT_ACTION_REFUSED
+                    | EVENT_SANCTION_APPLIED
+            );
             return version >= VERSION_3
-                && (EVENT_RULE_VIOLATION..=EVENT_OBSERVABLE).contains(&self.kind)
+                && (EVENT_RULE_VIOLATION..=EVENT_SANCTION_APPLIED).contains(&self.kind)
                 && aux_ok
                 && self.entity.generation == 0
-                && (self.kind == EVENT_OBSERVABLE || self.vector == [0; 3]);
+                && (carries_values || self.vector == [0; 3]);
         }
         let max_kind = if version == VERSION_1 {
             KIND_SET_VELOCITY
@@ -555,7 +574,7 @@ mod tests {
         };
         let bad = Err(LogError::Record { index: 1 });
         // Unknown event kind.
-        assert_eq!(edit(&|b| b[at(1) + 8] = 0x06), bad);
+        assert_eq!(edit(&|b| b[at(1) + 8] = 0x08), bad);
         // rule_failure reason outside 1..=3.
         assert_eq!(edit(&|b| b[at(1) + 10] = 0), bad);
         assert_eq!(edit(&|b| b[at(1) + 10] = 4), bad);
@@ -572,6 +591,44 @@ mod tests {
         // Events do not count toward consecutive ticks: 1, event, 2 is fine,
         // and an input gap is still a gap.
         assert_eq!(edit(&|b| b[at(2)] = 3), Err(LogError::Record { index: 2 }));
+    }
+
+    /// RFC 0008 §8: the norm events a world writes carry values, and
+    /// obligation_missed allows aux 1 (the table was full).
+    #[test]
+    fn v3_norm_events_carry_their_values() {
+        let id = WorldId([3; 32]);
+        let mut log = InputLog::new(VERSION_3, id);
+        log.push(&LogRecord::none(1));
+        for (kind, aux) in [
+            (EVENT_ACTION_REFUSED, 0),
+            (EVENT_OBLIGATION_MISSED, 0),
+            (EVENT_OBLIGATION_MISSED, 1),
+            (EVENT_SANCTION_APPLIED, 0),
+        ] {
+            log.push_event(&ev(1, kind, aux, 2, [3, 0, 14])).unwrap();
+        }
+        let decoded = decode(log.bytes()).expect("valid v3 log");
+        assert_eq!(decoded.records.len(), 1);
+        assert_eq!(decoded.events.len(), 4);
+        assert!(decoded.events.iter().all(|e| e.vector == [3, 0, 14]));
+        for (kind, aux) in [
+            (EVENT_OBLIGATION_MISSED, 2),
+            (EVENT_ACTION_REFUSED, 1),
+            (EVENT_SANCTION_APPLIED, 1),
+            (EVENT_RULE_VIOLATION, 0),
+        ] {
+            let vector = if kind == EVENT_RULE_VIOLATION {
+                [1, 0, 0]
+            } else {
+                [0; 3]
+            };
+            assert_eq!(
+                log.push_event(&ev(1, kind, aux, 0, vector)),
+                Err(EventError::Invalid),
+                "{kind:#x} aux {aux}"
+            );
+        }
     }
 
     #[test]

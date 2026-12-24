@@ -165,8 +165,25 @@ fn walk_declaration<V: Visitor + ?Sized>(v: &mut V, decl: &Declaration) {
         Declaration::Constraint(c) => v.visit_constraint(c),
         Declaration::System(sys) => v.visit_system(sys),
         Declaration::Evolution(evo) => v.visit_evolution(evo),
-        Declaration::Function(func) => v.visit_function_decl(func),
+        Declaration::Function(func) | Declaration::Action(func) => v.visit_function_decl(func),
+        Declaration::Role(r) => v.visit_expr(&r.check),
+        Declaration::Norm(n) => walk_norm(v, n),
         Declaration::Const(_) | Declaration::SexVar(_) => {} // Constants and SexVars don't need walking
+    }
+}
+
+fn walk_norm<V: Visitor + ?Sized>(v: &mut V, n: &crate::ast::Norm) {
+    match &n.clause {
+        crate::ast::NormClause::Deontic { when: Some(e), .. } => v.visit_expr(e),
+        crate::ast::NormClause::Oblige {
+            sanction: Some(stmts),
+            ..
+        } => {
+            for s in stmts {
+                v.visit_stmt(s);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -382,7 +399,20 @@ fn walk_declaration_mut<V: MutVisitor + ?Sized>(v: &mut V, decl: &mut Declaratio
         Declaration::Constraint(c) => v.visit_constraint(c),
         Declaration::System(sys) => v.visit_system(sys),
         Declaration::Evolution(evo) => v.visit_evolution(evo),
-        Declaration::Function(func) => v.visit_function_decl(func),
+        Declaration::Function(func) | Declaration::Action(func) => v.visit_function_decl(func),
+        Declaration::Role(r) => v.visit_expr(&mut r.check),
+        Declaration::Norm(n) => match &mut n.clause {
+            crate::ast::NormClause::Deontic { when: Some(e), .. } => v.visit_expr(e),
+            crate::ast::NormClause::Oblige {
+                sanction: Some(stmts),
+                ..
+            } => {
+                for s in stmts {
+                    v.visit_stmt(s);
+                }
+            }
+            _ => {}
+        },
         Declaration::Const(_) | Declaration::SexVar(_) => {} // Constants and SexVars don't need walking
     }
 }

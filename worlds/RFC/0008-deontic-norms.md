@@ -1,6 +1,6 @@
 # RFC 0008: Deontic norms
 
-Version 0.1.1 · Draft · 2026-12-24 (0.1.1: VM-side review for V4) · Roadmap steps L5 (dol) and V4 (vudo) · Builds on RFC 0003 (0.2.2), RFC 0005 (0.1.4) §9, RFC 0007 (0.1.1)
+Version 0.1.2 · Accepted · 2026-12-24 (0.1.1: VM-side review for V4; 0.1.2: accepted, and §13 records L5 as built) · Roadmap steps L5 (dol) and V4 (vudo) · Builds on RFC 0003 (0.2.2), RFC 0005 (0.1.4) §9, RFC 0007 (0.1.1)
 
 ## 1. Summary
 
@@ -333,3 +333,45 @@ runtime events are the first evidence.
 4. **Ticks and wall-clock time.** Model deadlines are ticks; the host
    window `[nbf, exp]` is wall-clock time, because a host enforces it
    before any tick exists, and only when a live run starts (§9).
+
+## 13. As built (L5 in dol, 0.1.2)
+
+L5 implements §4–§8 in `src/wasm/deontic.rs`; `worlds/spirits/commons-grazing/`
+is the §11 world. Where the text above left a choice open, the build
+decided:
+
+1. **`begin_tick(tick)`.** An event must follow its tick's input record
+   (VCIL v3), so an action needs the input record written before it runs.
+   A world with permit, prohibit or oblige norms calls the built-in
+   `begin_tick(tick)` at the start of each tick and `check_rules(tick)`
+   after its actions; either missing is a compile error. `check_rules`
+   writes the input record only if `begin_tick` did not, then finds missed
+   obligations, then runs the rule checks, so the checks see the
+   sanctions' effects. A world commits after `check_rules`.
+2. **Parameters.** Every parameter of an action is an `i64`, the first
+   being the actor. An obligation stores its trigger's arguments, at most
+   five.
+3. **Discharge.** Within one call, obligations are discharged before new
+   ones are created, so a call never discharges what it creates. Only an
+   obligation not yet past due (`due >= tick`) can be discharged: acting
+   late does not erase a miss. The required action's actor must be named
+   as the trigger's actor (`report(by) after graze(by, …)`); otherwise it
+   is a compile error.
+4. **Scope.** A sanction sees the trigger's bindings only: a name that
+   only the required action binds has no value when the obligation is
+   missed.
+5. **Overrides** relate a permit or prohibit norm to another on the same
+   action; anything else (an obligation, a host grant, another action) is
+   a compile error.
+6. **Indices.** The norm index counts every norm, the host grant included.
+   Roles are exported as `dol_role.<name>(a: i64) -> i32`.
+7. **The §6.3 warning** comes from the compiler (`dol compile`);
+   `dol-check` does not run the norm analysis yet.
+8. **Maps in globals** do not compile to WASM yet, so the commons world
+   keeps its state in plain globals read through pure functions; §1's
+   example waits on that.
+9. **`vcil_record_event`** in a DOL world still accepts kinds
+   0x8001–0x8005 only: the VM records `norm_refusal` through it, and the
+   world writes 0x8004, 0x8006 and 0x8007 itself. The Spirit runtime's
+   decoder accepts §8's fields; `cube.wasm` and `orrery.wasm`, which link
+   it, were rebuilt.

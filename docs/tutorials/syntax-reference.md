@@ -280,6 +280,72 @@ docs; nothing else. A world runs every check after each committed tick and logs 
 one as a rule-violation event. A rule with no check is an error, because it would compile
 to nothing: put its sentence in a `docs` block instead.
 
+### `role`, `action` and `norm` (RFC 0008)
+
+```dol
+sex var PLOT: i64 = 0
+const QUOTA: i64 = 40
+sex var FINES: i64 = 0
+
+role commons.herder(a: i64) {
+    holds { a >= 1 && a <= 3 }
+}
+
+docs {
+    A herder keeps cattle on the commons.
+}
+
+action graze(by: i64, head: i64) {
+    PLOT = PLOT + head
+}
+
+action report(by: i64) {
+}
+
+norm commons.quota {
+    prohibit commons.herder to graze(by, head) when { PLOT + head > QUOTA }
+}
+
+docs {
+    The plot never carries more than the quota.
+}
+
+norm commons.report_grazing {
+    oblige commons.herder to report(by) after graze(by, head) within 10 ticks else {
+        FINES = FINES + 1
+    }
+}
+
+docs {
+    A herder reports each grazing within ten ticks, or is fined.
+}
+
+norm commons.host {
+    permit spirit to use world.time.v1 fuel 50_000_000
+}
+
+docs {
+    The world needs a clock and nothing else from its host.
+}
+```
+
+- A **role** is a read-only check over an actor id (an `i64`).
+- An **action** is a `sex fun` whose first parameter is the actor; all its parameters are
+  `i64`. Calling it runs the norm check first and returns `true` if it ran, `false` if a norm
+  refused it.
+- A **norm** holds one clause. `permit`/`prohibit <role> to <action>(…) [when { … }]`: a
+  prohibition that applies refuses the call and records an `action_refused` event; a
+  permission matters only through `overrides`, and where a permission and a prohibition both
+  apply without one overriding the other, the prohibition wins (the compiler warns).
+  `oblige <role> to <action>(…) after <action>(…) within N ticks [else { … }]`: the first
+  action creates an obligation, due N ticks later; the required action by the same actor,
+  with the same values for names both mention, discharges it; past its due tick it records
+  `obligation_missed`, then runs the sanction and records `sanction_applied`.
+  `permit spirit to use <family>, … [fuel N] [valid from N until N]` is the module's host
+  grant: the WASM custom section `dol.capabilities.v1`.
+- A world with norms calls `begin_tick(tick)` at the start of each tick, before its actions,
+  and `check_rules(tick)` after them. See `worlds/spirits/commons-grazing/`.
+
 ### `system`
 
 ```dol

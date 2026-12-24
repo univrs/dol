@@ -147,6 +147,10 @@ pub fn generate_rust(file: &DolFile, options: &CodegenOptions) -> Result<String,
                 // Constants are not part of the data model
                 continue;
             }
+            Declaration::Role(_) | Declaration::Action(_) | Declaration::Norm(_) => {
+                // Norms are enforced in the world, not in the data model
+                continue;
+            }
             Declaration::SexVar(_) => {
                 // Sex variables are not part of the data model
                 continue;

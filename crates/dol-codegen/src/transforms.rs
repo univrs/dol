@@ -42,6 +42,7 @@ pub trait Visitor {
             Declaration::Function(_) => Ok(()),
             Declaration::Const(_) => Ok(()),
             Declaration::SexVar(_) => Ok(()),
+            Declaration::Role(_) | Declaration::Action(_) | Declaration::Norm(_) => Ok(()),
         }
     }
 

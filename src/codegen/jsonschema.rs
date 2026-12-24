@@ -87,6 +87,9 @@ impl JsonSchemaCodegen {
                 Declaration::Function(f) => to_pascal_case(&f.name),
                 Declaration::Const(c) => to_pascal_case(&c.name),
                 Declaration::SexVar(v) => to_pascal_case(&v.name),
+                Declaration::Role(_) | Declaration::Action(_) | Declaration::Norm(_) => {
+                    to_pascal_case(decl.name())
+                }
             };
             let schema = generator.generate_declaration_inner(decl);
             defs.push(format!("    \"{}\": {}", name, schema));
@@ -114,6 +117,9 @@ impl JsonSchemaCodegen {
             Declaration::Function(f) => to_pascal_case(&f.name),
             Declaration::Const(c) => to_pascal_case(&c.name),
             Declaration::SexVar(v) => to_pascal_case(&v.name),
+            Declaration::Role(_) | Declaration::Action(_) | Declaration::Norm(_) => {
+                to_pascal_case(decl.name())
+            }
         };
 
         let inner = self.generate_declaration_inner(decl);
@@ -141,6 +147,20 @@ impl JsonSchemaCodegen {
             Declaration::Function(func) => self.generate_function(func),
             Declaration::Const(c) => self.generate_const(c),
             Declaration::SexVar(v) => self.generate_sex_var(v),
+            Declaration::Action(f) => self.generate_function(f),
+            Declaration::Role(_) | Declaration::Norm(_) => format!(
+                r#"{{
+    "type": "object",
+    "description": "{} {}, enforced in the world (RFC 0008)",
+    "properties": {{}}
+}}"#,
+                if matches!(decl, Declaration::Role(_)) {
+                    "Role"
+                } else {
+                    "Norm"
+                },
+                decl.name()
+            ),
         }
     }
 

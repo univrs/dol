@@ -332,6 +332,9 @@ fn decl_type(decl: &Declaration) -> &'static str {
         Declaration::Function(_) => "function",
         Declaration::Const(_) => "const",
         Declaration::SexVar(_) => "sex_var",
+        Declaration::Role(_) => "role",
+        Declaration::Action(_) => "action",
+        Declaration::Norm(_) => "norm",
     }
 }
 
@@ -576,6 +579,19 @@ fn print_declaration_summary(decl: &Declaration) {
         }
         Declaration::SexVar(v) => {
             println!("    {} sex var (mutable global)", v.name.dimmed());
+        }
+        Declaration::Role(r) => {
+            println!("    {} role over `{}`", r.name.dimmed(), r.param);
+        }
+        Declaration::Action(f) => {
+            println!(
+                "    {} action with {} params",
+                f.name.dimmed(),
+                f.params.len()
+            );
+        }
+        Declaration::Norm(n) => {
+            println!("    {} norm", n.name.dimmed());
         }
     }
 }

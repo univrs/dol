@@ -95,6 +95,7 @@ use std::fmt;
 
 pub mod alloc;
 pub mod compiler;
+pub(crate) mod deontic;
 #[cfg(feature = "wasm-compile")]
 pub(crate) mod hir_emit;
 #[cfg(feature = "wasm-compile")]
@@ -103,6 +104,8 @@ pub mod imports;
 pub mod layout;
 #[cfg(feature = "wasm-compile")]
 pub(crate) mod props;
+/// World ABI families a `permit spirit to use …` norm may name (RFC 0008 §7).
+pub use deontic::WORLD_FAMILIES;
 pub(crate) mod rules;
 pub mod runtime;
 

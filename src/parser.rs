@@ -759,9 +759,12 @@ impl<'a> Parser<'a> {
                 Declaration::Trait(d) => d.visibility = visibility,
                 Declaration::Constraint(d) => d.visibility = visibility,
                 Declaration::System(d) => d.visibility = visibility,
-                Declaration::Function(d) => d.visibility = visibility,
+                Declaration::Function(d) | Declaration::Action(d) => d.visibility = visibility,
                 Declaration::Const(d) => d.visibility = visibility,
-                Declaration::Evolution(_) | Declaration::SexVar(_) => {}
+                Declaration::Evolution(_)
+                | Declaration::SexVar(_)
+                | Declaration::Role(_)
+                | Declaration::Norm(_) => {}
             }
         }
         Ok(decl)
@@ -772,6 +775,18 @@ impl<'a> Parser<'a> {
         &mut self,
         collected_attributes: Vec<String>,
     ) -> Result<Declaration, ParseError> {
+        // RFC 0008: `role`, `action` and `norm` are keywords only here,
+        // before a name, so they stay usable as names elsewhere.
+        if self.current.kind == TokenKind::Identifier
+            && matches!(self.current.lexeme.as_str(), "role" | "action" | "norm")
+            && self.peek().kind == TokenKind::Identifier
+        {
+            return match self.current.lexeme.as_str() {
+                "role" => self.parse_role(),
+                "action" => self.parse_action(),
+                _ => self.parse_norm(),
+            };
+        }
         match self.current.kind {
             TokenKind::Gene | TokenKind::Gen => self.parse_gene(),
             // type is an alias for gene (v0.3.0)
@@ -870,6 +885,317 @@ impl<'a> Parser<'a> {
                 span: self.current.span,
             }),
         }
+    }
+
+    /// Whether the current token is the contextual keyword `word`.
+    fn at_word(&self, word: &str) -> bool {
+        self.current.kind == TokenKind::Identifier && self.current.lexeme == word
+    }
+
+    /// Consumes the contextual keyword `word`.
+    fn expect_word(&mut self, word: &str) -> Result<(), ParseError> {
+        if self.at_word(word) {
+            self.advance();
+            Ok(())
+        } else {
+            Err(ParseError::UnexpectedToken {
+                expected: format!("'{word}'"),
+                found: format!("'{}'", self.current.lexeme),
+                span: self.current.span,
+            })
+        }
+    }
+
+    /// Consumes a nonnegative integer literal (`10`, `50_000_000`).
+    fn expect_u64(&mut self) -> Result<u64, ParseError> {
+        let lexeme = self.current.lexeme.replace('_', "");
+        match lexeme.parse::<u64>() {
+            Ok(n) if self.current.kind == TokenKind::Identifier => {
+                self.advance();
+                Ok(n)
+            }
+            _ => Err(ParseError::UnexpectedToken {
+                expected: "a nonnegative integer".to_string(),
+                found: format!("'{}'", self.current.lexeme),
+                span: self.current.span,
+            }),
+        }
+    }
+
+    /// A declaration's docs: inside its braces (`inline`) or after them.
+    fn trailing_docs(&mut self, inline: Option<String>) -> Result<String, ParseError> {
+        if let Some(text) = inline {
+            Ok(text)
+        } else if self.current.kind == TokenKind::Exegesis || self.current.kind == TokenKind::Docs {
+            self.parse_exegesis()
+        } else {
+            Ok(String::new())
+        }
+    }
+
+    /// Parses `role name(a: i64) { holds { … } } docs { … }` (RFC 0008 §4).
+    fn parse_role(&mut self) -> Result<Declaration, ParseError> {
+        let start_span = self.current.span;
+        self.begin_declaration();
+        self.expect_word("role")?;
+        let name = self.expect_identifier()?;
+        self.expect(TokenKind::LeftParen)?;
+        let param = self.expect_identifier()?;
+        self.expect(TokenKind::Colon)?;
+        let param_type = self.parse_type()?;
+        if self.current.kind == TokenKind::Comma {
+            return Err(ParseError::InvalidStatement {
+                message: format!("role `{name}` takes one parameter, the actor"),
+                span: self.current.span,
+            });
+        }
+        self.expect(TokenKind::RightParen)?;
+        self.expect(TokenKind::LeftBrace)?;
+        let mut check = None;
+        let mut inline = None;
+        while self.current.kind != TokenKind::RightBrace && self.current.kind != TokenKind::Eof {
+            if self.at_word("holds") && self.peek().kind == TokenKind::LeftBrace {
+                let span = self.current.span;
+                self.advance();
+                self.expect(TokenKind::LeftBrace)?;
+                let e = self.parse_expr(0)?;
+                self.expect(TokenKind::RightBrace)?;
+                if check.replace(e).is_some() {
+                    return Err(ParseError::InvalidStatement {
+                        message: format!("role `{name}` has one `holds {{ … }}` check"),
+                        span,
+                    });
+                }
+                continue;
+            }
+            if let Some(text) = self.parse_inline_exegesis()? {
+                inline = Some(text);
+                continue;
+            }
+            return Err(ParseError::InvalidStatement {
+                message: format!("role `{name}` holds one `holds {{ … }}` check and docs"),
+                span: self.current.span,
+            });
+        }
+        self.expect(TokenKind::RightBrace)?;
+        let Some(check) = check else {
+            return Err(ParseError::InvalidStatement {
+                message: format!("role `{name}` needs a `holds {{ … }}` check over its actor"),
+                span: start_span,
+            });
+        };
+        let exegesis = self.trailing_docs(inline)?;
+        let span = start_span.merge(&self.previous.span);
+        self.end_declaration(span, self.previous.span.end);
+        Ok(Declaration::Role(Role {
+            name,
+            param,
+            param_type,
+            check,
+            exegesis,
+            span,
+        }))
+    }
+
+    /// Parses `action name(actor: i64, …) { … }` (RFC 0008 §4): a `sex fun`
+    /// whose calls the module's norms check.
+    fn parse_action(&mut self) -> Result<Declaration, ParseError> {
+        let start_span = self.current.span;
+        self.expect_word("action")?;
+        let mut f = self.parse_function_rest(start_span)?;
+        if f.return_type.is_some() {
+            return Err(ParseError::InvalidStatement {
+                message: format!(
+                    "action `{}` declares a result: an action returns whether it ran (bool); a result would need Option, which actions do not support yet (RFC 0008 §4)",
+                    f.name
+                ),
+                span: f.span,
+            });
+        }
+        if f.params.is_empty() {
+            return Err(ParseError::InvalidStatement {
+                message: format!(
+                    "action `{}` needs the actor as its first parameter (RFC 0008 §4)",
+                    f.name
+                ),
+                span: f.span,
+            });
+        }
+        if f.body.is_empty() && self.previous.kind != TokenKind::RightBrace {
+            return Err(ParseError::InvalidStatement {
+                message: format!("action `{}` needs a body", f.name),
+                span: f.span,
+            });
+        }
+        f.purity = Purity::Sex;
+        if self.current.kind == TokenKind::Exegesis || self.current.kind == TokenKind::Docs {
+            f.exegesis = self.parse_exegesis()?;
+        }
+        Ok(Declaration::Action(Box::new(f)))
+    }
+
+    /// `name(b1, b2, …)`: an action and a binding per parameter.
+    fn parse_action_ref(&mut self) -> Result<ActionRef, ParseError> {
+        let start = self.current.span;
+        let action = self.expect_identifier()?;
+        self.expect(TokenKind::LeftParen)?;
+        let mut bindings = Vec::new();
+        while self.current.kind != TokenKind::RightParen && self.current.kind != TokenKind::Eof {
+            let span = self.current.span;
+            let b = self.expect_identifier()?;
+            if b.contains('.') {
+                return Err(ParseError::InvalidStatement {
+                    message: format!("`{b}` is not a binding: name each parameter of `{action}` with a plain name"),
+                    span,
+                });
+            }
+            bindings.push(b);
+            if self.current.kind == TokenKind::Comma {
+                self.advance();
+            } else {
+                break;
+            }
+        }
+        self.expect(TokenKind::RightParen)?;
+        Ok(ActionRef {
+            action,
+            bindings,
+            span: start.merge(&self.previous.span),
+        })
+    }
+
+    /// Parses `norm name { <clause> [overrides n, …] } docs { … }` (RFC 0008 §4).
+    fn parse_norm(&mut self) -> Result<Declaration, ParseError> {
+        let start_span = self.current.span;
+        self.begin_declaration();
+        self.expect_word("norm")?;
+        let name = self.expect_identifier()?;
+        self.expect(TokenKind::LeftBrace)?;
+        let mut inline = self.parse_inline_exegesis()?;
+
+        let clause = if self.at_word("permit") && self.peek().kind == TokenKind::Spirit {
+            self.advance(); // permit
+            self.advance(); // spirit
+            self.expect_word("to")?;
+            self.expect(TokenKind::Use)?;
+            let mut families = vec![self.expect_identifier()?];
+            while self.current.kind == TokenKind::Comma {
+                self.advance();
+                families.push(self.expect_identifier()?);
+            }
+            let fuel = if self.at_word("fuel") {
+                self.advance();
+                Some(self.expect_u64()?)
+            } else {
+                None
+            };
+            let window = if self.at_word("valid") {
+                self.advance();
+                self.expect(TokenKind::From)?;
+                let nbf = self.expect_u64()?;
+                self.expect_word("until")?;
+                Some((nbf, self.expect_u64()?))
+            } else {
+                None
+            };
+            NormClause::Host {
+                families,
+                fuel,
+                window,
+            }
+        } else if self.at_word("permit") || self.at_word("prohibit") {
+            let modality = if self.at_word("permit") {
+                Modality::Permit
+            } else {
+                Modality::Prohibit
+            };
+            self.advance();
+            let role = self.expect_identifier()?;
+            self.expect_word("to")?;
+            let action = self.parse_action_ref()?;
+            let when = if self.current.kind == TokenKind::When {
+                self.advance();
+                self.expect(TokenKind::LeftBrace)?;
+                let e = self.parse_expr(0)?;
+                self.expect(TokenKind::RightBrace)?;
+                Some(e)
+            } else {
+                None
+            };
+            NormClause::Deontic {
+                modality,
+                role,
+                action,
+                when,
+            }
+        } else if self.at_word("oblige") {
+            self.advance();
+            let role = self.expect_identifier()?;
+            self.expect_word("to")?;
+            let required = self.parse_action_ref()?;
+            self.expect_word("after")?;
+            let trigger = self.parse_action_ref()?;
+            self.expect_word("within")?;
+            let within = self.expect_u64()?;
+            self.expect_word("ticks")?;
+            let sanction = if self.current.kind == TokenKind::Else {
+                self.advance();
+                self.expect(TokenKind::LeftBrace)?;
+                let mut stmts = Vec::new();
+                while self.current.kind != TokenKind::RightBrace
+                    && self.current.kind != TokenKind::Eof
+                {
+                    stmts.push(self.parse_stmt()?);
+                }
+                self.expect(TokenKind::RightBrace)?;
+                Some(stmts)
+            } else {
+                None
+            };
+            NormClause::Oblige {
+                role,
+                required,
+                trigger,
+                within,
+                sanction,
+            }
+        } else {
+            return Err(ParseError::UnexpectedToken {
+                expected: "'permit', 'prohibit' or 'oblige'".to_string(),
+                found: format!("'{}'", self.current.lexeme),
+                span: self.current.span,
+            });
+        };
+
+        let mut overrides = Vec::new();
+        if self.at_word("overrides") {
+            self.advance();
+            overrides.push(self.expect_identifier()?);
+            while self.current.kind == TokenKind::Comma {
+                self.advance();
+                overrides.push(self.expect_identifier()?);
+            }
+        }
+        if let Some(text) = self.parse_inline_exegesis()? {
+            inline = Some(text);
+        }
+        if self.current.kind != TokenKind::RightBrace {
+            return Err(ParseError::InvalidStatement {
+                message: format!("norm `{name}` holds one clause: separate norms keep precedence and events about one thing each"),
+                span: self.current.span,
+            });
+        }
+        self.expect(TokenKind::RightBrace)?;
+        let exegesis = self.trailing_docs(inline)?;
+        let span = start_span.merge(&self.previous.span);
+        self.end_declaration(span, self.previous.span.end);
+        Ok(Declaration::Norm(Norm {
+            name,
+            clause,
+            overrides,
+            exegesis,
+            span,
+        }))
     }
 
     /// Parses an optional visibility modifier.
@@ -4139,7 +4465,11 @@ impl<'a> Parser<'a> {
     fn parse_function_decl(&mut self) -> Result<FunctionDecl, ParseError> {
         let start_span = self.current.span;
         self.expect(TokenKind::Function)?;
+        self.parse_function_rest(start_span)
+    }
 
+    /// A function after its `fun` (or `action`) keyword.
+    fn parse_function_rest(&mut self, start_span: Span) -> Result<FunctionDecl, ParseError> {
         // Allow DOL keywords as function names (e.g., `fun test()`)
         let name = self.expect_identifier_or_keyword()?;
         let type_params = self.parse_type_params()?;

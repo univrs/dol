@@ -293,6 +293,9 @@ impl SpiritRepl {
             Declaration::Function(_) => "function",
             Declaration::Const(_) => "const",
             Declaration::SexVar(_) => "var",
+            Declaration::Role(_) => "role",
+            Declaration::Action(_) => "action",
+            Declaration::Norm(_) => "norm",
         };
 
         // Check if we're redefining
@@ -571,6 +574,9 @@ pub fun dolReplEval() -> {} {{
                     Declaration::Function(_) => "function",
                     Declaration::Const(_) => "const",
                     Declaration::SexVar(_) => "var",
+                    Declaration::Role(_) => "role",
+                    Declaration::Action(_) => "action",
+                    Declaration::Norm(_) => "norm",
                 };
                 self.context.add_declaration(decl.name(), kind);
                 self.declarations.push(decl.clone());
@@ -604,6 +610,9 @@ pub fun dolReplEval() -> {} {{
                         Declaration::Function(_) => "function",
                         Declaration::Const(_) => "const",
                         Declaration::SexVar(_) => "var",
+                        Declaration::Role(_) => "role",
+                        Declaration::Action(_) => "action",
+                        Declaration::Norm(_) => "norm",
                     };
                     self.context.add_declaration(decl.name(), kind);
                     self.declarations.push(decl.clone());
@@ -797,6 +806,9 @@ fn declaration_kind_name(decl: &Declaration) -> &'static str {
         Declaration::Function(_) => "fun",
         Declaration::Const(_) => "const",
         Declaration::SexVar(_) => "sex var",
+        Declaration::Role(_) => "role",
+        Declaration::Action(_) => "action",
+        Declaration::Norm(_) => "norm",
     }
 }
 

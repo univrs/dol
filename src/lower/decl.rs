@@ -223,6 +223,18 @@ impl LoweringContext {
                     decls: vec![],
                 })
             }
+            // Norms are enforced only by the WASM desugaring (RFC 0008),
+            // which removes these before lowering; elsewhere an action is a
+            // placeholder, so no backend runs one without its norm check.
+            ast::Declaration::Role(_) | ast::Declaration::Action(_) | ast::Declaration::Norm(_) => {
+                let name = self.intern(decl.name());
+                HirDecl::Module(HirModuleDecl {
+                    id: self.fresh_id(),
+                    name,
+                    visibility: ast::Visibility::default(),
+                    decls: vec![],
+                })
+            }
         }
     }
 }
