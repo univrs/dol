@@ -20,25 +20,16 @@ The mission is to deliver a checklist authored in no more than 64 lines of DOL a
 
 At kickoff, record exact commits, compiler version, runtime version, ABI revision, toolchain and dependency lockfiles in `mission.lock.md`. The previously discussed DOL v0.9.0 is a candidate baseline, not a verified current checkout.
 
-  --------------------------------------------------------------------------------------------------------
-  Surface                               Policy during mission
-  ------------------------------------- ------------------------------------------------------------------
-  Grammar and keywords                  Frozen; no speculative syntax
-
-  Type and effect systems               Frozen; correctness fixes only
-
-  HIR/IR and compiler targets           Preserve existing contracts; repair lowering defects
-
-  World kernel and memory model         Freeze documented contracts; fix violations
-
-  Host ABI                              Freeze existing signatures and semantics; exceptions require ADR
-
-  VUDO rendering                        Implement missing behavior within existing contracts
-
-  Nexus networking                      No stack replacement; only mission-blocking fixes
-
-  New products and unrelated examples   Deferred
-  --------------------------------------------------------------------------------------------------------
+| Surface | Policy during mission |
+| --- | --- |
+| Grammar and keywords | Frozen; no speculative syntax |
+| Type and effect systems | Frozen; correctness fixes only |
+| HIR/IR and compiler targets | Preserve existing contracts; repair lowering defects |
+| World kernel and memory model | Freeze documented contracts; fix violations |
+| Host ABI | Freeze existing signatures and semantics; exceptions require ADR |
+| VUDO rendering | Implement missing behavior within existing contracts |
+| Nexus networking | No stack replacement; only mission-blocking fixes |
+| New products and unrelated examples | Deferred |
 
 A freeze does not mean freezing defects. Every exception requires a minimal reproduction, evidence that existing mechanisms cannot satisfy the acceptance test, alternatives considered, a compatibility assessment, a bounded patch and regression tests. Maintainer approval precedes contract changes. No new compiler backend, language construct or networking stack is authorized by this mission.
 
@@ -81,27 +72,17 @@ DOL owns application semantics. VUDO owns execution, capabilities, input, render
 
 ## 6. Milestones and exit gates
 
-  -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-  Gate                    Deliverable                                                          Required evidence
-  ----------------------- -------------------------------------------------------------------- ----------------------------------------------------------------------------------------------------------------------
-  G0 Baseline             Pinned toolchain, Blood reference inspection, capability inventory   Reproducible baseline build; list unsupported features and exact blockers
-
-  G1 Semantics            `checklist.dol` and transition tests                                 Compiler accepts source; L1--L6 pass positive and negative tests
-
-  G2 Execution            WASM artifact                                                        Valid module runs in VUDO; host imports match documented ABI; no unauthorized capabilities
-
-  G3 Interaction          GPU-rendered checklist                                               All toggles, count and Publish work; invalid direct publish rejected; source budget passes
-
-  G4 Persistence          Durable instance state                                               Restart restores exact committed state; crash/retry does not duplicate publication
-
-  G5 Distribution         Two-node synchronized checklist                                      Concurrent toggles converge under documented policy; partition/reconnect tests pass; publication invariant preserved
-
-  G6 Portability          Signed Spirit summoned by hash                                       Second node verifies artifact and runs it; instance restoration separately demonstrated; tampered artifact rejected
-
-  G7 Evolution            Add an optional item metadata field                                  Existing identities, completion and publication status survive migration; incompatible changes rejected
-
-  G8 Release              Reproducible demo and verification report                            All applicable gates pass on pinned commits; clean checkout instructions and evidence published
-  -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+| Gate | Deliverable | Required evidence |
+| --- | --- | --- |
+| G0 Baseline | Pinned toolchain, Blood reference inspection, capability inventory | Reproducible baseline build; list unsupported features and exact blockers |
+| G1 Semantics | `checklist.dol` and transition tests | Compiler accepts source; L1--L6 pass positive and negative tests |
+| G2 Execution | WASM artifact | Valid module runs in VUDO; host imports match documented ABI; no unauthorized capabilities |
+| G3 Interaction | GPU-rendered checklist | All toggles, count and Publish work; invalid direct publish rejected; source budget passes |
+| G4 Persistence | Durable instance state | Restart restores exact committed state; crash/retry does not duplicate publication |
+| G5 Distribution | Two-node synchronized checklist | Concurrent toggles converge under documented policy; partition/reconnect tests pass; publication invariant preserved |
+| G6 Portability | Signed Spirit summoned by hash | Second node verifies artifact and runs it; instance restoration separately demonstrated; tampered artifact rejected |
+| G7 Evolution | Add an optional item metadata field | Existing identities, completion and publication status survive migration; incompatible changes rejected |
+| G8 Release | Reproducible demo and verification report | All applicable gates pass on pinned commits; clean checkout instructions and evidence published |
 
 **Core challenge:** G0--G3. **Differentiation:** G4--G7. **Mission completion:** G8 after all gates. Do not delay the core demo for distributed features. Do not claim distributed correctness from a local demo.
 
@@ -123,29 +104,18 @@ Use the actual supported CLI at G0 and document exact commands. Prefer a thin ex
 
 ## 8. Immediate execution backlog
 
-  -----------------------------------------------------------------------------------------------------------------------------
-  Priority                Work item                                                                   Owner role
-  ----------------------- --------------------------------------------------------------------------- -------------------------
-  P0                      Pin DOL/VUDO/Nexus commits; inspect Blood example and record actual scope   Mission lead
-
-  P0                      Inventory parser, checker, lowering, WASM, input and rendering support      Compiler/runtime owners
-
-  P0                      Write executable acceptance tests before implementation                     Verification owner
-
-  P0                      Author minimal DOL checklist using existing constructs                      DOL owner
-
-  P0                      Compile and execute state transitions headlessly                            Compiler/runtime owners
-
-  P0                      Connect generic VUDO input and renderer; record line count                  Runtime owner
-
-  P1                      Add durable state and crash/replay tests                                    Runtime owner
-
-  P1                      Define consistency policy and run two-node tests                            Nexus owner
-
-  P1                      Verify signed publication, summon and migration                             Runtime/Nexus owners
-
-  P1                      Add schema evolution test and release evidence                              DOL/verification owners
-  -----------------------------------------------------------------------------------------------------------------------------
+| Priority | Work item | Owner role |
+| --- | --- | --- |
+| P0 | Pin DOL/VUDO/Nexus commits; inspect Blood example and record actual scope | Mission lead |
+| P0 | Inventory parser, checker, lowering, WASM, input and rendering support | Compiler/runtime owners |
+| P0 | Write executable acceptance tests before implementation | Verification owner |
+| P0 | Author minimal DOL checklist using existing constructs | DOL owner |
+| P0 | Compile and execute state transitions headlessly | Compiler/runtime owners |
+| P0 | Connect generic VUDO input and renderer; record line count | Runtime owner |
+| P1 | Add durable state and crash/replay tests | Runtime owner |
+| P1 | Define consistency policy and run two-node tests | Nexus owner |
+| P1 | Verify signed publication, summon and migration | Runtime/Nexus owners |
+| P1 | Add schema evolution test and release evidence | DOL/verification owners |
 
 Roles are proposed, not assigned to named people. Start with G0 and G1; defer P1 implementation until the core demo passes. No calendar commitment is implied before baseline discovery.
 
