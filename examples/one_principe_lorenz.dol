@@ -1,0 +1,1211 @@
+// principle_one: a room for one principle, written entirely in DOL.
+//
+//   1. A form holds while everything in it changes.
+//
+// Sixty-four lights follow one law, the Lorenz equations, with sigma = 10,
+// beta = 8/3 and rho = 28. No light ever settles, and lights that start a
+// hair apart end up on opposite sides. Yet together they always draw the same
+// two wings. Seen along time the room shows the form; seen across time it
+// shows the paths that make it.
+//
+// Principle 0's room keeps its whole past. This one keeps only now: a trail
+// is 20 seconds long, older moments leave, and the form is still there.
+//
+// What there is (ontology):
+//   light     a point moving by the law; no light affects another
+//   echo      a copy of light 0 given the same start and the same nudges
+//   trail     the last 20 s of four of the lights, one per colour
+//   rho       how hard the world is driven: 28 awake, 4 calm
+//
+// What must and must not happen (deontology):
+//   must      the form holds            rule one.form_holds
+//   must      change goes on            rule one.change_goes_on (from 0)
+//   must not  two lights become one     rule one.lights_stay_distinct
+//   must      same start, same path     rule one.same_start_same_path
+//   may       turn, nudge, gather, calm
+//
+// The world records a broken rule and does not prevent it. DOL has no syntax
+// for norms yet (roadmap L5), so each norm is a rule with holds { } checks.
+//
+// Chaos magnifies every rounding difference, so the law runs in 64-bit
+// integers (1 unit = 2^24, midpoint method, 1/100 per tick). Every host that
+// plays the same session reaches the same bits.
+//
+// Keys (HID): Space 0x2C nudge · G 0x0A gather · R 0x15 calm / wake
+//   H 0x0B gather width 1/100 or 1/10,000
+//   Left/A 0x50/0x04 and Right/D 0x4F/0x07 turn a quarter
+// Pointer: drag turns the room, a tap nudges the crowd.
+// Turning is presentation: it never enters the state hash.
+
+sex fun host_time_monotonic_us() -> i64
+sex fun host_input_poll(buf_ptr: i32, buf_cap: i32, result_ptr: i32, result_len: i32) -> i32
+sex fun host_surface_info(out_ptr: i32, out_len: i32) -> i32
+sex fun host_gpu_create_mesh(desc_ptr: i32, desc_len: i32, handle_out_ptr: i32) -> i32
+sex fun host_gpu_create_material(desc_ptr: i32, desc_len: i32, handle_out_ptr: i32) -> i32
+sex fun host_gpu_submit(packet_ptr: i32, packet_len: i32) -> i32
+
+// ---- the world's constants ----
+const ONE: i64 = 16777216       // 1.0
+const N: i64 = 64               // lights; the echo is stored after them
+const AWAKE: i64 = 28
+const CALM: i64 = 4
+const LAY: i64 = 1              // ticks per moment
+const CAP: i64 = 1200           // moments a trail lasts (20 s)
+const DEADLINE: i64 = 60        // change is owed again after 1 s
+const COUNT_EVERY: i64 = 30     // ticks between looks at the whole
+const WINGS: i64 = 1310720      // both wings are at least 20 wide
+const WIDE: i64 = 2621          // gather step: 64 lights within 1/100
+const NARROW: i64 = 26          // gather step: 64 lights within 1/10,000
+
+// ---- committed state (the lights themselves are in "lights") ----
+sex var TICK: i64 = 0
+sex var RHO: i64 = 28
+sex var HAIR: i64 = 2621
+sex var STILL: i64 = 0          // ticks light 0 has been at rest
+sex var DRAWN: i64 = 0          // width the trails drew, in 1/65536
+sex var FORM: i64 = 0           // 0 = whole, 1 = lost this tick, 2 = gone
+sex var DISTINCT: i64 = 64      // lights on a path of their own
+sex var WAS: i64 = 64           // the same, before this tick
+sex var APART: i64 = 0          // 1 = the echo has left light 0
+sex var NUDGES: i64 = 0
+sex var GATHERS: i64 = 0
+sex var SPREAD: i64 = 0         // widest gap between lights, left to right
+sex var SINCE: i64 = 0          // ticks since a gather, plus 1; 0 = none under way
+sex var TOOK: i64 = 0           // ticks the last gather took to come apart
+
+// ---- acts asked for since the last tick ----
+sex var ASK_NUDGE: i64 = 0
+sex var ASK_GATHER: i64 = 0
+sex var ASK_RHO: i64 = 0
+sex var ASK_HAIR: i64 = 0
+
+// ---- presentation, never hashed ----
+sex var LAID: i64 = 0           // moments written to the trails
+sex var CUT: i64 = 0            // 1 = the next moment does not join the last
+sex var STARTED: i64 = 0
+sex var LAST_US: i64 = 0
+sex var ACC: i64 = 0
+sex var HASHED: i64 = 0         // tick the state hash is for, plus 1
+sex var RENDER: i64 = 0
+sex var MESH: i64 = 0
+sex var FRAME_ID: i64 = 0
+sex var SUBMIT_STATUS: i64 = 0
+sex var DRAG: i64 = 0
+sex var DRAG_X: i64 = 0
+sex var DRAG_Y: i64 = 0
+sex var MOVED: i64 = 0
+sex var WIDTH: i64 = 1280
+sex var HEIGHT: i64 = 720
+sex var STOP: i64 = 0           // camera stop, in quarter turns
+sex var YAW: f64 = 0.0
+sex var YAW_V: f64 = 0.0
+sex var PITCH: f64 = 0.0
+sex var PITCH_V: f64 = 0.0
+
+// ---- the rules (checked by the host after every tick) ----
+
+rule one.form_holds {
+    holds { FORM != 1 }
+}
+
+docs {
+    Must. What the last 20 seconds drew still spans both wings. Nothing
+    enforces it: while the world is awake the law does it by itself.
+}
+
+rule one.change_goes_on {
+    holds { STILL != DEADLINE }
+}
+
+docs {
+    Must. Principle 0, used here as a part: a world at rest for one second
+    owes change. A calm world breaks it once each time it comes to rest.
+}
+
+rule one.lights_stay_distinct {
+    holds { DISTINCT >= WAS }
+}
+
+docs {
+    Must not. Two lights that reach the same point follow the same path for
+    ever after, so a difference that is lost never comes back by itself.
+}
+
+rule one.same_start_same_path {
+    holds { APART == 0 }
+}
+
+docs {
+    Must. Unforeseeable is not random: the echo starts where light 0 starts,
+    is nudged as it is nudged, and is always exactly where it is.
+}
+
+// ---- SHA-256 library: verbatim copy of dol's tests/fixtures/sha256.dol ----
+// SHA-256 (FIPS 180-4) in DOL, built on the integer bit built-ins
+// (RFC 0004 D3a). 32-bit words are DOL integers in [0, 2^32): `wrap32`
+// reduces a sum modulo 2^32, and the `*32` shifts and rotates work on the
+// low 32 bits. Buffers are `mem_static`, so hashing never allocates.
+//
+//   sha256(msg, len, out)   hashes len bytes at msg into 32 bytes at out
+
+// Round constants K[0..64] and the initial hash value H[0..8].
+fun sha256_init() {
+    let k = mem_static("sha256_k", 256, 8)
+    let h = mem_static("sha256_h", 32, 8)
+    mem_store_i32(h, 0x6a09e667)
+    mem_store_i32(h + 4, 0xbb67ae85)
+    mem_store_i32(h + 8, 0x3c6ef372)
+    mem_store_i32(h + 12, 0xa54ff53a)
+    mem_store_i32(h + 16, 0x510e527f)
+    mem_store_i32(h + 20, 0x9b05688c)
+    mem_store_i32(h + 24, 0x1f83d9ab)
+    mem_store_i32(h + 28, 0x5be0cd19)
+    mem_store_i32(k, 0x428a2f98)
+    mem_store_i32(k + 4, 0x71374491)
+    mem_store_i32(k + 8, 0xb5c0fbcf)
+    mem_store_i32(k + 12, 0xe9b5dba5)
+    mem_store_i32(k + 16, 0x3956c25b)
+    mem_store_i32(k + 20, 0x59f111f1)
+    mem_store_i32(k + 24, 0x923f82a4)
+    mem_store_i32(k + 28, 0xab1c5ed5)
+    mem_store_i32(k + 32, 0xd807aa98)
+    mem_store_i32(k + 36, 0x12835b01)
+    mem_store_i32(k + 40, 0x243185be)
+    mem_store_i32(k + 44, 0x550c7dc3)
+    mem_store_i32(k + 48, 0x72be5d74)
+    mem_store_i32(k + 52, 0x80deb1fe)
+    mem_store_i32(k + 56, 0x9bdc06a7)
+    mem_store_i32(k + 60, 0xc19bf174)
+    mem_store_i32(k + 64, 0xe49b69c1)
+    mem_store_i32(k + 68, 0xefbe4786)
+    mem_store_i32(k + 72, 0x0fc19dc6)
+    mem_store_i32(k + 76, 0x240ca1cc)
+    mem_store_i32(k + 80, 0x2de92c6f)
+    mem_store_i32(k + 84, 0x4a7484aa)
+    mem_store_i32(k + 88, 0x5cb0a9dc)
+    mem_store_i32(k + 92, 0x76f988da)
+    mem_store_i32(k + 96, 0x983e5152)
+    mem_store_i32(k + 100, 0xa831c66d)
+    mem_store_i32(k + 104, 0xb00327c8)
+    mem_store_i32(k + 108, 0xbf597fc7)
+    mem_store_i32(k + 112, 0xc6e00bf3)
+    mem_store_i32(k + 116, 0xd5a79147)
+    mem_store_i32(k + 120, 0x06ca6351)
+    mem_store_i32(k + 124, 0x14292967)
+    mem_store_i32(k + 128, 0x27b70a85)
+    mem_store_i32(k + 132, 0x2e1b2138)
+    mem_store_i32(k + 136, 0x4d2c6dfc)
+    mem_store_i32(k + 140, 0x53380d13)
+    mem_store_i32(k + 144, 0x650a7354)
+    mem_store_i32(k + 148, 0x766a0abb)
+    mem_store_i32(k + 152, 0x81c2c92e)
+    mem_store_i32(k + 156, 0x92722c85)
+    mem_store_i32(k + 160, 0xa2bfe8a1)
+    mem_store_i32(k + 164, 0xa81a664b)
+    mem_store_i32(k + 168, 0xc24b8b70)
+    mem_store_i32(k + 172, 0xc76c51a3)
+    mem_store_i32(k + 176, 0xd192e819)
+    mem_store_i32(k + 180, 0xd6990624)
+    mem_store_i32(k + 184, 0xf40e3585)
+    mem_store_i32(k + 188, 0x106aa070)
+    mem_store_i32(k + 192, 0x19a4c116)
+    mem_store_i32(k + 196, 0x1e376c08)
+    mem_store_i32(k + 200, 0x2748774c)
+    mem_store_i32(k + 204, 0x34b0bcb5)
+    mem_store_i32(k + 208, 0x391c0cb3)
+    mem_store_i32(k + 212, 0x4ed8aa4a)
+    mem_store_i32(k + 216, 0x5b9cca4f)
+    mem_store_i32(k + 220, 0x682e6ff3)
+    mem_store_i32(k + 224, 0x748f82ee)
+    mem_store_i32(k + 228, 0x78a5636f)
+    mem_store_i32(k + 232, 0x84c87814)
+    mem_store_i32(k + 236, 0x8cc70208)
+    mem_store_i32(k + 240, 0x90befffa)
+    mem_store_i32(k + 244, 0xa4506ceb)
+    mem_store_i32(k + 248, 0xbef9a3f7)
+    mem_store_i32(k + 252, 0xc67178f2)
+}
+
+// 32-bit word i of a table (stored little-endian), as a u32.
+fun sha256_word(table: i64, i: i64) -> i64 {
+    return wrap32(mem_load_i32(table + i * 4))
+}
+
+// Folds one 64-byte block at p into the hash value.
+fun sha256_block(p: i64) {
+    let w = mem_static("sha256_w", 256, 8)
+    let k = mem_static("sha256_k", 256, 8)
+    let h = mem_static("sha256_h", 32, 8)
+    let t = 0
+    let x = 0
+    let s0 = 0
+    let s1 = 0
+    let ch = 0
+    let maj = 0
+    let t1 = 0
+    let t2 = 0
+    let a = 0
+    let b = 0
+    let c = 0
+    let d = 0
+    let e = 0
+    let f = 0
+    let g = 0
+    let hh = 0
+    // Message schedule: 16 big-endian words, then 48 derived ones.
+    while t < 16 {
+        x = p + t * 4
+        x = bit_or(bit_or(shl32(mem_load_u8(x), 24), shl32(mem_load_u8(x + 1), 16)), bit_or(shl32(mem_load_u8(x + 2), 8), mem_load_u8(x + 3)))
+        mem_store_i32(w + t * 4, x)
+        t = t + 1
+    }
+    while t < 64 {
+        x = sha256_word(w, t - 15)
+        s0 = bit_xor(bit_xor(rotr32(x, 7), rotr32(x, 18)), shr_u32(x, 3))
+        x = sha256_word(w, t - 2)
+        s1 = bit_xor(bit_xor(rotr32(x, 17), rotr32(x, 19)), shr_u32(x, 10))
+        mem_store_i32(w + t * 4, wrap32(sha256_word(w, t - 16) + s0 + sha256_word(w, t - 7) + s1))
+        t = t + 1
+    }
+    a = sha256_word(h, 0)
+    b = sha256_word(h, 1)
+    c = sha256_word(h, 2)
+    d = sha256_word(h, 3)
+    e = sha256_word(h, 4)
+    f = sha256_word(h, 5)
+    g = sha256_word(h, 6)
+    hh = sha256_word(h, 7)
+    t = 0
+    while t < 64 {
+        s1 = bit_xor(bit_xor(rotr32(e, 6), rotr32(e, 11)), rotr32(e, 25))
+        ch = bit_xor(bit_and(e, f), bit_and(bit_not(e), g))
+        t1 = hh + s1 + ch + sha256_word(k, t) + sha256_word(w, t)
+        s0 = bit_xor(bit_xor(rotr32(a, 2), rotr32(a, 13)), rotr32(a, 22))
+        maj = bit_xor(bit_xor(bit_and(a, b), bit_and(a, c)), bit_and(b, c))
+        t2 = s0 + maj
+        hh = g
+        g = f
+        f = e
+        e = wrap32(d + t1)
+        d = c
+        c = b
+        b = a
+        a = wrap32(t1 + t2)
+        t = t + 1
+    }
+    mem_store_i32(h, sha256_word(h, 0) + a)
+    mem_store_i32(h + 4, sha256_word(h, 1) + b)
+    mem_store_i32(h + 8, sha256_word(h, 2) + c)
+    mem_store_i32(h + 12, sha256_word(h, 3) + d)
+    mem_store_i32(h + 16, sha256_word(h, 4) + e)
+    mem_store_i32(h + 20, sha256_word(h, 5) + f)
+    mem_store_i32(h + 24, sha256_word(h, 6) + g)
+    mem_store_i32(h + 28, sha256_word(h, 7) + hh)
+}
+
+// SHA-256 of len bytes at msg, written as 32 bytes at out.
+fun sha256(msg: i64, len: i64, out: i64) {
+    let pad = mem_static("sha256_pad", 128, 8)
+    let h = mem_static("sha256_h", 32, 8)
+    let blocks = len / 64
+    let rest = len - blocks * 64
+    let tail = 64
+    let bits = len * 8
+    let i = 0
+    let x = 0
+    sha256_init()
+    while i < blocks {
+        sha256_block(msg + i * 64)
+        i = i + 1
+    }
+    // Final block(s): the rest, 0x80, zeros, bit length (big-endian u64).
+    if rest >= 56 {
+        tail = 128
+    }
+    i = 0
+    while i < tail {
+        mem_store_u8(pad + i, 0)
+        i = i + 1
+    }
+    i = 0
+    while i < rest {
+        mem_store_u8(pad + i, mem_load_u8(msg + blocks * 64 + i))
+        i = i + 1
+    }
+    mem_store_u8(pad + rest, 0x80)
+    i = 0
+    while i < 8 {
+        mem_store_u8(pad + tail - 1 - i, shr_u(bits, i * 8))
+        i = i + 1
+    }
+    sha256_block(pad)
+    if tail == 128 {
+        sha256_block(pad + 64)
+    }
+    // Digest: the eight words, big-endian.
+    i = 0
+    while i < 8 {
+        x = sha256_word(h, i)
+        mem_store_u8(out + i * 4, shr_u32(x, 24))
+        mem_store_u8(out + i * 4 + 1, shr_u32(x, 16))
+        mem_store_u8(out + i * 4 + 2, shr_u32(x, 8))
+        mem_store_u8(out + i * 4 + 3, x)
+        i = i + 1
+    }
+}
+// ---- end of SHA-256 library ----
+
+fun load_u16(p: i64) -> i64 {
+    return mem_load_u8(p) + mem_load_u8(p + 1) * 256
+}
+
+// ---- the lights: 24-byte records, i64 x, y, z ----
+fun lit(i: i64) -> i64 {
+    return mem_static("lights", 1560, 8) + i * 24
+}
+
+// One midpoint step of the Lorenz equations at p. Integer division
+// truncates the same way on every machine.
+sex fun flow(p: i64) {
+    let x = mem_load_i64(p)
+    let y = mem_load_i64(p + 8)
+    let z = mem_load_i64(p + 16)
+    let r = RHO * ONE
+    let a = x + (10 * (y - x)) / 200
+    let b = y + (x * (r - z) / ONE - y) / 200
+    let c = z + (x * y / ONE - 8 * z / 3) / 200
+    mem_store_i64(p, x + (10 * (b - a)) / 100)
+    mem_store_i64(p + 8, y + (a * (r - c) / ONE - b) / 100)
+    mem_store_i64(p + 16, z + (a * b / ONE - 8 * c / 3) / 100)
+}
+
+sex fun copy_light(to: i64, src: i64) {
+    mem_store_i64(to, mem_load_i64(src))
+    mem_store_i64(to + 8, mem_load_i64(src + 8))
+    mem_store_i64(to + 16, mem_load_i64(src + 16))
+}
+
+fun iabs(v: i64) -> i64 {
+    if v < 0 {
+        return 0 - v
+    }
+    return v
+}
+
+fun same(a: i64, b: i64) -> i64 {
+    if mem_load_i64(a) == mem_load_i64(b) {
+        if mem_load_i64(a + 8) == mem_load_i64(b + 8) {
+            if mem_load_i64(a + 16) == mem_load_i64(b + 16) {
+                return 1
+            }
+        }
+    }
+    return 0
+}
+
+sex fun count_distinct() {
+    let i = 1
+    let j = 0
+    let n = 1
+    let own = 1
+    while i < N {
+        j = 0
+        own = 1
+        while j < i {
+            if same(lit(i), lit(j)) == 1 {
+                own = 0
+                j = i
+            }
+            j = j + 1
+        }
+        n = n + own
+        i = i + 1
+    }
+    DISTINCT = n
+}
+
+// Every light moves; light 0's stillness and the crowd's bounds are measured.
+sex fun change() {
+    let i = 0
+    let p = lit(0)
+    let x = mem_load_i64(p)
+    let y = mem_load_i64(p + 8)
+    let z = mem_load_i64(p + 16)
+    let lo = 1000 * ONE
+    let hi = 0 - lo
+    while i <= N {
+        p = lit(i)
+        flow(p)
+        if i < N {
+            let u = mem_load_i64(p)
+            if u < lo {
+                lo = u
+            }
+            if u > hi {
+                hi = u
+            }
+        }
+        i = i + 1
+    }
+    SPREAD = hi - lo
+    p = lit(0)
+    if iabs(mem_load_i64(p) - x) + iabs(mem_load_i64(p + 8) - y) + iabs(mem_load_i64(p + 16) - z) < ONE / 50 {
+        STILL = STILL + 1
+    } else {
+        STILL = 0
+    }
+    APART = 1 - same(lit(0), lit(N))
+}
+
+// A nudge gives every light a small push of its own, so lights that had
+// become one are different again.
+sex fun nudge() {
+    let i = 0
+    while i < N {
+        let p = lit(i)
+        mem_store_i64(p, mem_load_i64(p) + i * WIDE)
+        i = i + 1
+    }
+    NUDGES = NUDGES + 1
+    count_distinct()
+}
+
+// Gathering brings every light to light 0, one hair from the next.
+sex fun gather() {
+    let i = 1
+    while i < N {
+        copy_light(lit(i), lit(0))
+        mem_store_i64(lit(i), mem_load_i64(lit(0)) + i * HAIR)
+        i = i + 1
+    }
+    GATHERS = GATHERS + 1
+    SINCE = 1
+    CUT = 1
+    DISTINCT = N
+}
+
+// ---- trails: a ring of moments, 52 bytes each ----
+//   four lights (0, 21, 42, 63) as i32 x, y, z in 1/65536; i32 cut
+fun moment(k: i64) -> i64 {
+    return mem_static("trails", 62400, 8) + (k % CAP) * 52
+}
+
+// How wide a form the trails still draw, left to right.
+sex fun look() {
+    let k = 0
+    let lo = 100 * 65536
+    let hi = 0 - lo
+    while k < CAP {
+        let m = moment(k)
+        let t = 0
+        while t < 48 {
+            let x = coord(m, t)
+            if x < lo {
+                lo = x
+            }
+            if x > hi {
+                hi = x
+            }
+            t = t + 12
+        }
+        k = k + 1
+    }
+    DRAWN = hi - lo
+    if DRAWN >= WINGS {
+        FORM = 0
+    } else {
+        if FORM == 0 {
+            FORM = 1
+        }
+    }
+}
+
+sex fun lay() {
+    let m = moment(LAID)
+    let t = 0
+    while t < 4 {
+        let p = lit(t * 21)
+        mem_store_i32(m + t * 12, mem_load_i64(p) / 256)
+        mem_store_i32(m + t * 12 + 4, mem_load_i64(p + 8) / 256)
+        mem_store_i32(m + t * 12 + 8, mem_load_i64(p + 16) / 256)
+        t = t + 1
+    }
+    mem_store_i32(m + 48, CUT)
+    CUT = 0
+    LAID = LAID + 1
+}
+
+fun coord(m: i64, at: i64) -> i64 {
+    return shr_s(shl(mem_load_i32(m + at), 32), 32)
+}
+
+// The room opens on a form that is already under way: four lights run for
+// 20 s, and the others take up places along their trails.
+sex fun begin() {
+    let t = 0
+    let i = 0
+    while t < 4 {
+        let p = lit(t * 21)
+        mem_store_i64(p, ONE + t * 3 * ONE)
+        mem_store_i64(p + 8, ONE)
+        mem_store_i64(p + 16, 20 * ONE)
+        i = 0
+        while i < 1000 {
+            flow(p)
+            i = i + 1
+        }
+        t = t + 1
+    }
+    i = 0
+    while i < CAP * LAY {
+        flow(lit(0))
+        flow(lit(21))
+        flow(lit(42))
+        flow(lit(63))
+        i = i + 1
+        if i % LAY == 0 {
+            lay()
+        }
+    }
+    i = 1
+    while i < N {
+        if i % 21 != 0 {
+            let m = moment(CAP - 1 - i * 18)
+            t = (i % 4) * 12
+            mem_store_i64(lit(i), coord(m, t) * 256)
+            mem_store_i64(lit(i) + 8, coord(m, t + 4) * 256)
+            mem_store_i64(lit(i) + 16, coord(m, t + 8) * 256)
+        }
+        i = i + 1
+    }
+    copy_light(lit(N), lit(0))
+    look()
+}
+
+// One authoritative tick: the acts asked for, then the law, then the rules.
+sex fun step() {
+    TICK = TICK + 1
+    while ASK_NUDGE > 0 {
+        nudge()
+        ASK_NUDGE = ASK_NUDGE - 1
+    }
+    if ASK_RHO == 1 {
+        if RHO == AWAKE {
+            RHO = CALM
+        } else {
+            RHO = AWAKE
+        }
+        ASK_RHO = 0
+    }
+    if ASK_HAIR == 1 {
+        if HAIR == WIDE {
+            HAIR = NARROW
+        } else {
+            HAIR = WIDE
+        }
+        ASK_HAIR = 0
+        ASK_GATHER = 1
+    }
+    if ASK_GATHER == 1 {
+        gather()
+        ASK_GATHER = 0
+    }
+    WAS = DISTINCT
+    if FORM == 1 {
+        FORM = 2
+    }
+    change()
+    if SINCE > 0 {
+        SINCE = SINCE + 1
+        if SPREAD > 10 * ONE {
+            TOOK = SINCE - 1
+            SINCE = 0
+        }
+    }
+    if TICK % LAY == 0 {
+        lay()
+    }
+    if TICK % COUNT_EVERY == 0 {
+        count_distinct()
+        look()
+    }
+    check_rules(TICK)
+}
+
+// The state hash: SHA-256 over the domain tag, 0x00, "PONE", version 1.0,
+// 14 i64 fields and all 65 lights (RFC 0003 §8.4 shape). It holds now, and
+// of the past only the width it drew.
+sex fun put(at: i64, v: i64) {
+    mem_store_i64(mem_static("state_bytes", 1704, 8) + 32 + at * 8, v)
+}
+
+sex fun commit() {
+    let m = mem_static("state_bytes", 1704, 8)
+    let i = 0
+    mem_store_i64(m, 0x726f772e6f647576)
+    mem_store_i64(m + 8, 0x65746174732e646c)
+    mem_store_i32(m + 16, 0x0031762e)
+    mem_store_i32(m + 20, 0x454e4f50)
+    mem_store_i32(m + 24, 1)
+    put(0, TICK)
+    put(1, RHO)
+    put(2, HAIR)
+    put(3, STILL)
+    put(4, FORM)
+    put(5, DISTINCT)
+    put(6, WAS)
+    put(7, APART)
+    put(8, NUDGES)
+    put(9, GATHERS)
+    put(10, SPREAD)
+    put(11, SINCE)
+    put(12, TOOK)
+    put(13, DRAWN)
+    while i < 195 {
+        mem_store_i64(m + 144 + i * 8, mem_load_i64(lit(0) + i * 8))
+        i = i + 1
+    }
+    sha256(m, 1704, mem_static("state_hash", 32, 8))
+    HASHED = TICK + 1
+}
+
+// ---- input ----
+
+sex fun key(code: i64) {
+    if code == 0x2c {
+        ASK_NUDGE = ASK_NUDGE + 1
+    }
+    if code == 0x0a {
+        ASK_GATHER = 1
+    }
+    if code == 0x15 {
+        ASK_RHO = 1
+    }
+    if code == 0x0b {
+        ASK_HAIR = 1
+    }
+    if code == 0x50 || code == 0x04 {
+        STOP = STOP + 1
+    }
+    if code == 0x4f || code == 0x07 {
+        STOP = STOP - 1
+    }
+}
+
+fun fabs(v: f64) -> f64 {
+    if v < 0.0 {
+        return 0.0 - v
+    }
+    return v
+}
+
+sex fun drag_to(x: i64, y: i64) {
+    let dx = x - DRAG_X
+    let dy = y - DRAG_Y
+    MOVED = MOVED + iabs(dx) + iabs(dy)
+    YAW = YAW - f64_from_i64(dx) * 3.6 / f64_from_i64(WIDTH)
+    PITCH = PITCH + f64_from_i64(dy) * 1.6 / f64_from_i64(HEIGHT)
+    if PITCH > 0.9 {
+        PITCH = 0.9
+    }
+    if PITCH < -0.9 {
+        PITCH = -0.9
+    }
+    DRAG_X = x
+    DRAG_Y = y
+}
+
+// Let go: a tap nudges the crowd; a turn settles at the nearest stop.
+sex fun release() {
+    let turns = YAW / 1.5707963267948966
+    DRAG = 0
+    if MOVED * 80 < WIDTH {
+        ASK_NUDGE = ASK_NUDGE + 1
+    }
+    if turns < 0.0 {
+        STOP = 0 - f64_to_i64(0.5 - turns)
+    } else {
+        STOP = f64_to_i64(turns + 0.5)
+    }
+}
+
+sex fun poll_input() {
+    let buf = mem_static("input", 8208, 8)
+    let res = mem_static("input_result", 24, 8)
+    let status = 0
+    let count = 0
+    let i = 0
+    let e = 0
+    let kind = 0
+    let code = 0
+    mem_store_i32(res, 1)
+    mem_store_i32(res + 4, 24)
+    status = host_input_poll(buf, 8208, res, 24) as i64
+    if status == 0 {
+        count = mem_load_i32(buf + 8)
+    }
+    while i < count {
+        e = buf + 16 + i * 32
+        kind = load_u16(e)
+        code = mem_load_i32(e + 4)
+        if kind == 1 {
+            key(code)
+        }
+        if kind == 3 {
+            if DRAG == 1 {
+                drag_to(mem_load_i32(e + 24), mem_load_i32(e + 28))
+            }
+        }
+        if kind == 4 && code == 0 {
+            DRAG = 1
+            MOVED = 0
+            DRAG_X = mem_load_i32(e + 24)
+            DRAG_Y = mem_load_i32(e + 28)
+        }
+        if kind == 5 && code == 0 && DRAG == 1 {
+            release()
+        }
+        i = i + 1
+    }
+}
+
+// ---- drawing ----
+
+// Sine of an angle in 1/65536 turn (presentation only).
+fun isin(angle: i64) -> f64 {
+    let a = bit_and(angle, 65535)
+    let sign: f64 = 1.0
+    let x: f64 = 0.0
+    let q: f64 = 0.0
+    if a >= 32768 {
+        a = a - 32768
+        sign = -1.0
+    }
+    if a > 16384 {
+        a = 32768 - a
+    }
+    x = f64_from_i64(a) * 0.00009587379924285257
+    q = x * x
+    return sign * x * (1.0 - q / 6.0 * (1.0 - q / 20.0 * (1.0 - q / 42.0 * (1.0 - q / 72.0))))
+}
+
+fun icos(angle: i64) -> f64 {
+    return isin(angle + 16384)
+}
+
+fun radians(x: f64) -> i64 {
+    if x < 0.0 {
+        return 0 - f64_to_i64((0.0 - x) * 10430.378350470453)
+    }
+    return f64_to_i64(x * 10430.378350470453)
+}
+
+// Materials: 0-3 the four trails, 4-7 their lights, 8 the room.
+sex fun material(i: i64, rgba: i64) -> i64 {
+    let m = mem_static("material_desc", 24, 8)
+    let h = mem_static("materials", 40, 8)
+    mem_store_i32(m, 1)
+    mem_store_i32(m + 4, 24)
+    mem_store_i32(m + 12, rgba)
+    mem_store_u8(m + 17, 200)
+    return host_gpu_create_material(m, 24, h + i * 4) as i64
+}
+
+// The unit cube every tread, bead and beam is made of: 24 corners with flat
+// normals, 36 indices.
+sex fun create_cube() -> i64 {
+    let d = mem_static("mesh_desc", 936, 8)
+    let f = 0
+    let k = 0
+    let axis = 0
+    let u = 0
+    let w = 0
+    let p = 0
+    let s: f64 = 1.0
+    let cu: f64 = 0.0
+    let cw: f64 = 0.0
+    mem_store_i32(d, 1)
+    mem_store_i32(d + 4, 936)
+    mem_store_i32(d + 8, 2)
+    mem_store_i32(d + 12, 24)
+    mem_store_i32(d + 16, 36)
+    while f < 6 {
+        axis = f / 2
+        u = (axis + 1) % 3
+        w = (axis + 2) % 3
+        s = 1.0
+        if f % 2 == 1 {
+            s = -1.0
+        }
+        k = 0
+        while k < 4 {
+            p = d + 24 + (f * 4 + k) * 32
+            cu = -0.5
+            cw = -0.5
+            if k == 1 || k == 2 {
+                cu = 0.5
+            }
+            if k >= 2 {
+                cw = 0.5
+            }
+            mem_store_f32(p + axis * 4, s * 0.5)
+            mem_store_f32(p + u * 4, cu * s)
+            mem_store_f32(p + w * 4, cw)
+            mem_store_f32(p + 12 + axis * 4, s)
+            k = k + 1
+        }
+        p = d + 792 + f * 24
+        mem_store_i32(p, f * 4)
+        mem_store_i32(p + 4, f * 4 + 1)
+        mem_store_i32(p + 8, f * 4 + 2)
+        mem_store_i32(p + 12, f * 4)
+        mem_store_i32(p + 16, f * 4 + 2)
+        mem_store_i32(p + 20, f * 4 + 3)
+        f = f + 1
+    }
+    return host_gpu_create_mesh(d, 936, mem_static("mesh_handle", 8, 8)) as i64
+}
+
+sex fun create_render() {
+    let bad = create_cube()
+    bad = bad + material(0, 0xffe08a4a)
+    bad = bad + material(1, 0xffc86c9c)
+    bad = bad + material(2, 0xff48a8dc)
+    bad = bad + material(3, 0xff5c70e4)
+    bad = bad + material(4, 0xffffd8b8)
+    bad = bad + material(5, 0xfff8d0e8)
+    bad = bad + material(6, 0xffc0ecff)
+    bad = bad + material(7, 0xffc4d0ff)
+    bad = bad + material(8, 0xff74685c)
+    if bad == 0 {
+        RENDER = 1
+        MESH = mem_load_i32(mem_static("mesh_handle", 8, 8))
+    }
+}
+
+// One box: centre, rotation taking its long x axis along its path, size.
+sex fun box(n: i64, mat: i64, x: f64, y: f64, z: f64, qy: f64, qz: f64, qw: f64, sx: f64, sy: f64, sz: f64) {
+    let p = mem_static("packet", 234072, 8) + 184 + n * 48
+    mem_store_i32(p, MESH)
+    mem_store_i32(p + 4, mem_load_i32(mem_static("materials", 40, 8) + mat * 4))
+    mem_store_f32(p + 8, x)
+    mem_store_f32(p + 12, y)
+    mem_store_f32(p + 16, z)
+    mem_store_f32(p + 20, 0.0)
+    mem_store_f32(p + 24, qy)
+    mem_store_f32(p + 28, qz)
+    mem_store_f32(p + 32, qw)
+    mem_store_f32(p + 36, sx)
+    mem_store_f32(p + 40, sy)
+    mem_store_f32(p + 44, sz)
+}
+
+// Where a light stands in the room: x across, z up.
+fun across(x: i64) -> f64 {
+    return f64_from_i64(x) / 1179648.0
+}
+
+fun up(z: i64) -> f64 {
+    return (f64_from_i64(z) / 65536.0 - 25.0) / 21.5
+}
+
+// A trail joins two moments; it thins as it ages, then leaves the room.
+sex fun strand(n: i64, mat: i64, a: i64, b: i64, at: i64, age: f64, young: f64) {
+    let x0 = across(coord(a, at))
+    let y0 = up(coord(a, at + 8))
+    let x1 = across(coord(b, at))
+    let y1 = up(coord(b, at + 8))
+    let z0 = 2.2 - age * 0.0036666666666666666
+    let z1 = 2.2 - young * 0.0036666666666666666
+    let dx = x1 - x0
+    let dy = y1 - y0
+    let dz = z1 - z0
+    let len = f64_sqrt(dx * dx + dy * dy + dz * dz)
+    let ux = 1.0
+    let qy = 0.0
+    let qz = 0.0
+    let qw = 1.0
+    let m = 0.0
+    let g = 0.0055 + 0.0125 * (1.0 - age / 1201.0)
+    if len > 0.000001 {
+        // Either way along the path will do, so point towards +x.
+        if dx < 0.0 {
+            dx = 0.0 - dx
+            dy = 0.0 - dy
+            dz = 0.0 - dz
+        }
+        ux = dx / len
+        qw = 1.0 + ux
+        qy = 0.0 - dz / len
+        qz = dy / len
+        m = f64_sqrt(qw * qw + qy * qy + qz * qz)
+        qw = qw / m
+        qy = qy / m
+        qz = qz / m
+    }
+    box(n, mat, (x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5, qy, qz, qw, len + g * 0.6, g, g)
+}
+
+// The room: a doorway at now, one where moments leave, four long beams.
+sex fun draw_room(n0: i64) -> i64 {
+    let n = n0
+    let i = 0
+    let s: f64 = 0.0
+    let e: f64 = 0.0
+    let z: f64 = 2.2
+    let g: f64 = 0.011
+    while i < 2 {
+        if i == 1 {
+            z = -2.2
+        }
+        box(n, 8, 0.0, 1.2, z, 0.0, 0.0, 1.0, 2.4 + g, g, g)
+        box(n + 1, 8, 0.0, -1.2, z, 0.0, 0.0, 1.0, 2.4 + g, g, g)
+        box(n + 2, 8, 1.2, 0.0, z, 0.0, 0.0, 1.0, g, 2.4 + g, g)
+        box(n + 3, 8, -1.2, 0.0, z, 0.0, 0.0, 1.0, g, 2.4 + g, g)
+        n = n + 4
+        i = i + 1
+    }
+    i = 0
+    while i < 4 {
+        s = 1.2
+        e = 1.2
+        if i % 2 == 1 {
+            s = -1.2
+        }
+        if i >= 2 {
+            e = -1.2
+        }
+        box(n, 8, s, e, 0.0, 0.0, 0.0, 1.0, g, g, 4.4)
+        n = n + 1
+        i = i + 1
+    }
+    return n
+}
+
+sex fun light(p: i64, kind: i64, rgba: i64, x: f64, y: f64, z: f64, intensity: f64, range: f64) {
+    mem_store_i32(p, kind)
+    mem_store_i32(p + 4, rgba)
+    mem_store_f32(p + 8, x)
+    mem_store_f32(p + 12, y)
+    mem_store_f32(p + 16, z)
+    mem_store_f32(p + 20, intensity)
+    mem_store_f32(p + 24, range)
+    mem_store_i32(p + 28, 0)
+}
+
+sex fun read_surface() {
+    let s = mem_static("surface", 24, 8)
+    mem_store_i32(s, 1)
+    mem_store_i32(s + 4, 24)
+    if host_surface_info(s, 24) == 0 {
+        if mem_load_i32(s + 8) > 0 && mem_load_i32(s + 12) > 0 {
+            WIDTH = mem_load_i32(s + 8)
+            HEIGHT = mem_load_i32(s + 12)
+        }
+    }
+}
+
+// Orthographic, so that treads laid at different times can line up exactly.
+sex fun camera(p: i64) {
+    let c = icos(radians(YAW))
+    let s = isin(radians(YAW))
+    let between = isin(radians(YAW * 2.0))
+    let lift = PITCH + 0.38 * between * between
+    let cp = icos(radians(lift))
+    let sp = isin(radians(lift))
+    let aspect = f64_from_i64(WIDTH) / f64_from_i64(HEIGHT)
+    let wide = 1.25 * fabs(c) + 2.25 * fabs(s)
+    let tall = 1.25 * cp + fabs(sp) * (1.25 * fabs(s) + 2.25 * fabs(c))
+    let h = tall
+    if wide / aspect > h {
+        h = wide / aspect
+    }
+    h = h * 1.1
+    mem_store_f32(p + 48, c)
+    mem_store_f32(p + 52, 0.0 - sp * s)
+    mem_store_f32(p + 56, cp * s)
+    mem_store_f32(p + 60, 0.0)
+    mem_store_f32(p + 64, 0.0)
+    mem_store_f32(p + 68, cp)
+    mem_store_f32(p + 72, sp)
+    mem_store_f32(p + 76, 0.0)
+    mem_store_f32(p + 80, 0.0 - s)
+    mem_store_f32(p + 84, 0.0 - sp * c)
+    mem_store_f32(p + 88, cp * c)
+    mem_store_f32(p + 92, 0.0)
+    mem_store_f32(p + 96, 0.0)
+    mem_store_f32(p + 100, 0.0)
+    mem_store_f32(p + 104, -12.0)
+    mem_store_f32(p + 108, 1.0)
+    mem_store_f32(p + 112, 1.0 / (h * aspect))
+    mem_store_f32(p + 132, 1.0 / h)
+    mem_store_f32(p + 152, 0.0 - 1.0 / 24.0)
+    mem_store_f32(p + 168, 0.0 - 1.0 / 24.0)
+    mem_store_f32(p + 172, 1.0)
+    // The light travels with the eye: from the upper left, into the room.
+    let lx = 0.35
+    let ly = -0.45
+    let lz = -1.0
+    let at = p + 184 + mem_load_i32(p + 8) * 48
+    light(at, 1, 0xffffffff, lx * c - ly * sp * s + lz * cp * s, ly * cp + lz * sp, 0.0 - lx * s - ly * sp * c + lz * cp * c, 0.95, 0.0)
+}
+
+sex fun submit() {
+    let p = mem_static("packet", 234072, 8)
+    let n = 0
+    let k = 0
+    let t = 0
+    let a = 0
+    let b = 0
+    let size = 0
+    let age: f64 = 0.0
+    let young: f64 = 0.0
+    let part: f64 = 0.0
+    if RENDER == 0 {
+        return
+    }
+    read_surface()
+    FRAME_ID = FRAME_ID + 1
+    part = (f64_from_i64(TICK % LAY) + f64_from_i64(ACC) / 1000000.0) / f64_from_i64(LAY)
+    k = 0
+    while k < CAP - 1 {
+        b = moment(LAID - 1 - k)
+        a = moment(LAID - 2 - k)
+        if mem_load_i32(b + 48) == 0 {
+            young = f64_from_i64(k) + part
+            age = young + 1.0
+            t = 0
+            while t < 4 {
+                strand(n, t, a, b, t * 12, age, young)
+                n = n + 1
+                t = t + 1
+            }
+        }
+        k = k + 1
+    }
+    n = draw_room(n)
+    k = 0
+    while k < N {
+        a = lit(k)
+        // The four lights with trails are the larger ones.
+        part = 0.03
+        if k % 21 == 0 {
+            part = 0.062
+        }
+        box(n, 4 + k % 4, across(mem_load_i64(a) / 256), up(mem_load_i64(a + 16) / 256), 2.23, 0.0, 0.0, 1.0, part, part, 0.05)
+        n = n + 1
+        k = k + 1
+    }
+    size = 184 + n * 48 + 32
+    mem_store_i32(p, 1)
+    mem_store_i32(p + 4, size)
+    mem_store_i32(p + 8, n)
+    mem_store_i32(p + 12, 1)
+    mem_store_i64(p + 16, FRAME_ID)
+    camera(p)
+    SUBMIT_STATUS = host_gpu_submit(p, size as i32) as i64
+}
+
+// The camera settles on its stop like a spring that can be caught mid-swing.
+sex fun swing(dt: i64) {
+    let t = f64_from_i64(dt) / 1000000.0
+    let to = f64_from_i64(STOP) * 1.5707963267948966
+    let n = 0
+    if DRAG == 1 {
+        YAW_V = 0.0
+        PITCH_V = 0.0
+        return
+    }
+    if t > 0.05 {
+        t = 0.05
+    }
+    t = t / 4.0
+    while n < 4 {
+        YAW_V = YAW_V + ((to - YAW) * 42.0 - YAW_V * 10.5) * t
+        YAW = YAW + YAW_V * t
+        PITCH_V = PITCH_V + ((0.0 - PITCH) * 42.0 - PITCH_V * 10.5) * t
+        PITCH = PITCH + PITCH_V * t
+        n = n + 1
+    }
+}
+
+// ---- exports ----
+
+sex fun init() -> i32 {
+    begin()
+    check_rules(0)
+    create_render()
+    return 0
+}
+
+sex fun tick() -> i32 {
+    step()
+    return 0
+}
+
+sex fun frame() -> i32 {
+    let now = host_time_monotonic_us()
+    let dt = 0
+    let n = 0
+    if now >= 0 {
+        if STARTED == 1 {
+            dt = now - LAST_US
+        }
+        STARTED = 1
+        LAST_US = now
+    }
+    if dt > 250000 {
+        dt = 250000
+    }
+    poll_input()
+    swing(dt)
+    ACC = ACC + dt * 60
+    while ACC >= 1000000 {
+        ACC = ACC - 1000000
+        if n < 4 {
+            step()
+        }
+        n = n + 1
+    }
+    submit()
+    return 0
+}
+
+sex fun state_hash_ptr() -> i32 {
+    if HASHED != TICK + 1 {
+        commit()
+    }
+    return mem_static("state_hash", 32, 8)
+}
+
+// The hashed bytes: 32 bytes of header, then the 14 fields in put() order,
+// then the lights.
+sex fun state_bytes_ptr() -> i32 {
+    if HASHED != TICK + 1 {
+        commit()
+    }
+    return mem_static("state_bytes", 1704, 8)
+}
+
+sex fun world_tick() -> i64 {
+    return TICK
+}
+
+sex fun last_submit_status() -> i64 {
+    return SUBMIT_STATUS
+}
+
+// Which way the room is turned, in 1/1000 of a quarter turn (0 = the form,
+// 1000 = its paths over time).
+sex fun view_milliquarter() -> i64 {
+    if YAW < 0.0 {
+        return 0 - f64_to_i64(YAW * -636.6197723675814)
+    }
+    return f64_to_i64(YAW * 636.6197723675814)
+}
+
+docs {
+    principle_one: sixty-four lights that never settle and never agree, and
+    the form they hold together. The law runs in integers, so every host that
+    plays the same session draws the same chaos.
+}
