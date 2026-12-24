@@ -33,12 +33,21 @@ sanctions), then commits. The state hash is SHA-256 over a 68-byte record
 `tests/fixtures/sha256.dol` until DOL has imports. The state is in plain
 globals because DOL cannot keep a `Map` in a global yet.
 
+Both worlds define `restored()`, so they export `snapshot`, `snapshot_ptr`,
+`scratch_ptr` and `restore` ([RFC 0009](../../RFC/0009-world-snapshot.md)).
+A snapshot holds the six globals, the committed tick and any open
+obligation; `restored()` calls `commit()` to rebuild the hash. Restored at
+any tick and run on, commons reaches the same hashes as an uninterrupted
+run. The twin takes commons' state only when no obligation is open: at
+tick 10 herder 3's report is still owed, so the twin refuses that snapshot.
+
 ```bash
 ./build.sh            # rebuild commons.wasm and commons-free.wasm
 ./build.sh --check    # fail if either differs from the committed file
 ```
 
 Tests: `tests/wasm_execution.rs` (`deontic_norms`: drift, the day's events
-and state, the capabilities section, and the compiler's norm checks) and
+and state, the capabilities section, and the compiler's norm checks;
+`world_snapshot`: restore and continue, the open obligation, the twin) and
 `worlds/host/native/tests/spirit_commons_grazing.rs` (the native host runs
 both worlds and decodes their logs with the Spirit runtime).

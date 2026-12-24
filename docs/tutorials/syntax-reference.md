@@ -346,6 +346,27 @@ docs {
 - A world with norms calls `begin_tick(tick)` at the start of each tick, before its actions,
   and `check_rules(tick)` after them. See `worlds/spirits/commons-grazing/`.
 
+### Snapshot and restore (RFC 0009)
+
+A world that defines the hook `sex fun restored()` gets four exports:
+`snapshot()`, `snapshot_ptr()`, `scratch_ptr(len)` and `restore(len)`. The
+snapshot holds the world's named state: every `sex var` by name and type,
+the committed tick, and open obligations keyed by their norm. So it restores
+into a changed module, where a variable the module adds keeps its
+initializer. Restore is all-or-nothing: an unknown or retyped variable, or
+an obligation of a norm the module lacks, refuses the whole snapshot. After
+a restore, `restored()` runs, so the world can rebuild what it derives from
+its state, such as its hash:
+
+```dol
+sex fun restored() {
+    commit()
+}
+```
+
+A world with `restored()` keeps its state in scalar `sex var`s (integers,
+floats, `bool`); `mem_static` buffers are not saved.
+
 ### `system`
 
 ```dol

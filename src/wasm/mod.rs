@@ -108,6 +108,7 @@ pub(crate) mod props;
 pub use deontic::WORLD_FAMILIES;
 pub(crate) mod rules;
 pub mod runtime;
+pub(crate) mod snapshot;
 
 // Re-export compiler when wasm-compile feature is enabled (browser-compatible)
 #[cfg(feature = "wasm-compile")]

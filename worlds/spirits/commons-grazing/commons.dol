@@ -16,6 +16,8 @@
 //   vcil_record_event        records the VM's rule and norm events
 //   dol_role.commons.herder, dol_role.commons.warden
 //                            the roles, for hosts and dashboards
+//   snapshot, snapshot_ptr,  the world's named state and its open obligations,
+//   scratch_ptr, restore     added by the compiler for `restored()` (RFC 0009)
 // Custom section dol.capabilities.v1: {host_caps: [world.time.v1],
 // fuel_max: 50000000} (commons.host).
 //
@@ -364,6 +366,13 @@ sex fun commit() {
     mem_store_i64(m + 52, FINES_2)
     mem_store_i64(m + 60, FINES_3)
     sha256(m, 68, h)
+}
+
+// Snapshot and restore (RFC 0009): defining this hook gets the world the
+// snapshot exports. After a restore, rebuild the hashed state bytes and the
+// hash from the restored globals.
+sex fun restored() {
+    commit()
 }
 
 // The scripted day: who does what at which tick.
