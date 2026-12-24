@@ -873,19 +873,29 @@ pub fn declared_type_names(file: &DolFile) -> HashSet<String> {
 
 /// The checkable signature of a function. Parameters and return types that
 /// are not primitive are `Unknown`; a missing return type is `Unknown` too.
+///
+/// A type parameter written as a whole parameter or return type (`x: T`,
+/// `-> T`) stays a [`Type::Param`], so each call chooses it and checks it.
 fn function_type(f: &FunctionDecl) -> Type {
+    let type_params: HashMap<&str, Vec<String>> = f
+        .type_params
+        .iter()
+        .flat_map(|tp| tp.params.iter())
+        .map(|p| {
+            let bounds = crate::typechecker::type_param_bounds(p).unwrap_or_default();
+            (p.name.as_str(), bounds)
+        })
+        .collect();
+    let resolve = |t: &TypeExpr| match t {
+        TypeExpr::Named(n) if type_params.contains_key(n.as_str()) => Type::Param {
+            name: n.clone(),
+            bound: crate::typechecker::ParamBound::of(&type_params[n.as_str()]),
+        },
+        other => Type::primitive_or_unknown(other),
+    };
     Type::Function {
-        params: f
-            .params
-            .iter()
-            .map(|p| Type::primitive_or_unknown(&p.type_ann))
-            .collect(),
-        return_type: Box::new(
-            f.return_type
-                .as_ref()
-                .map(Type::primitive_or_unknown)
-                .unwrap_or(Type::Unknown),
-        ),
+        params: f.params.iter().map(|p| resolve(&p.type_ann)).collect(),
+        return_type: Box::new(f.return_type.as_ref().map(resolve).unwrap_or(Type::Unknown)),
     }
 }
 
@@ -1099,7 +1109,9 @@ fn validate_function_types(
         check_type_names(ret, ctx, &type_params, &what, f.span, result);
     }
 
+    checker.set_type_params(f.type_params.as_ref());
     checker.check_function(&f.params, f.return_type.as_ref(), &f.body);
+    checker.set_type_params(None);
     flush_type_errors(checker, result, f.span);
 }
 

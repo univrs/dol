@@ -526,6 +526,7 @@ impl TypeMapper for JsonSchemaCodegen {
                 }
             }
             Type::Var(id) => format!(r#"{{ "$comment": "Type variable T{}" }}"#, id),
+            Type::Param { name, .. } => format!(r#"{{ "$comment": "Type parameter {}" }}"#, name),
             Type::Any => r#"{ }"#.to_string(),
             Type::Unknown => r#"{ }"#.to_string(),
             Type::Never => r#"{ "not": {} }"#.to_string(),

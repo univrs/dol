@@ -464,6 +464,7 @@ impl TypeMapper for TypeScriptCodegen {
                 }
             }
             Type::Var(id) => format!("T{}", id),
+            Type::Param { name, .. } => name.clone(),
             Type::Any => "any".to_string(),
             Type::Unknown => "unknown".to_string(),
             Type::Never => "never".to_string(),

@@ -287,6 +287,100 @@ fun caller() -> i64 {
 // ---------------------------------------------------------------------------
 
 #[cfg(feature = "cli")]
+// ---------------------------------------------------------------------------
+// Generic functions: type parameters are rigid, as in Rust
+// ---------------------------------------------------------------------------
+#[test]
+fn rejects_generic_call_whose_arguments_disagree() {
+    assert_type_error(
+        r#"
+fun same<T>(a: T, b: T) -> T {
+  return a
+}
+fun main() -> f64 {
+  return same(2.5, true)
+}
+"#,
+        "`T` is Float64 in this call",
+    );
+}
+
+#[test]
+fn rejects_comparison_on_unbounded_type_parameter() {
+    assert_type_error(
+        "fun mx<T>(a: T, b: T) -> T {\n  if a > b {\n    return a\n  }\n  return b\n}\n",
+        "needs the bound `T: Ord`",
+    );
+    assert_type_error(
+        "fun eq<T>(a: T, b: T) -> bool {\n  return a == b\n}\n",
+        "needs the bound `T: Eq`",
+    );
+}
+
+#[test]
+fn rejects_arithmetic_field_cast_and_call_on_type_parameter() {
+    assert_type_error(
+        "fun add<T: Ord>(a: T, b: T) -> T {\n  return a + b\n}\n",
+        "arithmetic requires numeric types",
+    );
+    assert_type_error(
+        "fun f<T>(a: T) -> i64 {\n  return a as i64\n}\n",
+        "cannot cast a value of type parameter `T`",
+    );
+    assert_type_error(
+        "fun f<T>(a: T) -> i64 {\n  return a(1)\n}\n",
+        "cannot be called or indexed",
+    );
+}
+
+#[test]
+fn rejects_unsupported_bound_and_unmet_bound() {
+    assert_type_error(
+        "fun f<T: Comparable>(a: T) -> T {\n  return a\n}\n",
+        "unsupported bound `Comparable`",
+    );
+    assert_type_error(
+        r#"
+fun mx<T: Ord>(a: T, b: T) -> T {
+  if a > b {
+    return a
+  }
+  return b
+}
+fun main() -> bool {
+  return mx(true, false)
+}
+"#,
+        "does not meet the bound `T: Ord`",
+    );
+}
+
+#[test]
+fn accepts_bounded_generic_calls_and_expected_types() {
+    assert_well_typed(
+        r#"
+fun mx<T: Ord>(a: T, b: T) -> T {
+  if a > b {
+    return a
+  }
+  return b
+}
+fun same<T: Eq>(a: T, b: T) -> bool {
+  return a == b
+}
+fun id<T>(x: T) -> T {
+  return x
+}
+fun main() -> u64 {
+  let small: u8 = id(5)
+  let f: f64 = mx(1.5, 2.5)
+  let b: bool = same(true, false)
+  return mx(3, 4)
+}
+"#,
+    );
+}
+
 mod cli {
     use std::process::{Command, Output};
 
