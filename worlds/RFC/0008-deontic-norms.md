@@ -64,7 +64,20 @@ norm commons.host {
 docs { The commons world needs a clock and a screen, nothing else. }
 ```
 
-## 2. Two layers
+## 2. Decisions taken (2026-12-24)
+
+1. **Model norms are enforced in the world**, compiled into the Spirit
+   like rule checks (decision 6). Host permissions go to the VM as a
+   capability manifest (decision 3).
+2. **A model action no norm mentions is permitted.** Host capabilities
+   are denied unless permitted.
+3. **Precedence**: an explicit `overrides` decides; otherwise a
+   prohibition wins over a permission. `dol-check` warns about a permit
+   and a prohibit on one action with no override between them.
+4. **A missed obligation** records `obligation_missed`; a norm's optional
+   `else { … }` block runs as its sanction and records `sanction_applied`.
+
+## 3. Two layers
 
 | | Model norms | Host norms |
 |---|---|---|
@@ -80,7 +93,7 @@ checks ship in the signed Spirit, so every host and every replay enforces
 the same norms). The host layer is the capability manifest of decision 3.
 Only `permit` exists on the host layer; there are no host obligations.
 
-## 3. Syntax
+## 4. Syntax
 
 ```
 role_decl   = "role" qualified_name "(" ident ":" type ")" "{" "holds" block "}" docs
@@ -101,13 +114,13 @@ window      = "valid" "from" int "until" int          (Unix seconds: nbf, exp)
 - `role`, `action`, `norm`, `permit`, `prohibit`, `oblige`, `overrides`,
   `within`, `after` and `spirit` are keywords only where the grammar
   expects them, as `holds` is (RFC 0007), so existing names stay legal.
-- A norm holds one clause. Separate norms keep precedence (§5) and
-  events (§7) about one thing each.
+- A norm holds one clause. Separate norms keep precedence (§6) and
+  events (§8) about one thing each.
 - `docs` is required on `role` and `norm` (0.9's rule for declarations).
 - An **action** is a `sex fun` whose first parameter is the actor, an
   `i64` id the model chooses. Only actions can be the subject of norms;
-  calling one runs the norm check first (§4). An action returns `bool` to its caller when it has no
-  declared result: `true` if it ran, `false` if a norm refused it. With a
+  calling one runs the norm check first (§5). An action returns `bool`
+  to its caller when it has no declared result: `true` if it ran, `false` if a norm refused it. With a
   declared result `T` it returns `Option<T>` (needs Option in WASM, so the
   first implementation allows only actions without a result).
 - `action_ref` names the action's parameters by position. The names are
@@ -116,7 +129,7 @@ window      = "valid" "from" int "until" int          (Unix seconds: nbf, exp)
   them: `report(by) after graze(by, plot, head)` is discharged only by the
   same `by`.
 
-## 4. Semantics
+## 5. Semantics
 
 **A role** is a predicate over an actor id. Its `holds` block follows
 RFC 0007 §4: read-only, loop-free, cannot trap.
@@ -128,13 +141,13 @@ its body runs:
    applies if its role holds for `a` and its `when` holds for `args` (no
    `when` means true). `when` follows RFC 0007 §4 and reads the state
    before the action.
-2. **Precedence** (§5) removes the norms that an applicable norm
+2. **Precedence** (§6) removes the norms that an applicable norm
    overrides.
 3. **Verdict.** If a `prohibit` remains, the action is refused: its body
-   does not run, an `action_refused` event is recorded (§7), and the call
+   does not run, an `action_refused` event is recorded (§8), and the call
    returns `false`. Otherwise the body runs and the call returns `true`.
    So a `permit` matters only by overriding a prohibition; model actions
-   are permitted unless prohibited (§2).
+   are permitted unless prohibited (§3).
 4. **Obligations.** After the body runs:
    - every `oblige` norm whose trigger is this action, whose role holds
      for `a`, adds a pending obligation `(norm, a, bindings, due =
@@ -157,7 +170,7 @@ entries. A trigger that finds the table full records
 `obligation_missed` at once with aux 1 (overflow) and runs the sanction,
 so no obligation disappears unrecorded.
 
-## 5. Precedence between conflicting norms
+## 6. Precedence between conflicting norms
 
 1. **Explicit overrides.** `overrides n` removes `n` when both apply. The
    override graph must be acyclic (a compile error otherwise), and
@@ -176,13 +189,13 @@ inferred: DOL would have to decide which of two predicates is narrower.
 Catala reaches the same rule by making exceptions explicit, which is what
 `overrides` does.
 
-## 6. Compilation
+## 7. Compilation
 
 Like rules (RFC 0007 §8), norms desugar on the AST into DOL the existing
 emitters compile:
 
 - each role becomes a pure function `dol_role.<name>(a: i64) -> bool`;
-- each action `f` becomes the wrapper `f` (the norm check of §4, then
+- each action `f` becomes the wrapper `f` (the norm check of §5, then
   the body, then the obligation bookkeeping) around a private
   `dol_action_body.f`;
 - the pending-obligation table and its scan are a DOL prelude on
@@ -207,7 +220,7 @@ inside the module bytes and therefore inside the signed package hash. A
 module without a `permit spirit` clause has no section, and the VM keeps
 today's behaviour, so existing Spirits are unaffected.
 
-## 7. Events
+## 8. Events
 
 All events are VCIL v3 event records (RFC 0007 §5, `log.rs`). The kinds
 exist; this RFC fixes their fields and adds two.
@@ -224,7 +237,7 @@ Two changes to v3's field rules (`log.rs` `valid`): kinds `0x8004`,
 Spirit emits these kinds, so the change stays within VCIL v3. The vudo
 decoder accepts the same range (V4).
 
-## 8. VM side (V4)
+## 9. VM side (V4)
 
 - Read `dol.capabilities.v1` when it is present. The effective grant is
   the intersection of its `host_caps` with the capabilities the signed
@@ -238,21 +251,21 @@ decoder accepts the same range (V4).
 - Model norms need no VM change: their events are ordinary world events
   that V2 already collects.
 
-## 9. Lean and SMT
+## 10. Lean and SMT
 
 A norm is also a proposition: `prohibit R to A when C` says no executed
 `A` by a member of `R` has `C` in its pre-state. With L4 this becomes a
 `Prop` over traces that a proof can establish for a given world, and with
-the SMT backend `dol-check` can test a norm set for conflicts (§5.3) and
+the SMT backend `dol-check` can test a norm set for conflicts (§6.3) and
 for obligations that can never be discharged. Both are later steps; the
 runtime events are the first evidence.
 
-## 10. Steps and tests
+## 11. Steps and tests
 
 1. This RFC (dol).
 2. L5 in dol:
    - parse `role`, `action` and `norm`; validate arity, bindings, the
-     override graph and §4's restrictions on `holds`, `when` and `else`;
+     override graph and §5's restrictions on `holds`, `when` and `else`;
    - desugar to roles, action wrappers and the obligation prelude;
    - emit `dol.capabilities.v1`;
    - first world: `worlds/spirits/commons-grazing/`, the model of §1 with
@@ -273,7 +286,7 @@ runtime events are the first evidence.
 - a host call outside the manifest returns `CAPABILITY_DENIED` and
   records `norm_refusal`; a granted call records nothing.
 
-## 11. Open questions
+## 12. Open questions
 
 1. **Obligations without a trigger.** "Every herder reports by tick 100"
    needs the set of role members, which a role predicate does not list.
