@@ -78,6 +78,8 @@ pub(crate) struct Desugared {
     pub min_pages: u32,
     /// Warnings for the compiler's report.
     pub warnings: Vec<String>,
+    /// The obliging norms, for the snapshot export (RFC 0009).
+    pub obligations: Vec<crate::wasm::snapshot::Obligation>,
 }
 
 /// Replaces roles, actions and norms with the DOL that enforces them.
@@ -498,9 +500,24 @@ pub(crate) fn desugar(decls: &mut Vec<Declaration>) -> Result<Desugared, WasmErr
         for _ in 0..OBLIGATION_FNS {
             splice.push(Splice::None);
         }
-        for n in norms.values() {
-            if matches!(n.clause, NormClause::Oblige { .. }) {
+        for (i, n) in norms.values().enumerate() {
+            if let NormClause::Oblige {
+                required, trigger, ..
+            } = &n.clause
+            {
                 splice.push(Splice::None);
+                out.obligations.push(crate::wasm::snapshot::Obligation {
+                    index: i,
+                    key: format!(
+                        "{}: {}({}) -> {}({})",
+                        n.name,
+                        trigger.action,
+                        trigger.bindings.join(", "),
+                        required.action,
+                        required.bindings.join(", ")
+                    ),
+                    arity: trigger.bindings.len(),
+                });
             }
         }
         out.min_pages = OBLIGATION_PAGES;

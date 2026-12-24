@@ -7381,3 +7381,475 @@ docs {
         assert_eq!(f.call(&mut store, 41).unwrap(), 42);
     }
 }
+
+// ============================================
+// World snapshot and restore (RFC 0009)
+// ============================================
+
+/// A world that defines `restored()` gets `snapshot`, `snapshot_ptr`,
+/// `scratch_ptr` and `restore`. The snapshot holds named state, so it
+/// restores into a changed module; restore is strict and all-or-nothing.
+/// Expected bytes come from RFC 0009 §2's layout, never from the compiler.
+mod world_snapshot {
+    use metadol::parse_dol_file;
+    use metadol::wasm::WasmCompiler;
+    use wasmtime::{Engine, Instance, Linker, Module, Store};
+
+    const COMMONS: &[u8] = include_bytes!("../worlds/spirits/commons-grazing/commons.wasm");
+    const COMMONS_FREE: &[u8] =
+        include_bytes!("../worlds/spirits/commons-grazing/commons-free.wasm");
+
+    const INVALID_ARGUMENT: i32 = -2;
+    const VERSION_MISMATCH: i32 = -5;
+
+    fn compile(src: &str) -> Vec<u8> {
+        let file = parse_dol_file(src).expect("parses");
+        let mut c = WasmCompiler::new();
+        let wasm = c
+            .compile_file(&file)
+            .unwrap_or_else(|e| panic!("compiles: {e}"));
+        assert!(c.ast_fallbacks().is_empty(), "{:?}", c.ast_fallbacks());
+        wasm
+    }
+
+    fn compile_err(src: &str) -> String {
+        let file = match parse_dol_file(src) {
+            Ok(f) => f,
+            Err(e) => return e.to_string(),
+        };
+        match WasmCompiler::new().compile_file(&file) {
+            Ok(_) => String::new(),
+            Err(e) => e.to_string(),
+        }
+    }
+
+    struct World {
+        store: Store<()>,
+        inst: Instance,
+    }
+
+    impl World {
+        fn new(wasm: &[u8]) -> World {
+            let engine = Engine::default();
+            let module = Module::new(&engine, wasm).expect("valid module");
+            let mut linker = Linker::new(&engine);
+            linker
+                .func_wrap("vudo_world_v1", "host_rule_check", |_: i32| -> i32 { 1 })
+                .unwrap();
+            let mut store = Store::new(&engine, ());
+            let inst = linker.instantiate(&mut store, &module).expect("links");
+            World { store, inst }
+        }
+
+        fn call(&mut self, name: &str) -> i32 {
+            self.inst
+                .get_typed_func::<(), i32>(&mut self.store, name)
+                .unwrap_or_else(|_| panic!("exports {name}"))
+                .call(&mut self.store, ())
+                .unwrap()
+        }
+
+        fn call1(&mut self, name: &str, a: i32) -> i32 {
+            self.inst
+                .get_typed_func::<i32, i32>(&mut self.store, name)
+                .unwrap_or_else(|_| panic!("exports {name}"))
+                .call(&mut self.store, a)
+                .unwrap()
+        }
+
+        fn get(&mut self, name: &str) -> i64 {
+            self.inst
+                .get_typed_func::<(), i64>(&mut self.store, name)
+                .unwrap_or_else(|_| panic!("exports {name}"))
+                .call(&mut self.store, ())
+                .unwrap()
+        }
+
+        fn getf(&mut self, name: &str) -> f64 {
+            self.inst
+                .get_typed_func::<(), f64>(&mut self.store, name)
+                .unwrap()
+                .call(&mut self.store, ())
+                .unwrap()
+        }
+
+        fn has(&mut self, name: &str) -> bool {
+            self.inst.get_func(&mut self.store, name).is_some()
+        }
+
+        fn bytes(&mut self, ptr: usize, len: usize) -> Vec<u8> {
+            let mem = self.inst.get_memory(&mut self.store, "memory").unwrap();
+            mem.data(&self.store)[ptr..ptr + len].to_vec()
+        }
+
+        fn snapshot(&mut self) -> Vec<u8> {
+            let n = self.call("snapshot");
+            assert!(n >= 32, "snapshot length {n}");
+            let p = self.call("snapshot_ptr") as usize;
+            self.bytes(p, n as usize)
+        }
+
+        /// Writes `snap` into scratch and restores it. A snapshot larger
+        /// than any this module accepts gets no scratch (0); `restore` of
+        /// that length must refuse it.
+        fn restore(&mut self, snap: &[u8]) -> i32 {
+            let p = self.call1("scratch_ptr", snap.len() as i32);
+            if p == 0 {
+                return self.call1("restore", snap.len() as i32);
+            }
+            let mem = self.inst.get_memory(&mut self.store, "memory").unwrap();
+            mem.data_mut(&mut self.store)[p as usize..p as usize + snap.len()]
+                .copy_from_slice(snap);
+            self.call1("restore", snap.len() as i32)
+        }
+
+        fn hash(&mut self) -> Vec<u8> {
+            let p = self.call("state_hash_ptr") as usize;
+            self.bytes(p, 32)
+        }
+
+        fn log(&mut self) -> Vec<(u64, u16)> {
+            let p = self.call("input_log_ptr") as usize;
+            let n = self.call("input_log_len") as usize;
+            let log = self.bytes(p, n);
+            let count = u32::from_le_bytes(log[8..12].try_into().unwrap()) as usize;
+            (0..count)
+                .map(|i| {
+                    let r = &log[48 + 32 * i..80 + 32 * i];
+                    (
+                        u64::from_le_bytes(r[0..8].try_into().unwrap()),
+                        u16::from_le_bytes([r[8], r[9]]),
+                    )
+                })
+                .collect()
+        }
+    }
+
+    /// A world with every kind of scalar state, the hook, and getters.
+    /// `extra` adds declarations (more state, a changed type, …).
+    fn small(vars: &str) -> String {
+        format!(
+            r#"{vars}
+
+pub sex fun bump() -> i32 {{
+    COUNT = COUNT + 1
+    RATE = RATE * 2.0
+    if ON {{
+        ON = false
+    }} else {{
+        ON = true
+    }}
+    return 0
+}}
+
+pub sex fun restored() {{
+    mem_store_i64(mem_static("derived", 8, 8), COUNT * 10)
+}}
+
+pub fun count() -> i64 {{
+    return COUNT
+}}
+
+pub fun rate() -> f64 {{
+    return RATE
+}}
+
+pub fun on() -> i64 {{
+    if ON {{
+        return 1
+    }}
+    return 0
+}}
+
+pub fun derived() -> i64 {{
+    return mem_load_i64(mem_static("derived", 8, 8))
+}}
+"#
+        )
+    }
+
+    const VARS: &str = "sex var COUNT: i64 = 5\nsex var RATE: f64 = 1\nsex var ON: bool = true\nsex var SMALL: i32 = 7";
+
+    /// One variable entry (RFC 0009 §2).
+    fn var(name: &str, code: u32, value: [u8; 8]) -> Vec<u8> {
+        let mut e = Vec::new();
+        e.extend_from_slice(&(name.len() as u32).to_le_bytes());
+        e.extend_from_slice(&code.to_le_bytes());
+        e.extend_from_slice(&value);
+        e.extend_from_slice(name.as_bytes());
+        while e.len() % 8 != 0 {
+            e.push(0);
+        }
+        e
+    }
+
+    fn header(vars: u32, obligations: u32, tick: i64, next: i64) -> Vec<u8> {
+        let mut h = b"DOLS".to_vec();
+        h.extend_from_slice(&1u32.to_le_bytes());
+        h.extend_from_slice(&vars.to_le_bytes());
+        h.extend_from_slice(&obligations.to_le_bytes());
+        h.extend_from_slice(&tick.to_le_bytes());
+        h.extend_from_slice(&next.to_le_bytes());
+        h
+    }
+
+    #[test]
+    fn the_snapshot_is_the_named_state_in_the_rfc_layout() {
+        let mut w = World::new(&compile(&small(VARS)));
+        w.call("bump");
+        w.call("bump");
+        // Sorted by name: COUNT, ON, RATE, SMALL. Type codes: i64 4, bool
+        // 11, f64 10, i32 3. No log and no obligations: tick and next are 0.
+        let mut want = header(4, 0, 0, 0);
+        want.extend(var("COUNT", 4, 7i64.to_le_bytes()));
+        want.extend(var("ON", 11, 1i64.to_le_bytes()));
+        want.extend(var("RATE", 10, 4.0f64.to_le_bytes()));
+        want.extend(var("SMALL", 3, 7i64.to_le_bytes()));
+        assert_eq!(w.snapshot(), want);
+    }
+
+    #[test]
+    fn restore_sets_every_variable_runs_the_hook_and_round_trips() {
+        let wasm = compile(&small(VARS));
+        let mut a = World::new(&wasm);
+        for _ in 0..3 {
+            a.call("bump");
+        }
+        let snap = a.snapshot();
+
+        let mut b = World::new(&wasm);
+        assert_eq!(b.derived_or_zero(), 0);
+        assert_eq!(b.restore(&snap), 0);
+        assert_eq!(b.get("count"), 8);
+        assert_eq!(b.getf("rate"), 8.0);
+        assert_eq!(b.get("on"), 0);
+        assert_eq!(
+            b.get("derived"),
+            80,
+            "restored() ran after the state was set"
+        );
+        assert_eq!(b.snapshot(), snap, "snapshot of the restored world");
+        // It keeps running from there.
+        b.call("bump");
+        a.call("bump");
+        assert_eq!(b.snapshot(), a.snapshot());
+    }
+
+    impl World {
+        fn derived_or_zero(&mut self) -> i64 {
+            self.get("derived")
+        }
+    }
+
+    #[test]
+    fn a_changed_module_restores_by_name_and_new_state_gets_its_initializer() {
+        let mut a = World::new(&compile(&small(VARS)));
+        a.call("bump");
+        let snap = a.snapshot();
+        // The new module declares its state in another order and adds EXTRA.
+        let changed = "sex var EXTRA: i64 = 9\nsex var SMALL: i32 = 7\nsex var ON: bool = true\nsex var RATE: f64 = 1\nsex var COUNT: i64 = 5\n\npub sex fun spoil() -> i32 {\n    EXTRA = 100\n    COUNT = 100\n    return 0\n}\n\npub fun extra() -> i64 {\n    return EXTRA\n}";
+        let mut b = World::new(&compile(&small(changed)));
+        b.call("spoil");
+        assert_eq!(b.restore(&snap), 0);
+        assert_eq!(b.get("count"), 6);
+        assert_eq!(b.get("on"), 0);
+        assert_eq!(b.getf("rate"), 2.0);
+        assert_eq!(b.get("extra"), 9, "not in the snapshot: its initializer");
+    }
+
+    /// Restores `snap` into a world that has run, and checks it was refused
+    /// with `status` and nothing changed.
+    fn refused(wasm: &[u8], snap: &[u8], status: i32) {
+        let mut w = World::new(wasm);
+        w.call("bump");
+        let before = w.snapshot();
+        assert_eq!(w.restore(snap), status);
+        assert_eq!(w.snapshot(), before, "a refused restore changes nothing");
+        assert_eq!(w.get("derived"), 0, "and does not run the hook");
+    }
+
+    #[test]
+    fn restore_is_strict_and_all_or_nothing() {
+        let wasm = compile(&small(VARS));
+        let mut a = World::new(&wasm);
+        for _ in 0..3 {
+            a.call("bump");
+        }
+        let snap = a.snapshot();
+
+        // A module without SMALL, and one where SMALL is an i64.
+        let dropped = "sex var COUNT: i64 = 5\nsex var RATE: f64 = 1\nsex var ON: bool = true";
+        refused(&compile(&small(dropped)), &snap, INVALID_ARGUMENT);
+        let retyped =
+            "sex var COUNT: i64 = 5\nsex var RATE: f64 = 1\nsex var ON: bool = true\nsex var SMALL: i64 = 7";
+        refused(&compile(&small(retyped)), &snap, INVALID_ARGUMENT);
+
+        let at = |s: &mut Vec<u8>, o: usize, v: &[u8]| s[o..o + v.len()].copy_from_slice(v);
+        let mut bad = snap.clone();
+        at(&mut bad, 0, b"DOLX");
+        refused(&wasm, &bad, INVALID_ARGUMENT);
+        let mut bad = snap.clone();
+        at(&mut bad, 4, &2u32.to_le_bytes());
+        refused(&wasm, &bad, VERSION_MISMATCH);
+        // ON (the second entry, at 32 + 24) set to 2.
+        let mut bad = snap.clone();
+        at(&mut bad, 56 + 8, &2i64.to_le_bytes());
+        refused(&wasm, &bad, INVALID_ARGUMENT);
+        // A nonzero pad byte after "ON".
+        let mut bad = snap.clone();
+        bad[56 + 16 + 2] = 1;
+        refused(&wasm, &bad, INVALID_ARGUMENT);
+        // Trailing bytes, a missing tail, a short header.
+        let mut bad = snap.clone();
+        bad.extend_from_slice(&[0; 8]);
+        refused(&wasm, &bad, INVALID_ARGUMENT);
+        refused(&wasm, &snap[..snap.len() - 8], INVALID_ARGUMENT);
+        refused(&wasm, &snap[..24], INVALID_ARGUMENT);
+        // COUNT twice: the first entry repeated in place of the second.
+        let mut bad = snap.clone();
+        let first = snap[32..56].to_vec();
+        at(&mut bad, 56, &first);
+        refused(&wasm, &bad, INVALID_ARGUMENT);
+
+        // scratch refuses a negative or oversized length.
+        let mut w = World::new(&wasm);
+        assert_eq!(w.call1("scratch_ptr", -1), 0);
+        assert_eq!(w.call1("scratch_ptr", 1 << 30), 0);
+    }
+
+    #[test]
+    fn only_a_world_with_restored_gets_the_exports() {
+        let src = small(VARS).replace("pub sex fun restored()", "pub sex fun refreshed()");
+        let mut w = World::new(&compile(&src));
+        for name in ["snapshot", "snapshot_ptr", "scratch_ptr", "restore"] {
+            assert!(!w.has(name), "{name} without restored()");
+        }
+        // Without the hook the names are the author's to use.
+        let own = "pub fun snapshot() -> i64 {\n    return 3\n}";
+        assert_eq!(World::new(&compile(own)).get("snapshot"), 3);
+    }
+
+    #[test]
+    fn the_hook_and_the_state_must_fit_a_snapshot() {
+        let e = compile_err(&small(VARS).replace("pub sex fun restored()", "pub fun restored()"));
+        assert!(e.contains("declare it as `sex fun restored()`"), "{e}");
+        let e = compile_err(&small(VARS).replace("restored()", "restored(x: i64)"));
+        assert!(e.contains("declare it as `sex fun restored()`"), "{e}");
+        let e = compile_err(&format!(
+            "{}\npub fun restore(len: i32) -> i32 {{\n    return 0\n}}",
+            small(VARS)
+        ));
+        assert!(e.contains("`restore` is defined by the compiler"), "{e}");
+        let e = compile_err(&format!(
+            "{}\nfun dol_snap_mine() -> i64 {{\n    return 0\n}}",
+            small(VARS)
+        ));
+        assert!(e.contains("reserved for the snapshot code"), "{e}");
+        let e = compile_err(&small(&format!("{VARS}\nsex var NAME: string = \"x\"")));
+        assert!(e.contains("scalar `sex var`"), "{e}");
+    }
+
+    /// Runs commons to `ticks`, returning the state hash after each tick
+    /// (index 0 = after init).
+    fn hashes(wasm: &[u8], ticks: u64) -> Vec<Vec<u8>> {
+        let mut w = World::new(wasm);
+        assert_eq!(w.call("init"), 0);
+        let mut out = vec![w.hash()];
+        for _ in 0..ticks {
+            assert_eq!(w.call("tick"), 0);
+            out.push(w.hash());
+        }
+        out
+    }
+
+    fn commons_at(wasm: &[u8], t: u64) -> (World, Vec<u8>) {
+        let mut w = World::new(wasm);
+        assert_eq!(w.call("init"), 0);
+        for _ in 0..t {
+            assert_eq!(w.call("tick"), 0);
+        }
+        let snap = w.snapshot();
+        (w, snap)
+    }
+
+    /// RFC 0009 §5, done when: a world restored at tick T and run on reaches
+    /// the hashes of the uninterrupted run, including an obligation that was
+    /// open at T and is missed after it.
+    #[test]
+    fn commons_restored_at_any_tick_continues_like_the_uninterrupted_run() {
+        let whole = hashes(COMMONS, 20);
+        let (mut full, _) = commons_at(COMMONS, 20);
+        let all = full.log();
+        for t in [0u64, 1, 3, 4, 10, 14, 15, 20] {
+            let (_, snap) = commons_at(COMMONS, t);
+            let mut w = World::new(COMMONS);
+            assert_eq!(w.call("init"), 0);
+            assert_eq!(w.restore(&snap), 0, "restore at {t}");
+            assert_eq!(
+                w.hash(),
+                whole[t as usize],
+                "hash right after restore at {t}"
+            );
+            assert_eq!(w.get("world_tick"), t as i64);
+            for k in t + 1..=20 {
+                assert_eq!(w.call("tick"), 0);
+                assert_eq!(w.hash(), whole[k as usize], "restored at {t}, tick {k}");
+            }
+            // The log restarts at T + 1 and records what the whole run did after T.
+            let after: Vec<_> = all.iter().copied().filter(|r| r.0 > t).collect();
+            assert_eq!(w.log(), after, "log after a restore at {t}");
+        }
+    }
+
+    #[test]
+    fn commons_snapshot_carries_the_open_obligation() {
+        // Tick 10: herder 3's report (commons.report_grazing, created at tick
+        // 4 by graze(3, 2, 10), due 14) is open; herders 2 and 1 reported.
+        let (_, snap) = commons_at(COMMONS, 10);
+        let h = |o: usize| i64::from_le_bytes(snap[o..o + 8].try_into().unwrap());
+        assert_eq!(
+            u32::from_le_bytes(snap[8..12].try_into().unwrap()),
+            6,
+            "six sex vars"
+        );
+        assert_eq!(
+            u32::from_le_bytes(snap[12..16].try_into().unwrap()),
+            1,
+            "one open obligation"
+        );
+        assert_eq!(h(16), 10, "committed tick");
+        assert_eq!(h(24), 3, "three obligations were created");
+        let key = b"commons.report_grazing: graze(by, plot, head) -> report(by)";
+        let ob = snap.len() - 64 - key.len().div_ceil(8) * 8;
+        assert_eq!(
+            u32::from_le_bytes(snap[ob..ob + 4].try_into().unwrap()) as usize,
+            key.len()
+        );
+        assert_eq!(h(ob + 8), 14, "due");
+        assert_eq!(h(ob + 16), 1, "the second obligation created");
+        assert_eq!(
+            [h(ob + 24), h(ob + 32), h(ob + 40), h(ob + 48), h(ob + 56)],
+            [3, 2, 10, 0, 0]
+        );
+        assert_eq!(&snap[ob + 64..ob + 64 + key.len()], key);
+    }
+
+    /// The norm-free twin cannot hold an open obligation, so it refuses a
+    /// snapshot with one; with none open, it takes the state.
+    #[test]
+    fn the_norm_free_twin_takes_commons_state_only_without_open_obligations() {
+        let (_, open) = commons_at(COMMONS, 10);
+        let mut twin = World::new(COMMONS_FREE);
+        assert_eq!(twin.call("init"), 0);
+        let before = twin.hash();
+        assert_eq!(twin.restore(&open), INVALID_ARGUMENT);
+        assert_eq!(twin.hash(), before, "refused: nothing changed");
+
+        let (mut parent, settled) = commons_at(COMMONS, 16);
+        assert_eq!(twin.restore(&settled), 0);
+        assert_eq!(twin.hash(), parent.hash());
+        assert_eq!(twin.call("tick"), 0);
+        assert_eq!(parent.call("tick"), 0);
+        assert_eq!(twin.hash(), parent.hash());
+    }
+}
