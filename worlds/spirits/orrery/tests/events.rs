@@ -45,7 +45,7 @@ fn record_event_refuses_input_kinds_and_invalid_fields() {
     let before = s.input_log().to_vec();
     for (kind, aux, value) in [
         (KIND_SPAWN, 0, [0; 3]),
-        (0x8006, 0, [0; 3]),
+        (0x8008, 0, [0; 3]),
         (EVENT_RULE_FAILURE, 0, [0; 3]),
         (EVENT_RULE_VIOLATION, 0, [1, 0, 0]),
     ] {

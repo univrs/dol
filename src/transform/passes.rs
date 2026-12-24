@@ -399,8 +399,11 @@ impl TreeShaking {
             let name = decl.name();
             let visibility = decl.visibility();
 
-            // Public declarations are always roots
-            if matches!(visibility, Visibility::Public | Visibility::PubSpirit) {
+            // Public declarations are always roots, and so are roles and
+            // norms: an action kept without its norms would run unchecked.
+            if matches!(visibility, Visibility::Public | Visibility::PubSpirit)
+                || matches!(decl, Declaration::Role(_) | Declaration::Norm(_))
+            {
                 self.roots.insert(name.to_string());
             }
         }

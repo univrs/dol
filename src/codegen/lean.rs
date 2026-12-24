@@ -295,6 +295,11 @@ impl Gen {
                 Declaration::Constraint(r) => self.rule(r),
                 Declaration::Const(c) => self.const_decl(c),
                 Declaration::SexVar(_) => {}
+                Declaration::Role(_) | Declaration::Action(_) | Declaration::Norm(_) => self.note(
+                    format!("`{}`", decl.name()),
+                    "roles, actions and norms have no Lean meaning yet (RFC 0008 §10)",
+                    decl.span(),
+                ),
                 Declaration::System(s) => self.note(
                     format!("system `{}`", s.name),
                     "systems have no Lean meaning yet",

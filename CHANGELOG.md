@@ -11,6 +11,29 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 
 ## [Unreleased]
 
+### Added
+- Deontic norms (roadmap L5, RFC 0008). Three declarations:
+  - `role name(a: i64) { holds { … } }`: a read-only check over an actor id. Exported as `dol_role.<name>`.
+  - `action f(actor: i64, …) { … }`: a `sex fun` whose calls the norms check. It returns `true` if it ran and `false` if a norm refused it.
+  - `norm name { … }`, with one clause:
+    - `permit`/`prohibit <role> to <action>(…) [when { … }]`;
+    - `oblige <role> to <action>(…) after <action>(…) within N ticks [else { … }]`;
+    - `permit spirit to use <family>, … [fuel N] [valid from N until N]`.
+
+  How they compile to WASM:
+  - A prohibition refuses the call and records `0x8006 action_refused`. `overrides` lifts a prohibition, transitively; where a permission and a prohibition both remain, the prohibition wins, and the compiler warns.
+  - A missed obligation records `0x8004 obligation_missed` at its due tick + 1, then runs its sanction and records `0x8007 sanction_applied`. Obligations live in a 4,096-entry table, and a full table records the miss at once (aux 1).
+  - `permit spirit` becomes the custom section `dol.capabilities.v1`: deterministic CBOR `{host_caps, fuel_max, nbf, exp}`, RFC 0005 §9's field names.
+  - Mistakes are compile errors: an unknown role or action, wrong arity, a `when` that could write state or trap, an `overrides` cycle, an unknown ABI family, a sanction that calls an action.
+  - A world with norms calls the new built-in `begin_tick(tick)` before each tick's actions, so their events follow that tick's input record. `check_rules(tick)` then scans for missed obligations before it runs the rule checks.
+
+  First world: `worlds/spirits/commons-grazing/`. A herder's grazing over the quota is refused at tick 3, the warden's relief overrides the quota, and a herder who never reports is fined at tick 15. Its twin without norms records none of these events.
+- The Spirit runtime's VCIL v3 decoder accepts the RFC 0008 §8 fields: kinds `0x8006` and `0x8007`, values on `0x8004`/`0x8006`/`0x8007`, and aux 1 on `0x8004`. `cube.wasm` and `orrery.wasm` link the runtime, so they are rebuilt.
+- `tests/worlds_abi_source.rs` pins each `[[world_v1.functions]]` entry's index: a `norm_refusal` event names a host call by that index (RFC 0008 §9), so the list is append-only.
+
+### Fixed
+- A `holds` check may read a map as `M.get_or(k, d)`, `M.contains_key(k)` or `M.len()`. Written that way, the name lexes as one qualified identifier, which the check previously refused.
+
 ## [0.9.0] - 2026-12-23
 
 ### Added

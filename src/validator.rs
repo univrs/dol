@@ -49,7 +49,7 @@
 use crate::ast::*;
 use crate::error::{ValidationError, ValidationWarning};
 use crate::typechecker::{Type, TypeChecker, TypeError};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// The result of validating a declaration.
 #[derive(Debug, Clone)]
@@ -188,6 +188,8 @@ fn validate_in_context(
         Declaration::Evolution(evolution) => validate_evolution(evolution, &mut result),
         Declaration::Function(_) => {} // Top-level functions don't need special validation yet
         Declaration::Const(_) | Declaration::SexVar(_) => {} // Constants and SexVars are validated by type checking
+        // Roles, actions and norms are checked as they compile (RFC 0008).
+        Declaration::Role(_) | Declaration::Action(_) | Declaration::Norm(_) => {}
     }
 
     // DOL 2.0 type checking: the whole declaration with `typecheck`,
@@ -525,6 +527,8 @@ fn validate_exegesis(decl: &Declaration, result: &mut ValidationResult) {
                 Declaration::Trait(_) => "trait",
                 Declaration::Constraint(_) => "rule",
                 Declaration::System(_) => "system",
+                Declaration::Role(_) => "role",
+                Declaration::Norm(_) => "norm",
                 _ => "evo",
             };
             result.add_error(ValidationError::MissingDocs {
@@ -604,6 +608,9 @@ fn validate_naming(decl: &Declaration, result: &mut ValidationResult) {
 
         // SexVars should be SCREAMING_SNAKE_CASE like constants
         Declaration::SexVar(_) => {}
+
+        // Roles and norms are qualified like rules; actions are functions.
+        Declaration::Role(_) | Declaration::Action(_) | Declaration::Norm(_) => {}
     }
 }
 
@@ -640,7 +647,10 @@ fn validate_statements(decl: &Declaration, result: &mut ValidationResult) {
         | Declaration::Evolution(_)
         | Declaration::Function(_)
         | Declaration::Const(_)
-        | Declaration::SexVar(_) => return, // Different structure
+        | Declaration::SexVar(_)
+        | Declaration::Role(_)
+        | Declaration::Action(_)
+        | Declaration::Norm(_) => return, // Different structure
     };
 
     // Check for duplicate statements
@@ -793,6 +803,8 @@ fn validate_evolution(evolution: &Evo, result: &mut ValidationResult) {
 struct TypeContext {
     /// Top-level function signatures and typed constants.
     globals: Vec<(String, Type)>,
+    /// Parameter types of each action (RFC 0008), for a norm's bindings.
+    actions: HashMap<String, Vec<TypeExpr>>,
     /// Type names declared in the file. `None` when type names cannot be
     /// resolved (single-declaration API, or the file has `use` imports).
     known_types: Option<HashSet<String>>,
@@ -801,9 +813,22 @@ struct TypeContext {
 impl TypeContext {
     fn for_file(file: &DolFile, other_types: &HashSet<String>) -> Self {
         let mut globals = Vec::new();
+        let mut actions = HashMap::new();
         for decl in &file.declarations {
             match decl {
                 Declaration::Function(f) => globals.push((f.name.clone(), function_type(f))),
+                // A call to an action returns whether it ran (RFC 0008 §4).
+                Declaration::Action(f) => {
+                    let mut ty = function_type(f);
+                    if let Type::Function { return_type, .. } = &mut ty {
+                        **return_type = Type::Bool;
+                    }
+                    globals.push((f.name.clone(), ty));
+                    actions.insert(
+                        f.name.clone(),
+                        f.params.iter().map(|p| p.type_ann.clone()).collect(),
+                    );
+                }
                 Declaration::Const(ConstDecl {
                     name,
                     type_ann: Some(ty),
@@ -826,6 +851,7 @@ impl TypeContext {
 
         Self {
             globals,
+            actions,
             known_types,
         }
     }
@@ -896,6 +922,9 @@ fn validate_types(decl: &Declaration, ctx: &TypeContext, result: &mut Validation
             }
         }
         Declaration::Function(f) => validate_function_types(f, &mut checker, ctx, result),
+        Declaration::Role(_) | Declaration::Action(_) | Declaration::Norm(_) => {
+            validate_deontic_types(decl, &mut checker, ctx, result)
+        }
         Declaration::Const(c) => validate_value_types(
             &c.name,
             c.type_ann.as_ref(),
@@ -930,6 +959,9 @@ fn validate_function_bodies(decl: &Declaration, ctx: &TypeContext, result: &mut 
     }
     match decl {
         Declaration::Function(f) => validate_function_types(f, &mut checker, ctx, result),
+        Declaration::Role(_) | Declaration::Action(_) | Declaration::Norm(_) => {
+            validate_deontic_types(decl, &mut checker, ctx, result)
+        }
         Declaration::Gene(Gen { statements, .. })
         | Declaration::Trait(Trait { statements, .. })
         | Declaration::System(System { statements, .. }) => {
@@ -957,6 +989,59 @@ fn validate_function_bodies(decl: &Declaration, ctx: &TypeContext, result: &mut 
         }
         _ => {}
     }
+}
+
+/// Type-checks a role's `holds`, an action's body, and a norm's `when` and
+/// sanction (RFC 0008). A norm's bindings have the types of its action's
+/// parameters; the bindings of an unknown action are `Unknown` (compiling
+/// the norm reports the unknown action).
+fn validate_deontic_types(
+    decl: &Declaration,
+    checker: &mut TypeChecker,
+    ctx: &TypeContext,
+    result: &mut ValidationResult,
+) {
+    let bind_ref = |checker: &mut TypeChecker, r: &ActionRef| {
+        let types = ctx.actions.get(&r.action);
+        for (i, name) in r.bindings.iter().enumerate() {
+            let ty = types
+                .and_then(|t| t.get(i))
+                .map(Type::primitive_or_unknown)
+                .unwrap_or(Type::Unknown);
+            checker.bind(name.clone(), ty);
+        }
+    };
+    match decl {
+        Declaration::Role(r) => {
+            checker.bind(r.param.clone(), Type::primitive_or_unknown(&r.param_type));
+            let what = format!("`holds` of role '{}'", r.name);
+            check_expr_against(&r.check, &Type::Bool, &what, checker, result, r.span);
+        }
+        Declaration::Action(f) => validate_function_types(f, checker, ctx, result),
+        Declaration::Norm(n) => match &n.clause {
+            NormClause::Deontic { action, when, .. } => {
+                bind_ref(checker, action);
+                if let Some(when) = when {
+                    let what = format!("`when` of norm '{}'", n.name);
+                    check_expr_against(when, &Type::Bool, &what, checker, result, n.span);
+                }
+            }
+            // A sanction sees the trigger's bindings: names only the required
+            // action binds have no value when the obligation is missed.
+            NormClause::Oblige {
+                trigger, sanction, ..
+            } => {
+                bind_ref(checker, trigger);
+                if let Some(stmts) = sanction {
+                    checker.check_function(&[], None, stmts);
+                    flush_type_errors(checker, result, n.span);
+                }
+            }
+            NormClause::Host { .. } => {}
+        },
+        _ => {}
+    }
+    flush_type_errors(checker, result, decl.span());
 }
 
 /// Moves the checker's accumulated errors into `result`.

@@ -175,6 +175,9 @@ declaration_body = gen_decl
                  | type_decl
                  | trait_decl
                  | rule_decl
+                 | role_decl
+                 | action_decl
+                 | norm_decl
                  | system_decl
                  | evo_decl
                  | sex_decl
@@ -212,6 +215,31 @@ holds_clause     = 'holds' , '{' , expression , '}' ;
                    (* RFC 0007: a check, run in the world after each committed tick.
                       `holds` is contextual: it is a keyword only before `{` in a
                       rule body. The rule holds when all its clauses do. *)
+
+(* --- role, action, norm (RFC 0008) --- *)
+(* `role`, `action` and `norm` are keywords only at the start of a top-level
+   declaration, before a name; `permit`, `prohibit`, `oblige`, `to`,
+   `after`, `within`, `ticks`, `fuel`, `valid`, `until` and `overrides` only
+   inside a norm. All stay usable as names elsewhere. *)
+role_decl        = 'role' , identifier , '(' , identifier , ':' , type , ')' ,
+                   '{' , [ docs_block ] , holds_clause , [ docs_block ] , '}' ,
+                   [ docs_block ] ;
+                   (* One actor parameter, an i64 id; one read-only check. *)
+action_decl      = 'action' , identifier , '(' , params , ')' , block , [ docs_block ] ;
+                   (* A `sex fun` whose first parameter is the actor; every
+                      parameter is an i64. It returns whether it ran (bool). A
+                      declared result is an error until actions can return Option. *)
+norm_decl        = 'norm' , identifier , '{' , [ docs_block ] , norm_clause ,
+                   [ overrides ] , [ docs_block ] , '}' , [ docs_block ] ;
+norm_clause      = ( 'permit' | 'prohibit' ) , identifier , 'to' , action_ref ,
+                       [ 'when' , '{' , expression , '}' ]
+                 | 'oblige' , identifier , 'to' , action_ref , 'after' , action_ref ,
+                       'within' , integer , 'ticks' , [ 'else' , block ]
+                 | 'permit' , 'spirit' , 'to' , 'use' , identifier , { ',' , identifier } ,
+                       [ 'fuel' , integer ] , [ 'valid' , 'from' , integer , 'until' , integer ] ;
+action_ref       = identifier , '(' , [ identifier , { ',' , identifier } ] , ')' ;
+                   (* one new binding per parameter of the action, by position *)
+overrides        = 'overrides' , identifier , { ',' , identifier } ;
 
 (* --- system --- *)
 system_decl      = 'system' , identifier , [ skipped_generics ] , [ '@' , version ] ,

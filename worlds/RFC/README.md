@@ -11,6 +11,6 @@ Files use stable sequential numbers (`NNNN-slug.md`). The version lives in each 
 | [0005](0005-principal-identity.md) | Principal Identity, Credentials & Delegated Authority | 0.1.1 | Draft |
 | [0006](0006-contracts-on-fun.md) | Contracts on `fun` (`requires`, `ensures`, `old`, `result`) | 0.1.0 | Draft |
 | [0007](0007-executable-rules.md) | Executable rules (`holds`, `check_rules`, `host_rule_check`) | 0.1.1 | Draft (implemented in dol) |
-| [0008](0008-deontic-norms.md) | Deontic norms (`role`, `action`, `norm`: permit, prohibit, oblige) | 0.1.1 | Draft |
+| [0008](0008-deontic-norms.md) | Deontic norms (`role`, `action`, `norm`: permit, prohibit, oblige) | 0.1.2 | Accepted |
 
 Note: RFC 0003 §20 sketches `0001-world-kernel.md` / `0002-correctness-execution-contract.md`. All three historical documents are kept, so the contract is 0003. §20's example list is illustrative and is not edited.
