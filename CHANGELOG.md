@@ -12,6 +12,7 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 ## [Unreleased]
 
 ### Added
+- `dol compile` resolves `use` (ADR-015, MISSION64). `use ui.text.{ draw_int, text_width as width }` loads `ui/text.dol` from the entry file's directory, or else from the nearest `worlds/lib`, whose `module` line must match. Only brace lists of `pub` items are accepted, and a module's `sex var` cannot be imported. Only what the program uses is merged, under module-qualified names (`ui::text::draw_int`), so library helpers never clash with the app; identical host imports are merged once. An unknown module or item, a mismatched header, a private item, a cycle, a duplicate name, `*`, `pub use` and registry, git or URL sources are errors naming the `use` line. The library entry point is `metadol::wasm::modules::resolve_file`.
 - Deontic norms (roadmap L5, RFC 0008). Three declarations:
   - `role name(a: i64) { holds { … } }`: a read-only check over an actor id. Exported as `dol_role.<name>`.
   - `action f(actor: i64, …) { … }`: a `sex fun` whose calls the norms check. It returns `true` if it ran and `false` if a norm refused it.

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | Accepted 2026-12-24 (Amir); not yet implemented |
+| **Status** | Accepted 2026-12-24 (Amir); implemented in the use-resolution PR |
 | **Date** | 2026-12-24 |
 | **Deciders** | Amir (maintainer) |
 | **Supersedes** | N/A |
@@ -49,7 +49,7 @@
 
 ## Bounded patch
 
-A resolver module (`src/wasm/imports.rs`):
+A resolver module (`src/wasm/modules.rs`):
 - it reads and parses the imported files;
 - it checks the header, the items and cycles;
 - it merges the selected declarations, including what they in turn need from their own module.

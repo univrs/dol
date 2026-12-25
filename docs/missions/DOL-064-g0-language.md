@@ -25,7 +25,7 @@ cargo test --features cli,serde,wasm,vudo --test mission64_g0
 | No duplicate publication (L6) | a `bool` set once inside the guarded action | Yes | `generated_internals_are_not_exported` |
 | Durable state (G4) | `restored()` hook → snapshot/restore (RFC 0009) | Yes | `wasm_execution::world_snapshot` |
 | Drawing and input (G3) | bodiless `sex fun host_gpu_*`, `host_input_poll` (world ABI v1) | Yes | `wasm_host_abi`, `worlds_abi_source` |
-| Reusable `ui` library | `use ui.text.{ … }` | Not resolved (ADR-015) | `use_imports_resolve_from_the_entry_directory` (ignored) |
+| Reusable `ui` library | `use ui.text.{ … }` | Yes since ADR-015: `dol compile` resolves it | `use_imports_resolve_from_the_entry_directory`, `tests/use_resolution.rs` |
 | `Option` / `Result`, generics | built in / monomorphized | Yes | dol #149, #146 |
 
 ## 3. Answers to the runtime half's questions (§4 of DOL-064-g0-runtime.md)
@@ -41,7 +41,7 @@ Each has a minimal reproduction, alternatives, a compatibility assessment, a bou
 | ADR | Exception | Blocks | Kind |
 | --- | --- | --- | --- |
 | [ADR-014](../ADRs/ADR-014-wasm-export-surface.md) | Generated internals (`dol_action_body_*`, sanctions, obligation and snapshot helpers) are exported; a direct call skips the publish guard | G1 L4/L5 | export surface: accepted and implemented |
-| [ADR-015](../ADRs/ADR-015-wasm-use-resolution.md) | `use` is not resolved in the WASM path | G3 (the `ui` library) | lowering repair |
+| [ADR-015](../ADRs/ADR-015-wasm-use-resolution.md) | `use` is not resolved in the WASM path | G3 (the `ui` library) | lowering repair: accepted and implemented |
 | [ADR-016](../ADRs/ADR-016-wasm-string-bytes.md) | A string's bytes cannot be read (`str_len`, `str_byte`) | G3 labels (a workaround exists) | additive built-ins, needs approval |
 
 ## 5. G0 status (language half)

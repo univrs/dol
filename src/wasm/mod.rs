@@ -104,6 +104,7 @@ pub(crate) mod hir_emit;
 pub mod host_abi;
 pub mod imports;
 pub mod layout;
+pub mod modules;
 #[cfg(feature = "wasm-compile")]
 pub(crate) mod props;
 /// World ABI families a `permit spirit to use …` norm may name (RFC 0008 §7).

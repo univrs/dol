@@ -108,7 +108,6 @@ fn generated_internals_are_not_exported() {
 
 #[test]
 #[cfg(feature = "vudo")]
-#[ignore = "ADR-015: `use` is not resolved when compiling to WASM"]
 fn use_imports_resolve_from_the_entry_directory() {
     // Through the real CLI (`dol compile`), as the mission builds the app.
     let dir = std::env::temp_dir().join(format!("m64-use-{}", std::process::id()));
