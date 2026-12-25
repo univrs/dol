@@ -335,9 +335,11 @@ fn subst_ty(t: &TypeExpr, s: &Subst) -> TypeExpr {
         TypeExpr::Function {
             params,
             return_type,
+            effectful,
         } => TypeExpr::Function {
             params: params.iter().map(|a| subst_ty(a, s)).collect(),
             return_type: Box::new(subst_ty(return_type, s)),
+            effectful: *effectful,
         },
         TypeExpr::Tuple(ts) => TypeExpr::Tuple(ts.iter().map(|a| subst_ty(a, s)).collect()),
         TypeExpr::Enum { variants } => TypeExpr::Enum {
@@ -393,10 +395,12 @@ fn unify_into(pattern: &TypeExpr, actual: &TypeExpr, params: &[String], s: &mut 
             TypeExpr::Function {
                 params: p1,
                 return_type: r1,
+                ..
             },
             TypeExpr::Function {
                 params: p2,
                 return_type: r2,
+                ..
             },
         ) => {
             p1.len() == p2.len()
@@ -417,6 +421,7 @@ fn concrete(t: &TypeExpr, params: &[String]) -> bool {
         TypeExpr::Function {
             params: ps,
             return_type,
+            ..
         } => ps.iter().all(|a| concrete(a, params)) && concrete(return_type, params),
         TypeExpr::Enum { .. } | TypeExpr::Never => true,
     }
@@ -431,7 +436,13 @@ fn type_text(t: &TypeExpr) -> String {
         TypeExpr::Function {
             params,
             return_type,
-        } => format!("({}) -> {}", list_text(params), type_text(return_type)),
+            effectful,
+        } => format!(
+            "{}({}) -> {}",
+            if *effectful { "sex " } else { "" },
+            list_text(params),
+            type_text(return_type)
+        ),
         TypeExpr::Enum { .. } => "enum".into(),
         TypeExpr::Never => "!".into(),
     }
@@ -560,12 +571,14 @@ impl Mono {
             TypeExpr::Function {
                 params,
                 return_type,
+                effectful,
             } => TypeExpr::Function {
                 params: params
                     .iter()
                     .map(|a| self.mangle(a))
                     .collect::<Result<_, _>>()?,
                 return_type: Box::new(self.mangle(return_type)?),
+                effectful: *effectful,
             },
             other => other.clone(),
         })
@@ -909,6 +922,8 @@ impl Mono {
                     (Some(params), Some(r)) => Some(TypeExpr::Function {
                         params,
                         return_type: Box::new(r),
+                        // Effects are checked by the type checker, not here.
+                        effectful: false,
                     }),
                     _ => None,
                 }

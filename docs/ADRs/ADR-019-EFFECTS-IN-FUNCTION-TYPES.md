@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | Proposed |
+| **Status** | Accepted (2026-12-25); Option 1 implemented |
 | **Date** | 2026-12-24 |
 | **Deciders** | Amir (maintainer approval required: type system, frozen by MISSION64 §2) |
 | **Supersedes** | N/A |
@@ -66,7 +66,11 @@ the body is pure, and the effect arrives with the argument.
 3. Lint only: run the `SexLinter` across closure arguments. Cannot see through a value stored
    in a variable or a record field.
 
-## Decision (recommended; needs Amir)
+## Decision
+
+Accepted by Amir on 2026-12-25: Option 1, spelled `sex (A) -> B`, applied to closures only. The direct-call gap (a pure `fun` calling a `sex fun` by name, ADR-006) is left for its own ADR.
+
+### As proposed
 
 Phase the work: Option 1 first (one bit, mapped from the existing `sex` marker, no new
 capability names); Option 2 only after the host ABI has a stable capability list. Decisions for
@@ -113,3 +117,4 @@ new marker. No ABI change: the effect is erased at the WASM level (same `i64` cl
 | Date | Change |
 |------|--------|
 | 2026-12-24 | Proposed |
+| 2026-12-25 | Accepted and implemented (Option 1). As built, in the type checker: a lambda is effectful if its body calls an effectful callee (a `sex fun`, an action, or a value of type `sex (A) -> B`) or reads or writes a file-level `sex var` that no local shadows. Subtyping applies everywhere types are compared (arguments, annotated `let`, results, assignments). A pure function may not call a parameter or local of effectful type; that is a call through a closure, so it is in scope. The flag is in `TypeExpr::Function` and `Type::Function` and is erased when lowering to HIR. |

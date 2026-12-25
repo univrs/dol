@@ -1162,12 +1162,15 @@ pub enum TypeExpr {
         /// Type arguments
         args: Vec<TypeExpr>,
     },
-    /// Function type (e.g., `(i32, string) -> bool`)
+    /// Function type (e.g., `(i32, string) -> bool`, or `sex (i64) -> i64`)
     Function {
         /// Parameter types
         params: Vec<TypeExpr>,
         /// Return type
         return_type: Box<TypeExpr>,
+        /// Written `sex (A) -> B`: a value of this type may perform effects.
+        /// Without it the function type is pure (ADR-019).
+        effectful: bool,
     },
     /// Tuple type (e.g., `(Int32, String, Bool)`)
     Tuple(Vec<TypeExpr>),

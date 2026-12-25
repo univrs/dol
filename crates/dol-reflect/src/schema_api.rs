@@ -140,6 +140,7 @@ impl FieldReflection {
             TypeExpr::Function {
                 params,
                 return_type,
+                ..
             } => {
                 let params_str = params
                     .iter()

@@ -175,6 +175,7 @@ fn map_type_expr(type_expr: &TypeExpr) -> String {
         TypeExpr::Function {
             params,
             return_type,
+            ..
         } => {
             let param_strs: Vec<_> = params.iter().map(map_type_expr).collect();
             let ret_str = map_type_expr(return_type);

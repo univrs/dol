@@ -205,6 +205,7 @@ fn map_type_expr(type_expr: &TypeExpr) -> String {
         TypeExpr::Function {
             params,
             return_type,
+            ..
         } => {
             let param_strs: Vec<_> = params
                 .iter()

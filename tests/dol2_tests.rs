@@ -427,7 +427,9 @@ fn test_complex_function_type() {
         TypeExpr::Function {
             params,
             return_type,
+            effectful,
         } => {
+            assert!(!effectful);
             assert_eq!(params.len(), 3);
             match *return_type {
                 TypeExpr::Generic { .. } => {}

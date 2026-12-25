@@ -1381,6 +1381,7 @@ fn test_parse_type_function() {
         TypeExpr::Function {
             params,
             return_type,
+            ..
         } => {
             assert_eq!(params.len(), 2);
             match *return_type {

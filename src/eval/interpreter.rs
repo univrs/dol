@@ -512,10 +512,7 @@ impl Interpreter {
                     .collect();
                 (name.clone(), "generic".to_string(), arg_names)
             }
-            TypeExpr::Function {
-                params,
-                return_type: _,
-            } => (
+            TypeExpr::Function { params, .. } => (
                 "Function".to_string(),
                 "function".to_string(),
                 params

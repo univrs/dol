@@ -736,6 +736,7 @@ fn test_codegen_type_mapping_functions() {
                 TypeExpr::Named("String".to_string()),
             ],
             return_type: Box::new(TypeExpr::Named("Bool".to_string())),
+            effectful: false,
         }),
         "fn(i32, String) -> bool"
     );

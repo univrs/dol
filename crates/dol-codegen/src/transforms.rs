@@ -173,6 +173,7 @@ impl TypeInferenceVisitor {
             TypeExpr::Function {
                 params,
                 return_type,
+                ..
             } => {
                 let param_types = params
                     .iter()

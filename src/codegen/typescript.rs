@@ -406,6 +406,7 @@ impl TypeMapper for TypeScriptCodegen {
             Type::Function {
                 params,
                 return_type,
+                ..
             } => {
                 let param_types: Vec<_> = params
                     .iter()
@@ -527,6 +528,7 @@ impl TypeMapper for TypeScriptCodegen {
             TypeExpr::Function {
                 params,
                 return_type,
+                ..
             } => {
                 let param_types: Vec<_> = params
                     .iter()

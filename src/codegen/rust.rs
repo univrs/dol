@@ -3736,6 +3736,7 @@ impl TypeMapper for RustCodegen {
             Type::Function {
                 params,
                 return_type,
+                ..
             } => {
                 let param_types: Vec<_> = params.iter().map(Self::map_type).collect();
                 let ret = Self::map_type(return_type);
@@ -3818,6 +3819,7 @@ impl TypeMapper for RustCodegen {
             TypeExpr::Function {
                 params,
                 return_type,
+                ..
             } => {
                 let param_types: Vec<_> = params.iter().map(Self::map_type_expr).collect();
                 let ret = Self::map_type_expr(return_type);
@@ -4634,6 +4636,7 @@ mod tests {
         let expr = Expr::Reflect(Box::new(TypeExpr::Function {
             params: vec![TypeExpr::Named("Int32".to_string())],
             return_type: Box::new(TypeExpr::Named("Bool".to_string())),
+            effectful: false,
         }));
         assert_eq!(gen.gen_expr(&expr), "TypeInfo::get::<fn(i32) -> bool>()");
     }

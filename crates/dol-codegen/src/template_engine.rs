@@ -419,6 +419,7 @@ fn map_type_expr_rust(type_expr: &TypeExpr) -> String {
         TypeExpr::Function {
             params,
             return_type,
+            ..
         } => {
             let param_strs: Vec<_> = params.iter().map(map_type_expr_rust).collect();
             let ret_str = map_type_expr_rust(return_type);
@@ -458,6 +459,7 @@ fn map_type_expr_typescript(type_expr: &TypeExpr) -> String {
         TypeExpr::Function {
             params,
             return_type,
+            ..
         } => {
             let param_strs: Vec<_> = params
                 .iter()
