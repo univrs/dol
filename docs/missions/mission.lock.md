@@ -2,7 +2,7 @@
 
 The baseline for [MISSION64](../MISSION64.md), recorded at G0 kickoff on 2026-12-24 (19:30 CST). Every gate's evidence names these commits. A gate run on later commits records its own commits beside these.
 
-Runtime half: written by the VUDO session. The language half (compiler feature inventory and the `use` resolution exception) is added by the DOL session at its G0.
+Runtime half: written by the VUDO session. Language half: the DOL session, below.
 
 ## Repositories
 
@@ -31,5 +31,19 @@ From this lock until G8, or until a maintainer revises the mission, the surfaces
 
 | Exception | Owner | State |
 | --- | --- | --- |
-| The WASM compiler resolves `use` (a lowering repair: `use` is in the grammar, the AST, `dol-build` and the Rust generator, but `src/wasm/compiler.rs` only warns) | DOL session | to be filed at its G0 |
-| `dol_action_body_publish` can be called directly, skipping the publish guard | DOL session | to be filed at its G0 |
+| The WASM compiler resolves `use` (a lowering repair: `use` is in the grammar, the AST, `dol-build` and the Rust generator, but `src/wasm/compiler.rs` only warns) | DOL session | filed: [ADR-015](../ADRs/ADR-015-wasm-use-resolution.md), proposed |
+| `dol_action_body_publish` can be called directly, skipping the publish guard (with the other generated internals) | DOL session | filed: [ADR-014](../ADRs/ADR-014-wasm-export-surface.md), proposed |
+| A world cannot read a string's bytes (`str_len`, `str_byte`) | DOL session | filed: [ADR-016](../ADRs/ADR-016-wasm-string-bytes.md), proposed |
+
+## Language (DOL session, G0)
+
+The language baseline is later than the runtime pin above: generics (#146) and `Option`/`Result` (#149) landed between the two, as ordered before the mission began. Inventory and answers: [DOL-064-g0-language.md](DOL-064-g0-language.md).
+
+| Part | Pin | Note |
+| --- | --- | --- |
+| univrs/dol (language baseline) | `493f1f14` | dol 0.9.0 on crates.io, plus #146 (generics in WASM) and #149 (`Option`/`Result`, strict `?`) |
+| Rust | rustc 1.99.1 (58cf8f9c3 2026-10-13); MSRV 1.84.0 in CI | |
+| Grammar | `docs/grammar.ebnf` at the pin | frozen |
+| Type checker | `src/typechecker.rs` at the pin | frozen except correctness fixes |
+| WASM emitters | `src/wasm/` at the pin (HIR emitter, AST fallback) | lowering repairs only |
+| Acceptance tests | `tests/mission64_g0.rs` | run with `--features cli,serde,wasm,vudo` |
