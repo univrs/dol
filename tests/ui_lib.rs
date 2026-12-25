@@ -532,3 +532,103 @@ fn library_state_is_reached_only_through_its_functions() {
     let _ = std::fs::remove_file(&path);
     assert!(err.to_string().contains("UI_CLICKS"), "{err}");
 }
+
+/// A world importing the string and byte text functions as well (ADR-016).
+fn text_world(body: &str) -> String {
+    world(body).replacen(
+        "use ui.text.{ draw_int }",
+        "use ui.text.{ draw_int, draw_str, draw_bytes }",
+        1,
+    )
+}
+
+/// The mesh handle of a glyph in a world that draws only text: the 95
+/// glyph meshes are the first resources created, in code order.
+fn glyph(c: u8) -> u32 {
+    u32::from(c) - 32 + 1
+}
+
+#[test]
+fn draw_str_draws_what_draw_bytes_draws_for_the_same_bytes() {
+    let label = "Tests pass";
+    let by_str = run(
+        &text_world(&format!(
+            "    let x = draw_str(\"{label}\", 40, 40, 3, 0xf3ecd8, 1)"
+        )),
+        vec![],
+        1,
+    );
+    let mut stores = String::from("    let p = mem_static(\"label\", 16, 8)\n");
+    for (i, b) in label.bytes().enumerate() {
+        stores += &format!("    mem_store_u8(p + {i}, {b})\n");
+    }
+    let by_bytes = run(
+        &text_world(&format!(
+            "{stores}    let x = draw_bytes(p, {}, 40, 40, 3, 0xf3ecd8, 1)",
+            label.len()
+        )),
+        vec![],
+        1,
+    );
+    let it = items(&by_str.packets[0]);
+    assert_eq!(it, items(&by_bytes.packets[0]));
+    let meshes: Vec<u32> = it.iter().map(|i| i.0).collect();
+    let want: Vec<u32> = label.bytes().filter(|&b| b != b' ').map(glyph).collect();
+    assert_eq!(meshes, want, "one glyph per byte, the space left out");
+    assert_eq!(
+        it[5].2,
+        40.0 + 18.0 * 6.0 + 9.0,
+        "'p' sits in cell 6, after the space"
+    );
+}
+
+#[test]
+fn draw_str_returns_the_x_after_the_text_and_draws_other_bytes_as_question_marks() {
+    // "é!" is three UTF-8 bytes: C3 A9 21. Each byte is one cell; the two
+    // bytes outside printable ASCII draw as '?'. 10 + 3 cells x 6 x 2 = 46,
+    // which draw_int then writes at y 100.
+    let h = run(
+        &text_world(
+            "    let x = draw_str(\"é!\", 10, 0, 2, 0xffffff, 1)\n    let y = draw_int(x, 0, 100, 1, 0xffffff, 1)",
+        ),
+        vec![],
+        1,
+    );
+    let meshes: Vec<u32> = items(&h.packets[0]).iter().map(|i| i.0).collect();
+    assert_eq!(
+        meshes,
+        [
+            glyph(b'?'),
+            glyph(b'?'),
+            glyph(b'!'),
+            glyph(b'4'),
+            glyph(b'6')
+        ]
+    );
+}
+
+#[test]
+fn an_empty_string_draws_nothing_and_returns_x() {
+    let h = run(
+        &text_world(
+            "    let x = draw_str(\"\", 7, 0, 3, 0xffffff, 1)\n    let y = draw_int(x, 0, 100, 1, 0xffffff, 1)",
+        ),
+        vec![],
+        1,
+    );
+    let meshes: Vec<u32> = items(&h.packets[0]).iter().map(|i| i.0).collect();
+    assert_eq!(meshes, [glyph(b'7')], "only draw_int's 7");
+}
+
+#[test]
+fn a_label_costs_little_fuel_after_the_first_frame() {
+    let (_, used) = run_metered(
+        &text_world(
+            "    let x = draw_str(\"Publish when every item is done\", 40, 40, 3, 0x1d2b4f, 1)",
+        ),
+        vec![],
+        3,
+        0,
+    );
+    assert!(used[2] < 200_000, "a 31-byte label used {} fuel", used[2]);
+}

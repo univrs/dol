@@ -10,7 +10,7 @@ It is generic: no checklist state, labels or publication policy lives here. Unde
 | --- | --- | --- |
 | `ui.frame` | `frame.dol` | `begin_frame()`, `submit_frame()`, `frame_ticks()`, `ui_width()`, `ui_height()` (canvas pixels) |
 | `ui.box` | `box.dol` | `quad(x, y, w, h, rgb, layer)`, `panel(x, y, w, h, fill, edge, bw, layer)` |
-| `ui.text` | `text.dol` | `draw_bytes(ptr, len, x, y, scale, rgb, layer)`, `draw_int(n, x, y, scale, rgb, layer)`, `text_width(len, scale)` |
+| `ui.text` | `text.dol` | `draw_str(s, x, y, scale, rgb, layer)`, `draw_bytes(ptr, len, x, y, scale, rgb, layer)`, `draw_int(n, x, y, scale, rgb, layer)`, `text_width(len, scale)` |
 | `ui.hit` | `hit.dol` | `hit_rect(x, y, w, h)`: 1 if a primary-button press this frame lies in `[x, x+w) x [y, y+h)` |
 | `ui.font` | `font.dol` | the 5x7 glyph table, **generated** by `gen-font.mjs` from the public-domain X11 misc-fixed `5x7.bdf` |
 
@@ -49,7 +49,7 @@ A click only asks. The world applies the request in its next tick through its ac
 - **Library state:** a module's state is reached through its functions, such as `ui_width()` and `ui_click_count()`, never its `sex var`s.
 - **Memory:** the glyph atlas takes about 300 KB of static memory. Compile with `--memory-pages 8` (or `WasmCompiler::with_memory_pages(8)`).
 - **Fuel:** the first frame builds the atlas and 96 meshes, about 2.8M fuel. Later frames cost about 6k plus the items drawn (`tests/ui_lib.rs`).
-- **Strings:** a world cannot read a string literal's bytes in WASM yet (ADR-016). Until it can, labels go through `draw_bytes` from memory, and numbers through `draw_int`.
+- **Strings:** `draw_str("Publish", …)` draws a string literal, one cell per UTF-8 byte (ADR-016); bytes outside printable ASCII draw as `?`. Centre it with `text_width(str_len(s), scale)`. `draw_bytes` draws bytes from memory, and `draw_int` numbers.
 
 ## Host behaviour it relies on
 

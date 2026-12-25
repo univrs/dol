@@ -6,6 +6,7 @@ use ui.box.{ ui_mesh, ui_material, ui_gpu_error }
 
 // ui.text: bitmap text in pixels, from the public-domain 5x7 font (ui.font).
 //
+//   draw_str(s, x, y, scale, rgb, layer) -> i64            a string literal
 //   draw_bytes(ptr, len, x, y, scale, rgb, layer) -> i64   ASCII bytes at ptr
 //   draw_int(n, x, y, scale, rgb, layer) -> i64            a decimal integer
 //   text_width(len, scale) -> i64                          pixels for len characters
@@ -22,9 +23,8 @@ use ui.box.{ ui_mesh, ui_material, ui_gpu_error }
 // the text colour. The atlas needs about 300 KB of static memory: compile
 // worlds that use ui.text with at least 8 memory pages.
 //
-// Strings: a DOL world cannot yet read the bytes of a string literal in WASM
-// (reported for MISSION64 G3). Once it can, draw_text(s, ...) is a wrapper
-// over draw_bytes.
+// Strings: draw_str reads a literal with str_len and str_byte (ADR-016),
+// one cell per UTF-8 byte; bytes outside printable ASCII draw as '?'.
 
 sex fun host_gpu_create_texture(desc_ptr: i32, desc_len: i32, handle_out_ptr: i32) -> i32
 
@@ -112,21 +112,41 @@ pub fun text_width(len: i64, scale: i64) -> i64 {
     return len * 6 * scale
 }
 
+// One 6 x 8 cell at (at, y). A byte outside printable ASCII draws as '?';
+// a space draws nothing.
+sex fun ui_glyph(code: i64, at: i64, y: i64, scale: i64, mat: i64, layer: i64) {
+    let c = code
+    let s = f64_from_i64(scale)
+    if c < 32 || c > 126 {
+        c = 63
+    }
+    if c != 32 {
+        ui_item(mem_load_i64(ui_glyph_meshes() + (c - 32) * 8), mat, f64_from_i64(at) + 3.0 * s, f64_from_i64(y) + 4.0 * s, 6.0 * s, 8.0 * s, layer)
+    }
+}
+
 pub sex fun draw_bytes(ptr: i64, len: i64, x: i64, y: i64, scale: i64, rgb: i64, layer: i64) -> i64 {
     let i = 0
-    let code = 0
     let at = x
-    let s = f64_from_i64(scale)
     ui_text_init()
     let mat = ui_material(ui_rgba8(rgb), UI_ATLAS, 1)
     while i < len {
-        code = mem_load_u8(ptr + i)
-        if code < 32 || code > 126 {
-            code = 63
-        }
-        if code != 32 {
-            ui_item(mem_load_i64(ui_glyph_meshes() + (code - 32) * 8), mat, f64_from_i64(at) + 3.0 * s, f64_from_i64(y) + 4.0 * s, 6.0 * s, 8.0 * s, layer)
-        }
+        ui_glyph(mem_load_u8(ptr + i), at, y, scale, mat, layer)
+        at = at + 6 * scale
+        i = i + 1
+    }
+    return at
+}
+
+// A string literal, one cell per UTF-8 byte (ADR-016). Returns the x after it.
+pub sex fun draw_str(s: string, x: i64, y: i64, scale: i64, rgb: i64, layer: i64) -> i64 {
+    let n = str_len(s)
+    let i = 0
+    let at = x
+    ui_text_init()
+    let mat = ui_material(ui_rgba8(rgb), UI_ATLAS, 1)
+    while i < n {
+        ui_glyph(str_byte(s, i), at, y, scale, mat, layer)
         at = at + 6 * scale
         i = i + 1
     }
