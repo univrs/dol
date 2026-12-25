@@ -1,7 +1,7 @@
 # Music specs: the primitives of Narrative Design
 
 > **Status:** design spec, approved by Ardeshir on 2026-12-25. Not implemented yet.
-> **Revision 3 (2026-12-25):** after the nexus review: sound kinds move to their own range `0x8100–0x81FF` so DOLOS can filter them; the record hash wording is fixed; no `sound_hash` field; timing follows the MISSION64 G3 hold (§7, "Nexus").
+> **Revision 3 (2026-12-25):** after the nexus and second VUDO reviews: per-tick cap refusals are not counted in `dropped`; the clock is re-emitted at the start of every log; sound kinds move to their own range `0x8100–0x81FF` so DOLOS can filter them; the record hash wording is fixed; no `sound_hash` field; timing follows the MISSION64 G3 hold (§7, "Nexus").
 > **Revision 2 (2026-12-25):** §7 is rewritten after the VUDO host review. Sound is now VCIL events in the world's own log, not host imports. The old shape broke three requirements (§7, "Why events").
 > **Author:** Elixir, the design arm (elixir.univrs.io), at Ardeshir's direction.
 > **Copies:** this same text is in univrs/dol (`worlds/lib/music/music_specs.md`) and univrs/vudo (`docs/spec/music_specs.md`). Change both together. Elixir keeps the vocabulary.
@@ -215,7 +215,7 @@ A world records sound with the existing optional export `vcil_record_event(kind,
 
 | Kind | Meaning | Fields |
 |---|---|---|
-| `0x8100` clock | declares the tick length, once at init | `v0` = tick length in µs (16,667 at 60 Hz) |
+| `0x8100` clock | declares the tick length; the kernel emits it as the **first event of every log**, at init and again after a restore (RFC 0009), so every log segment can place its notes | `v0` = tick length in µs (16,667 at 60 Hz) |
 | `0x8101` envelope | defines envelope `subject` | `aux` = sustain ‰, `v0` = attack µs, `v1` = decay µs, `v2` = release µs |
 | `0x8102` voice | defines voice `subject` | `v0` = timbre (0 sine, 1 triangle, 2 saw, 3 square, 4 noise, or a partials table from world.asset), `v1` = envelope id |
 | `0x8103` note | plays a note on voice `subject` | `aux` = loudness ‰, `v0` = pitch mHz, `v1` = offset µs after its tick, `v2` = length µs |
@@ -237,8 +237,9 @@ The first draft proposed three host imports. That shape broke three requirements
 2. **Negative oracle: denied is identical.** In CI, run the same narrative with WorldSound granted and denied. The state hashes must be equal, and so must the recorded events. Sound events are part of the run **record**, so they change the record hash (RunCore holds the log). They never change the **state** hash.
 3. **Sound in goldens for free.** The replay driver already compares events in order and fails on the first difference. A "sound hash" is derived from the sound events, never stored as a new RunCore field (which is `deny_unknown_fields`, so older nodes would reject new records). It is computed so `vudo.toml` goldens check that a narrative still sounds the same, the way `state_hash` checks it still looks the same. A WAV render for listening is optional.
 4. **Scheduling.** The host plays a note at anchor + (tick − anchor_tick) · tick_us + offset_us + a fixed lookahead of about 50–100 ms. It drops notes already in the past, so a tab returning from the background doesn't play a burst.
-5. **Caps.** Each tick has a fixed limit on notes and on voice and envelope definitions. Past the limit, `vcil_record_event` returns `RESOURCE_LIMIT`. The caps are part of the ABI, so every host behaves identically.
-6. **Browser host.** It uses the Web Audio API and reads the new log records after each `frame()`. The `AudioContext` must start or resume inside a user gesture (autoplay policy), so sound starts on the first Act. Until then the world runs silent but records everything.
+5. **Caps, enforced inside the world.** Each tick has a fixed limit on notes and on voice and envelope definitions. `vcil_record_event` is the guest kernel's export, not a host import, so the DOL runtime enforces the caps inside the world, which is why they are identical on every host. The caps are part of the ABI. An event past the per-tick cap returns `RESOURCE_LIMIT`, is **not stored, and is not counted in `dropped`**. That is safe because the refusal is deterministic and a replay meets it again. Only the log's overall 2^20 cap counts in `dropped`, and a log with dropped ≠ 0 won't replay, so one burst of notes can never make a narrative unreplayable.
+6. **No clock, no sound.** A host that sees notes in a log with no clock event plays nothing.
+7. **Browser host.** It uses the Web Audio API and reads the new log records after each `frame()`. The `AudioContext` must start or resume inside a user gesture (autoplay policy), so sound starts on the first Act. Until then the world runs silent but records everything.
 
 ### The trade-off, for DOL to settle
 
