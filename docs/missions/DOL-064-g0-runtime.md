@@ -74,5 +74,5 @@ A widget kit (`ui.kit`: toggle, button, progress bar) can come after these four,
 | Pin commits and toolchain | PASS | [mission.lock.md](mission.lock.md) |
 | Inspect the Blood reference | PASS | §3 |
 | Runtime capability inventory | PASS (read from code) | §2 |
-| Reproducible baseline build | NOT RUN | next: build vudo and run the demo suite at the locked commits |
+| Reproducible baseline build | PASS | [evidence/g0-baseline.md](evidence/g0-baseline.md): vudo builds, 8/8 demos and drift checks pass at the locked commits |
 | Unsupported features and blockers | Listed | §2 findings; the `use` exception is on the language side |
