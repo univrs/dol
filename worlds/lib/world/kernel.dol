@@ -6,6 +6,8 @@ module world.kernel
 //
 //   state_words() -> i64             where the app writes its state, as i64 words
 //   commit_state(magic, tick, n)     hashes the header and the first n words
+//   next_tick(), current_tick()     the committed tick
+//   commit_words(magic, a, b, c, d)  commits four words at the current tick
 //   state_hash() -> i64              the 32-byte committed state hash
 //   state_bytes() -> i64             the hashed bytes (an oracle for hosts and tests)
 //
@@ -48,4 +50,32 @@ pub sex fun commit_state(magic: i64, tick: i64, n: i64) {
     mem_store_i32(m + 24, 1)
     mem_store_i64(m + 28, tick)
     sha256(m, 36 + 8 * words, state_hash())
+}
+
+// The committed tick. next_tick() advances it and starts the tick's rule and
+// norm bookkeeping (begin_tick, which the compiler adds to a world with
+// rules or norms), so only such worlds may call it.
+sex var WORLD_TICK: i64 = 0
+
+pub fun current_tick() -> i64 {
+    return WORLD_TICK
+}
+
+pub sex fun next_tick() -> i64 {
+    WORLD_TICK = WORLD_TICK + 1
+    begin_tick(WORLD_TICK)
+    return WORLD_TICK
+}
+
+// Commits four state words at the current tick: the common case, without
+// writing state_words(). Returns 0, the world ABI's SUCCESS, so `init` and
+// `tick` can return it.
+pub sex fun commit_words(magic: i64, a: i64, b: i64, c: i64, d: i64) -> i32 {
+    let w = state_words()
+    mem_store_i64(w, a)
+    mem_store_i64(w + 8, b)
+    mem_store_i64(w + 16, c)
+    mem_store_i64(w + 24, d)
+    commit_state(magic, WORLD_TICK, 4)
+    return 0
 }

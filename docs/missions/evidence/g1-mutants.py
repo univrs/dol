@@ -6,14 +6,14 @@ R = sys.argv[1]
 TARGET = sys.argv[2] if len(sys.argv) > 2 else R + '/target'
 ref=open(R+'/worlds/apps/checklist.dol').read()
 mutants = {
- 'L1 duplicate ids':          ('    return 101 + i\n', '    return 101\n'),
+ 'L1 duplicate ids':          ('{ 101 + i }', '{ 101 }'),
  'L2 miscount':               ('item_done(0) + item_done(1) + item_done(2) + item_done(3) }', 'item_done(0) + item_done(1) + item_done(2) }'),
- 'L3 publish incomplete':     ('when { PUBLISHED == 1 || item_count() == 0 || done_count() < item_count() }', 'when { PUBLISHED == 1 || item_count() == 0 }'),
+ 'L3 publish incomplete':     ('when { published() == 1 || item_count() == 0 || done_count() < item_count() }', 'when { published() == 1 || item_count() == 0 }'),
  'L3 no publication event':   ('    let r = vcil_record_event(', '    let r = 0 + 0 * vcil_record_event_disabled('),
- 'L4 toggle after publish':   ('toggle(by, item) when { PUBLISHED == 1 }', 'toggle(by, item) when { PUBLISHED == 7 }'),
+ 'L4 toggle after publish':   ('item >= item_count() || published() == 1 }', 'item >= item_count() }'),
  'L5 outsider toggles':       ('norm checklist.outsider_toggle { prohibit checklist.outsider to toggle(by, item) }\n', ''),
- 'L5 unknown item allowed':   ('when { item < 0 || item >= item_count() }', 'when { item < 0 }'),
- 'L6 double publish':         ('when { PUBLISHED == 1 || item_count() == 0 ||', 'when { item_count() == 0 ||'),
+ 'L5 unknown item allowed':   ('when { item < 0 || item >= item_count() || published() == 1 }', 'when { published() == 1 }'),
+ 'L6 double publish':         ('when { published() == 1 || item_count() == 0 ||', 'when { item_count() == 0 ||'),
  'click wrong row':           ('return 80 + 60 * i', 'return 80 + 50 * i'),
 }
 for name,(a,b) in mutants.items():

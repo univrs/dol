@@ -1,0 +1,108 @@
+module ui.kit
+
+// ui.kit: generic components on the ui library: layouts (column, row) and
+// widgets (button, toggle). No application state or policy lives here: a
+// widget draws what it is given and reports a click, and the world decides
+// what a click means (for example through its norms).
+//
+// Layout: column(x, y, w, h, gap) or row(x, y, w, h, gap) starts a layout
+// whose slots are w x h pixels, placed top to bottom (column) or left to
+// right (row) with `gap` pixels between them. Each widget takes the next
+// slot. slot_x() and slot_y() give the next slot, for custom content, and
+// skip() moves past it.
+//
+// Widgets, each returning 1 when a primary press this frame lies in its slot:
+//   button(label, enabled)  a filled button; disabled draws muted
+//   toggle(label, on)       a row with a check box, filled when on
+// `enabled` changes only the look: a click on a disabled button is still
+// reported, so a world can refuse it, and record the refusal, itself.
+//
+// Colours: navy ink 0x1d2b4f, champagne edge 0xc9b37e, ivory ground
+// 0xfffdf6, muted 0xd9d6cf with 0x8a877f text. Text is centred vertically
+// at scale h / 16 (3 for a 48-pixel slot).
+
+use ui.box.{ panel, quad }
+use ui.text.{ draw_str }
+use ui.hit.{ hit_rect }
+
+sex var KIT_X: i64 = 0
+sex var KIT_Y: i64 = 0
+sex var KIT_W: i64 = 0
+sex var KIT_H: i64 = 0
+sex var KIT_GAP: i64 = 0
+sex var KIT_ACROSS: i64 = 0
+
+sex fun kit_layout(x: i64, y: i64, w: i64, h: i64, gap: i64, across: i64) {
+    KIT_X = x
+    KIT_Y = y
+    KIT_W = w
+    KIT_H = h
+    KIT_GAP = gap
+    KIT_ACROSS = across
+}
+
+pub sex fun column(x: i64, y: i64, w: i64, h: i64, gap: i64) {
+    kit_layout(x, y, w, h, gap, 0)
+}
+
+pub sex fun row(x: i64, y: i64, w: i64, h: i64, gap: i64) {
+    kit_layout(x, y, w, h, gap, 1)
+}
+
+pub fun slot_x() -> i64 {
+    return KIT_X
+}
+
+pub fun slot_y() -> i64 {
+    return KIT_Y
+}
+
+pub sex fun skip() {
+    if KIT_ACROSS == 1 {
+        KIT_X = KIT_X + KIT_W + KIT_GAP
+    } else {
+        KIT_Y = KIT_Y + KIT_H + KIT_GAP
+    }
+}
+
+fun kit_scale() -> i64 {
+    let s = KIT_H / 16
+    if s < 1 {
+        return 1
+    }
+    return s
+}
+
+// Text baseline for the current slot: centred in its height.
+fun kit_text_y() -> i64 {
+    return KIT_Y + (KIT_H - 8 * kit_scale()) / 2
+}
+
+pub sex fun button(label: string, enabled: bool) -> i64 {
+    let fill = 0xd9d6cf
+    let ink = 0x8a877f
+    if enabled {
+        fill = 0x1d2b4f
+        ink = 0xf7e7ce
+    }
+    let hit = hit_rect(KIT_X, KIT_Y, KIT_W, KIT_H)
+    panel(KIT_X, KIT_Y, KIT_W, KIT_H, fill, 0xc9b37e, 2, 1)
+    let x = draw_str(label, KIT_X + 2 * KIT_H / 5, kit_text_y(), kit_scale(), ink, 2)
+    skip()
+    return hit
+}
+
+pub sex fun toggle(label: string, on: bool) -> i64 {
+    let hit = hit_rect(KIT_X, KIT_Y, KIT_W, KIT_H)
+    let box = KIT_H / 2
+    let bx = KIT_X + box / 2
+    let by = KIT_Y + box / 2
+    panel(KIT_X, KIT_Y, KIT_W, KIT_H, 0xfffdf6, 0xc9b37e, 2, 1)
+    panel(bx, by, box, box, 0xfffdf6, 0x1d2b4f, 2, 2)
+    if on {
+        quad(bx + box / 4, by + box / 4, box / 2, box / 2, 0x1d2b4f, 3)
+    }
+    let x = draw_str(label, bx + box + box / 2, kit_text_y(), kit_scale(), 0x1d2b4f, 2)
+    skip()
+    return hit
+}

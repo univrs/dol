@@ -12,6 +12,7 @@ It is generic: no checklist state, labels or publication policy lives here. Unde
 | `ui.box` | `box.dol` | `quad(x, y, w, h, rgb, layer)`, `panel(x, y, w, h, fill, edge, bw, layer)` |
 | `ui.text` | `text.dol` | `draw_str(s, x, y, scale, rgb, layer)`, `draw_bytes(ptr, len, x, y, scale, rgb, layer)`, `draw_int(n, x, y, scale, rgb, layer)`, `text_width(len, scale)` |
 | `ui.hit` | `hit.dol` | `hit_rect(x, y, w, h)`: 1 if a primary-button press this frame lies in `[x, x+w) x [y, y+h)` |
+| `ui.kit` | `kit.dol` | generic components: `column(x, y, w, h, gap)` and `row(…)` layouts, `button(label, enabled)` and `toggle(label, on)` widgets that take the next slot and return 1 on a click, `slot_x()`, `slot_y()`, `skip()`. `enabled` only changes the look: the click is reported, so the world's norms decide |
 | `ui.font` | `font.dol` | the 5x7 glyph table, **generated** by `gen-font.mjs` from the public-domain X11 misc-fixed `5x7.bdf` |
 
 Units are physical pixels with (0, 0) at the top left, the same as pointer events. Colours are `0xRRGGBB`. `layer` orders items front to back (higher is in front). Text cells are 6 x 8 font pixels at `scale` screen pixels each.
