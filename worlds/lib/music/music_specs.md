@@ -1,6 +1,12 @@
 # Music specs: the primitives of Narrative Design
 
 > **Status:** design spec, approved by Ardeshir on 2026-12-25. Not implemented yet.
+> **Revision 4 (2026-12-25):** after the DOL review, which compiled the sketches:
+> - Library traits need an ADR-015 amendment, waiting on Ardeshir. That is the one open blocker.
+> - Laws need hand-written Lean proofs.
+> - `same` needs a `fits()` guard.
+> - Rhythm is a function of the tick, not a Strudel query.
+> - The sketch syntax is fixed (newline fields, a `docs` block on every gen and trait).
 > **Revision 3 (2026-12-25):** after the nexus and second VUDO reviews: per-tick cap refusals are not counted in `dropped`; the clock is re-emitted at the start of every log; sound kinds move to their own range `0x8100–0x81FF` so DOLOS can filter them; the record hash wording is fixed; no `sound_hash` field; timing: MISSION64 G3 has passed, so sound lands when ready (§7, "Nexus").
 > **Revision 2 (2026-12-25):** §7 is rewritten after the VUDO host review. Sound is now VCIL events in the world's own log, not host imports. The old shape broke three requirements (§7, "Why events").
 > **Author:** Elixir, the design arm (elixir.univrs.io), at Ardeshir's direction.
@@ -25,6 +31,8 @@ So the goal is that playgrounds **sing, shout and dance to a rhythm** that actor
    - This is how the JavaScript music ecosystem works (§9): Tonal, Strudel, Tone.js and Elementary add no language features.
    - A language change is justified only by an abstraction that makes higher levels simpler without complicating the core. Nothing here needs one.
 3. **The principles are laws, and the laws are proved.** Each principle is a `trait` whose `law`s are proved in Lean by `dol-check --verify`, as `credit.escrow` is today. That is the abstraction that earns its place: the principles are not only named, they are proved.
+   - **Open blocker: library traits.** Today a library module loaded with `use` (ADR-015) may hold only funs, consts, gens and `sex var`s, not a `trait`. Laws can live only in a trait. So this decision needs ADR-015 amended to let a library hold a trait whose funs are importable and whose laws `dol-check` verifies. That needs Ardeshir's approval, and the DOL session is raising it with him. Until he decides, nobody plans around a workaround.
+   - **What "proved" costs.** `dol-check --verify` generates each law's statement in Lean (`u64` becomes `UInt64`, wrapping as in WASM). The gate then needs a **hand-written proof theorem for every law**, as in `lean/DolLean/Proofs/Credit/Escrow.lean`, with the module imported by DolLean. Every law in §4 needs proof-writing time.
 4. **Sound is witnessed by the world, and played by the host.** A world never computes audio samples. It records *what sounds* as events in its own log, the narrative, and the host plays them (§7), in the way of Elementary and Tone.js. Sound never changes the state hash, so a world that is denied sound, or played silent, is the same world.
 5. **Play is shared.** Many actors share one Play, each acting from within their own Scene. The primitives assume many actors from day one. The first playground may run with one actor.
 
@@ -48,6 +56,12 @@ pub gen Actor {
     role: u32        // index into the Play's roles
 }
 
+docs {
+    Anyone who acts in the Play. A Scene is not stored: it is a pure
+    function of the shared state and one Actor, so every actor's view
+    of the same Play always agrees.
+}
+
 pub gen Act {
     tick: u64
     actor: u32       // Actor.id
@@ -56,8 +70,7 @@ pub gen Act {
 }
 
 docs {
-    A Scene is not stored: it is a pure function of the shared state and
-    one Actor, so every actor's view of the same Play always agrees.
+    One action by one actor at one tick. The narrative is the series of Acts.
 }
 ```
 
@@ -73,9 +86,21 @@ docs {
 - *Rest* is no change.
 
 ```dol
-pub gen Thing { state: u64, changes: u64 }
+pub gen Thing {
+    state: u64
+    changes: u64
+}
+
+docs {
+    A thing and the count of its changes: what it is, and how much past it keeps.
+}
 
 trait principle.change {
+    docs {
+        Being: a change moves a thing to a new state; rest changes nothing;
+        the past is kept.
+    }
+
     fun change(t: Thing, to: u64) -> Thing {
         if to == t.state { return t }      // rest: nothing changes
         return Thing { state: to, changes: t.changes + 1 }
@@ -100,7 +125,7 @@ trait principle.change {
 | **Vibration** | A cycle in a medium. It travels as **pressure**. | a cycle (rung 1) |
 | **Frequency** | Cycles per second: what we hear as **pitch**. Carried in the ABI as millihertz (§7). Exact ratios live in the library's `Ratio`, not in the ABI. | a vibration's period |
 | **Ratio / Interval** | Two frequencies compared, `num:den`. A simple ratio is an interval: 2:1 octave, 3:2 fifth, 4:3 fourth, 5:4 major third, 6:5 minor third. | two frequencies |
-| **Rhythm** | A cycle of acts. A pattern is a function of time: asked "what happens between t₀ and t₁?", it answers with events (as in Strudel). | a cycle, and Acts |
+| **Rhythm** | A cycle of acts: a pattern that is a function of the **tick**. It returns the next note's fields, or a count with an accessor, or it records its note events directly through `vcil_record_event`. (A Strudel-style `query(t₀, t₁)` that returns a list of events does not compile to WASM today: there are no list-typed parameters or results, no lists of records and no `Option<record>`, closures can't capture records (ADR-017), and closures aren't exported (ADR-020).) | a cycle, and Acts |
 | **Envelope** | The shape of one sound in time: attack, decay, sustain, release. A cry rises and breaks, and a shout attacks hard. | change over a sound's life |
 | **Timbre** | The mix of cycles inside one sound: its partials (harmonics). It is why a voice and a bell differ at the same pitch. | many vibrations at once |
 | **Loudness** | The pressure's strength, in permille (0–1000) for the ABI. | a vibration's amplitude |
@@ -110,14 +135,25 @@ trait principle.change {
 
 **The bridge between rungs 1 and 2: rhythm and pitch are one thing at two speeds.** Below about 20 Hz a repeating cycle is heard as a pulse, a rhythm. Above it, the same cycle is heard as a pitch (Warren; §9). So a 3:2 polyrhythm and a perfect fifth are the *same ratio*, heard at different time scales. That is how motion (Life) becomes meaning (Dimensionality), and it belongs in the library as one `Ratio` used by both rhythm and harmony.
 
-Sketch of harmony with a law Lean can prove. Integers only: Lean refuses division and floats, so ratios compare by cross-multiplying.
+Sketch of harmony with laws Lean can state. Integers only: Lean refuses division and floats, so ratios compare by cross-multiplying. Ratio is `u64` and wraps like WASM, so `same` is a true equivalence only while the products fit in 64 bits. `stacking_order_is_free` holds even under wrapping, because multiplication mod 2^64 commutes. Any law that relates `same` to "equal intervals" carries a `fits()` guard, as `credit.escrow` does. The DOL session checked this shape: as free `pub` items, a world can `use music.harmony.{ Ratio, same, stack }`, and fifth + fourth = octave returns 1 in wasmtime.
 
 ```dol
 module music.harmony @ 0.1.0
 
-pub gen Ratio { num: u64, den: u64 }
+pub gen Ratio {
+    num: u64
+    den: u64
+}
+
+docs {
+    Two frequencies compared, num:den. A simple ratio is an interval.
+}
 
 trait music.harmony {
+    docs {
+        Harmony: intervals compare by cross-multiplying and add by multiplying.
+    }
+
     fun same(a: Ratio, b: Ratio) -> bool { return a.num * b.den == b.num * a.den }
     fun stack(a: Ratio, b: Ratio) -> Ratio {          // add two intervals
         return Ratio { num: a.num * b.num, den: a.den * b.den }
@@ -271,7 +307,8 @@ Sound events count toward the log's 2^20-record cap, and a log with dropped ≠ 
    - `principle`: `change` and `motion` (§4, rungs 0–1)
    - `music`: `harmony`, `rhythm`, `envelope`, `timbre`, `voice` and `emotion` (§4–6)
 
-   Done when the laws in §4 are proved by `dol-check --verify`, and Principles 0 and 1 could be rewritten on `principle` (the rewrite is not required).
+   Done when the laws in §4 are proved by `dol-check --verify`, with a hand-written Lean proof for each, and Principles 0 and 1 could be rewritten on `principle` (the rewrite is not required). Traits in libraries wait on the ADR-015 amendment (§2). The free `gen`s and `fun`s (Ratio, same, stack, Actor, Act, Thing) compile as libraries today.
+   The DOL session does this after the ADR-018 to ADR-020 work Ardeshir assigned on 2026-12-25.
 2. **DOL session: add `world.sound.v1`** to `vudo-world-v1.toml` and the conformance fixtures, as an additive family. That includes the sound event kinds, the per-tick caps and the log-cap decision (§7).
 3. **VUDO session: implement `world.sound.v1`.**
    - native host: sound events in replay and goldens, and the granted-versus-denied negative oracle
