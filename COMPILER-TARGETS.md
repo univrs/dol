@@ -57,8 +57,8 @@ plus environment pointer) and each lambda is lifted to a function. Works: calls 
 function-typed value, closures passed and returned, captured scalars, lists, tuples and other
 closures, and immediately-invoked lambdas such as `(|x: i64| x + 1)(41)`. Does not work: `||` as
 an empty parameter list (write `| |`), untyped lambda parameters, a named function used as a
-value, and any lambda on the old AST emitter. Known defects: a captured map or record is shared
-with its creator, not copied; closure types carry no effects; a closure value can cross an
+value, and any lambda on the old AST emitter. Capturing a map or record is a compile error
+(ADR-017). Known defects: closure types carry no effects; a closure value can cross an
 export. Details and test names are in
 [`docs/tutorials/syntax-reference.md`](docs/tutorials/syntax-reference.md#lambdas-in-the-wasm-backend).
 

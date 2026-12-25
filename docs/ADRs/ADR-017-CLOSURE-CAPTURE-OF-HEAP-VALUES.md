@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | Proposed |
+| **Status** | Accepted 2026-12-24 (Amir), option A, transitive; implemented in the capture PR |
 | **Date** | 2026-12-24 |
 | **Deciders** | Amir (maintainer approval required: MISSION64 §2 freeze, correctness exception) |
 | **Supersedes** | N/A |
@@ -86,7 +86,16 @@ writes through it.
 | C. Freeze: capture is a read-only view | Needs an immutability notion the type system lacks, and a way to forbid later writes by the creator, which needs borrow tracking | Large; a new type-system feature | Out of scope under the freeze |
 | D. Keep sharing, document it | Weaker than Rust: permits data races on logical state | None | Rejected by the standing rule |
 
-## Decision (recommended; needs Amir)
+## Decision
+
+**Accepted 2026-12-24 (Amir): option A**, transitive. As built, the HIR emitter rejects a capture
+whose type is a record, a map, or a sum type with one in a payload, with
+``closure captures `p` of record type `Point`; pass it as a parameter (ADR-017)``. Lists and
+tuples hold only scalars in the WASM backend, so they are never rejected. Sum types holding a
+record cannot be built in WASM yet, so that branch is not reachable today. The table above was
+the behaviour before; its `today_*` tests became the `rejected_*` tests in `tests/closures.rs`.
+
+### Original recommendation
 
 **Recommend Option A.** A lambda that captures a variable whose type is a `Map`, a `gen`
 (record) or a type that contains one is a compile error:

@@ -161,62 +161,64 @@ fn assigning_a_captured_scalar_is_rejected() {
 }
 
 // ============================================================
-// Part 2: behaviour that ADR-017 to ADR-020 propose to change
+// Part 2: ADR-017 (accepted), and behaviour ADR-019 and ADR-020 propose to change
 // ============================================================
 
-/// ADR-017 evidence: a closure captures a record's pointer, so the closure
-/// and its creator share one mutable record. Today's behaviour, not the
-/// wanted one.
+/// ADR-017 (accepted 2026-12-24): each program that used to share a captured
+/// record or map with its creator, silently, is now a compile error naming
+/// the capture. A record or map reaches a closure only as a parameter.
+fn rejected(src: &str) {
+    let err = compile(src, true).expect_err("capture of a record or map must be rejected");
+    assert!(
+        err.contains("closure captures") && err.contains("ADR-017"),
+        "{err}"
+    );
+}
+
 #[test]
-fn today_captured_record_is_shared_with_the_creator() {
-    let src = format!(
+fn rejected_read_of_a_captured_record_written_later() {
+    rejected(&format!(
         "{POINT}fun f() -> i64 {{\n    let p = Point {{ x: 1, y: 2 }}\n    let g = |d: i64| p.x + d\n    p.x = 100\n    return g(0)\n}}\n"
-    );
-    assert_eq!(
-        run(&src),
-        "i64:100",
-        "the closure sees a write made after capture"
-    );
+    ));
 }
 
 #[test]
-fn today_closure_write_to_captured_record_is_visible_outside() {
-    let src = format!(
+fn rejected_closure_write_to_a_captured_record() {
+    rejected(&format!(
         "{POINT}fun f() -> i64 {{\n    let p = Point {{ x: 1, y: 2 }}\n    let g = |d: i64| -> i64 {{\n        p.x = p.x + d\n        p.x\n    }}\n    let r = g(5)\n    return p.x * 100 + r\n}}\n"
-    );
-    assert_eq!(run(&src), "i64:606");
+    ));
 }
 
 #[test]
-fn today_captured_map_is_shared_with_the_creator() {
-    let src = "fun f() -> i64 {\n    let m: Map<i64, i64> = Map.new()\n    m.insert(1, 10)\n    let g = |k: i64| m.get_or(k, 0)\n    m.insert(2, 20)\n    return g(2)\n}\n";
-    assert_eq!(
-        run(src),
-        "i64:20",
-        "an insert made after capture is visible"
-    );
+fn rejected_read_of_a_captured_map_inserted_into_later() {
+    rejected("fun f() -> i64 {\n    let m: Map<i64, i64> = Map.new()\n    m.insert(1, 10)\n    let g = |k: i64| m.get_or(k, 0)\n    m.insert(2, 20)\n    return g(2)\n}\n");
 }
 
 #[test]
-fn today_closure_insert_into_captured_map_is_visible_outside() {
-    let src = "fun f() -> i64 {\n    let m: Map<i64, i64> = Map.new()\n    let g = |k: i64| -> i64 {\n        m.insert(k, k * 2)\n        m.len()\n    }\n    let a = g(1)\n    let b = g(2)\n    return m.len() * 100 + a * 10 + b\n}\n";
-    assert_eq!(run(src), "i64:212");
+fn rejected_closure_insert_into_a_captured_map() {
+    rejected("fun f() -> i64 {\n    let m: Map<i64, i64> = Map.new()\n    let g = |k: i64| -> i64 {\n        m.insert(k, k * 2)\n        m.len()\n    }\n    let a = g(1)\n    let b = g(2)\n    return m.len() * 100 + a * 10 + b\n}\n");
 }
 
-/// The owner keeps writing to a record after a closure that captured it has
-/// been returned to the caller: the escaped closure observes the write.
+/// A parameter is captured like a local: an escaping closure over a record
+/// or map parameter is rejected too.
 #[test]
-fn today_escaped_closure_observes_owner_writes_to_a_record() {
-    let src = format!(
+fn rejected_escaping_closure_over_a_record_parameter() {
+    rejected(&format!(
         "{POINT}fun mk(p: Point) -> (i64) -> i64 {{\n    return |d: i64| p.x + d\n}}\nfun f() -> i64 {{\n    let p = Point {{ x: 1, y: 2 }}\n    let g = mk(p)\n    p.x = 900\n    return g(0)\n}}\n"
-    );
-    assert_eq!(run(&src), "i64:900");
+    ));
 }
 
 #[test]
-fn today_escaped_closure_observes_owner_writes_to_a_map() {
-    let src = "fun mk(m: Map<i64, i64>) -> (i64) -> i64 {\n    return |k: i64| m.get_or(k, -1)\n}\nfun f() -> i64 {\n    let m: Map<i64, i64> = Map.new()\n    let g = mk(m)\n    m.insert(1, 77)\n    return g(1)\n}\n";
-    assert_eq!(run(src), "i64:77");
+fn rejected_escaping_closure_over_a_map_parameter() {
+    rejected("fun mk(m: Map<i64, i64>) -> (i64) -> i64 {\n    return |k: i64| m.get_or(k, -1)\n}\nfun f() -> i64 {\n    let m: Map<i64, i64> = Map.new()\n    let g = mk(m)\n    m.insert(1, 77)\n    return g(1)\n}\n");
+}
+
+/// Negative oracle: scalars, strings and data-free sums are still captured
+/// by copy.
+#[test]
+fn guard_capturing_scalars_and_strings_still_compiles() {
+    let src = "fun f() -> i64 {\n    let n = 40\n    let s = \"ab\"\n    let g = |d: i64| n + d\n    return g(2)\n}\n";
+    assert_eq!(run(src), "i64:42");
 }
 
 /// ADR-019 evidence: nothing stops a pure function from receiving a closure
@@ -258,7 +260,6 @@ fn today_closure_value_crosses_the_export_boundary_as_a_raw_i64() {
 
 /// ADR-017: capturing a record is a compile error naming the capture.
 #[test]
-#[ignore = "ADR-017 (Proposed): reject capture of map and record values"]
 fn acceptance_capturing_a_record_is_rejected() {
     let src = format!(
         "{POINT}fun f() -> i64 {{\n    let p = Point {{ x: 1, y: 2 }}\n    let g = |d: i64| p.x + d\n    return g(0)\n}}\n"
@@ -272,7 +273,6 @@ fn acceptance_capturing_a_record_is_rejected() {
 
 /// ADR-017: capturing a map is a compile error naming the capture.
 #[test]
-#[ignore = "ADR-017 (Proposed): reject capture of map and record values"]
 fn acceptance_capturing_a_map_is_rejected() {
     let src = "fun f() -> i64 {\n    let m: Map<i64, i64> = Map.new()\n    let g = |k: i64| m.get_or(k, 0)\n    return g(1)\n}\n";
     let err = compile(src, true).expect_err("capture of a map must be rejected");

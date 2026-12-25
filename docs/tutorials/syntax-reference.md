@@ -699,14 +699,15 @@ first in its block, or call it through a name.
   uses it only when the HIR emitter declines a function, so in practice a lambda that the HIR
   emitter rejects fails to compile.
 
+**A lambda may not capture a map or record** (ADR-017). Capturing one would share it with
+the code that created it, so it is a compile error that names the variable:
+``closure captures `p` of record type `Point`; pass it as a parameter (ADR-017)``. Pass the
+record or map as a parameter instead [`rejected_read_of_a_captured_record_written_later`,
+`rejected_closure_insert_into_a_captured_map`, `guard_record_passed_as_argument_still_works`].
+Numbers, booleans, strings, lists, tuples and closures are still captured by copy.
+
 **Known defects and gaps** (each pinned by a test; the proposed fixes are ADRs, not yet accepted):
 
-- A lambda that captures a **map or record** shares it with the code that created it. Writes on
-  either side are visible on the other, even after the closure has been returned
-  [`today_captured_record_is_shared_with_the_creator`,
-  `today_captured_map_is_shared_with_the_creator`,
-  `today_escaped_closure_observes_owner_writes_to_a_record`]. This is not by-value capture.
-  ADR-017 proposes to reject such captures. Pass the record as an argument instead.
 - A closure type does not record effects. A pure function can receive a closure that calls a
   `sex` function [`today_pure_function_accepts_a_closure_that_performs_an_effect`]. ADR-019.
 - A closure is a bare `i64` and every function is exported, so a closure value can leave the

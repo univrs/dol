@@ -1791,6 +1791,26 @@ impl<'a> Emitter<'a> {
         Ok(Ty::Value(VTy::Scalar(Num::I64)))
     }
 
+    /// ADR-017: what makes a value of type `ty` a shared, mutable heap value
+    /// that a closure may not capture (a record, a map, or a sum type with
+    /// one in a payload), or `None` when capturing it copies everything.
+    fn shared_heap(&self, ty: VTy, seen: &mut Vec<usize>) -> Option<String> {
+        match ty {
+            VTy::Record(id) => Some(format!("record type `{}`", self.ctx.records[id].name)),
+            VTy::Map(_) | VTy::NewMap => Some("map type".to_string()),
+            VTy::Sum(id) if !seen.contains(&id) => {
+                seen.push(id);
+                let sum = &self.ctx.sums[id];
+                sum.variants
+                    .iter()
+                    .flat_map(|v| v.fields.iter())
+                    .find_map(|(_, f, _, _)| self.shared_heap(*f, seen))
+                    .map(|inner| format!("type `{}`, which holds a {inner}", sum.name))
+            }
+            _ => None,
+        }
+    }
+
     /// Emit a raw memory intrinsic (see [`MemIntrinsic`]).
     fn emit_mem_intrinsic(
         &mut self,
@@ -2175,6 +2195,12 @@ impl<'a> Emitter<'a> {
                 continue;
             }
             let (index, ty) = self.lookup(sym)?;
+            if let Some(kind) = self.shared_heap(ty, &mut Vec::new()) {
+                return Err(WasmError::new(format!(
+                    "closure captures `{}` of {kind}; pass it as a parameter (ADR-017)",
+                    self.name(sym)
+                )));
+            }
             captures.push((sym, index, ty));
         }
 
