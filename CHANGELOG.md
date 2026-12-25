@@ -12,6 +12,8 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 ## [Unreleased]
 
 ### Added
+- `|| e` is a lambda with no parameters (ADR-018), wherever an operand is expected: `(|| 42)()` returns 42 and `(|| {})()` runs as a statement. After an operand `||` is still logical or, so `a || b` is unchanged. `| |` with a space still works.
+- A named function is a value of its function type (ADR-018): `let g = inc` and `apply(inc, 1)` compile in the WASM backend, as a closure with no environment. A local of the same name shadows the function. The type checker now keeps function types in signatures, so passing a function of the wrong type is an error naming both types.
 - `ui.kit` (`worlds/lib/ui/kit.dol`): generic DOL components for browser worlds on the `ui` library: `column` and `row` layouts, `button(label, enabled)` and `toggle(label, on)`. No application state or policy: a widget reports clicks and the world decides. `world.kernel` gains `next_tick`, `current_tick` and `commit_words`.
 - The MISSION64 checklist is rebuilt on `ui.kit` in **64 lines** (the G3 budget). Publish is drawn muted until every item is done and reads "Published" after publication. Its laws, norms, interface and state hash are unchanged: `checklist_laws` 12/12, and all nine G1 mutants are still caught.
 - The MISSION64 checklist draws its four item labels ("Write the spec", "Build it", "Tests pass", "Ship it") and a "Publish" caption with `draw_str` (ADR-016), and the done count at the top right.

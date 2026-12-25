@@ -261,6 +261,18 @@ impl Type {
                 };
             }
         }
+        // A function type stays known, with each part resolved the same way,
+        // so a function passed as a value is checked (ADR-018).
+        if let TypeExpr::Function {
+            params,
+            return_type,
+        } = expr
+        {
+            return Type::Function {
+                params: params.iter().map(Type::primitive_or_unknown).collect(),
+                return_type: Box::new(Type::primitive_or_unknown(return_type)),
+            };
+        }
         match Type::from_type_expr(expr) {
             t if t.is_numeric() => t,
             t @ (Type::Bool | Type::Prop | Type::String | Type::Void) => t,
