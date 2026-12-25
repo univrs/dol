@@ -1,6 +1,6 @@
 # G3 evidence: the interactive checklist
 
-**Result: BLOCKED on a mission-lead ruling.** Everything in G3 passes, and the source is 64 physical lines. Whether that layout counts as "normal repository formatting" under [MISSION64](../../MISSION64.md) §4 is a question for the mission lead (§10: maintainers keep authority over the whether), and the measurements are below. Rerun on 2026-12-24, 22:55–23:10 CST, on GamezHub, at dol `098fb57a` (#164). It replaces the interim FAIL recorded at `71e4c7fd` (#162).
+**Result: PASS.** Everything in G3 passes, and the source is 64 physical lines. The mission lead ruled on 2026-12-25 that this layout is normal repository formatting under [MISSION64](../../MISSION64.md) §4 (see "Mission-lead ruling" below). Rerun on 2026-12-24, 22:55–23:10 CST, on GamezHub, at dol `098fb57a` (#164). It replaces the interim FAIL recorded at `71e4c7fd` (#162).
 
 | G3 criterion (§6) | Status |
 | --- | --- |
@@ -9,7 +9,7 @@
 | "Publish is enabled only when every item is complete" (§3) | PASS: muted until all four are done, navy when ready |
 | "Successful publication is visible" (§3) | PASS: the caption reads "Published" and the button is muted |
 | Source budget: at most 64 lines (§4 count) | PASS on the count: 64 physical lines, ending in a newline |
-| Source budget: "normal repository formatting; no minification" (§4) | **Ruling needed**: see the formatting section below |
+| Source budget: "normal repository formatting; no minification" (§4) | PASS by mission-lead ruling, 2026-12-25: see below |
 
 ## Commits and environment
 
@@ -45,6 +45,14 @@ Neither library is specific to the checklist: neither `kit.dol` nor `kernel.dol`
 | `rule`, `role`, `norm`, `action` on one line | all of them | normally a block over several lines (for example `worlds/spirits/commons-grazing/commons.dol`) |
 
 With those declarations written as blocks, as the other worlds write them, the file would be about 120 lines (an estimate, not a measurement). Nothing is minified in the usual sense: names are full words, and there is no generated or packed code. The ruling needed is whether this compact but readable style is "normal repository formatting" for this purpose.
+
+## Mission-lead ruling (2026-12-25)
+
+Amir, as mission lead under §10, ruled on 2026-12-25:
+
+> `checklist.dol` at 64 lines counts. One-line `fun` bodies and one-line `rule`/`role`/`norm`/`action` declarations are acceptable formatting, not minification under MISSION64 §4. G3 passes as-is: no reformat, no recount.
+
+The measurements above stay as the record of what was ruled on. The source is unchanged at `098fb57a`.
 
 ## What ran in the browser
 
