@@ -458,6 +458,22 @@ Type parameters are strict, as in Rust:
 
 The WASM compiler makes one copy per list of type arguments, as Rust does. A generic function that is never called emits nothing. The copies are exported under names like `max_of<i64>`. Still unsupported: methods on a generic `gen`, generic methods, bounds on a `gen`'s parameters, and polymorphic recursion (a function calling itself with an ever larger type). Each of these is a compile error.
 
+#### String bytes: `str_len` and `str_byte`
+
+`str_len(s)` is the length of the string `s` in bytes, and `str_byte(s, i)` is its byte at index `i`, from 0 to 255. Both return `i64`, and `i` must be an `i64`. They count UTF-8 bytes, not characters: `str_len("é")` is 2. `str_byte` traps when `i` is negative or not less than `str_len(s)`, as Rust's indexing panics. A user function with either name takes precedence (ADR-016).
+
+```dol
+fun sum_bytes(s: string) -> i64 {
+    let i = 0
+    let sum = 0
+    while i < str_len(s) {
+        sum = sum + str_byte(s, i)
+        i = i + 1
+    }
+    return sum
+}
+```
+
 #### `Option` and `Result`
 
 `Option<T>` and `Result<T, E>` are built in, with Rust's spelling. Their variants are written without the type name, and `Some`, `None`, `Ok`, `Err`, `Option` and `Result` are reserved:

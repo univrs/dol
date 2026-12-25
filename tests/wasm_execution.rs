@@ -8204,3 +8204,91 @@ mod option_result {
         );
     }
 }
+
+/// ADR-016: `str_len(s)` and `str_byte(s, i)`, a string's byte length and
+/// bytes, so a world can draw label text.
+mod string_bytes {
+    use metadol::parse_dol_file;
+    use metadol::wasm::{WasmCompiler, WasmRuntime};
+
+    fn compile(source: &str) -> Result<Vec<u8>, String> {
+        let file = parse_dol_file(&format!("module s @ 0.1.0\n{source}")).expect("parse");
+        WasmCompiler::new()
+            .compile_file(&file)
+            .map_err(|e| e.message)
+    }
+
+    fn run(source: &str) -> Result<i64, String> {
+        let wasm = compile(source).unwrap_or_else(|e| panic!("compile failed: {e}"));
+        let mut m = WasmRuntime::new()
+            .unwrap()
+            .load(&wasm)
+            .expect("valid module");
+        m.call("main", &[])
+            .map(|v| v[0].i64().unwrap())
+            .map_err(|e| format!("{e:?}"))
+    }
+
+    fn main_of(body: &str) -> String {
+        format!("fun main() -> i64 {{\n{body}\n}}\n")
+    }
+
+    #[test]
+    fn length_and_bytes_of_a_literal_and_a_local() {
+        let src = main_of("  let s = \"Tests pass\"\n  return str_len(s) * 1000 + str_byte(s, 0) + str_byte(\"ab\", 1)");
+        assert_eq!(run(&src), Ok(10 * 1000 + 84 + 98));
+    }
+
+    #[test]
+    fn an_empty_string_has_length_zero() {
+        assert_eq!(run(&main_of("  return str_len(\"\")")), Ok(0));
+    }
+
+    #[test]
+    fn multibyte_utf8_counts_bytes_not_characters() {
+        // "é" is 0xC3 0xA9 in UTF-8.
+        let src = main_of("  let s = \"é!\"\n  return str_len(s) * 100000 + str_byte(s, 0) * 256 + str_byte(s, 1)");
+        assert_eq!(run(&src), Ok(3 * 100000 + 0xC3 * 256 + 0xA9));
+    }
+
+    #[test]
+    fn every_byte_can_be_read_in_a_loop() {
+        let src = main_of("  let s = \"abc\"\n  let i = 0\n  let sum = 0\n  while i < str_len(s) {\n    sum = sum + str_byte(s, i)\n    i = i + 1\n  }\n  return sum");
+        assert_eq!(run(&src), Ok(97 + 98 + 99));
+    }
+
+    #[test]
+    fn an_index_out_of_range_traps() {
+        for i in ["3", "-1", "4294967296"] {
+            let src = main_of(&format!("  return str_byte(\"abc\", {i})"));
+            assert!(run(&src).is_err(), "index {i} did not trap");
+        }
+        assert!(run(&main_of("  return str_byte(\"\", 0)")).is_err());
+    }
+
+    #[test]
+    fn wrong_argument_types_and_counts_are_compile_errors() {
+        for (body, needle) in [
+            ("  return str_len(5)", "str_len requires String"),
+            ("  return str_byte(\"a\", true)", "str_byte requires Int64"),
+            ("  return str_len(\"a\", 1)", "str_len takes 1 argument"),
+        ] {
+            match compile(&main_of(body)) {
+                Ok(_) => panic!("{body:?} compiled"),
+                Err(e) => assert!(
+                    e.contains(needle),
+                    "{body:?}: expected {needle:?}, got {e:?}"
+                ),
+            }
+        }
+    }
+
+    #[test]
+    fn a_user_function_of_the_same_name_takes_precedence() {
+        let src = format!(
+            "fun str_len(x: i64) -> i64 {{\n  return x + 1\n}}\n{}",
+            main_of("  return str_len(41)")
+        );
+        assert_eq!(run(&src), Ok(42));
+    }
+}

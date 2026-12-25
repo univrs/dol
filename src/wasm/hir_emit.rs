@@ -1260,6 +1260,9 @@ impl<'a> Emitter<'a> {
                 if self.find_local(sym).is_some() {
                     return self.emit_indirect_call(&call.func, &call.args, code);
                 }
+                if (name == "str_len" || name == "str_byte") && !self.env.sigs.contains_key(&name) {
+                    return self.emit_str_builtin(&name, &call.args, code);
+                }
                 if let Some(op) = BitIntrinsic::from_name(&name) {
                     return self.emit_bit_intrinsic(op, &name, &call.args, code);
                 }
@@ -1730,6 +1733,62 @@ impl<'a> Emitter<'a> {
             Instruction::I32WrapI64,
         ]);
         Ok(())
+    }
+
+    /// `str_len(s)` and `str_byte(s, i)` (ADR-016). A string is an `i32`
+    /// pointer to a `u32` byte length followed by the bytes; `str_byte`
+    /// traps when `i` is outside `[0, str_len(s))`, as Rust's indexing panics.
+    fn emit_str_builtin(
+        &mut self,
+        name: &str,
+        args: &[HirExpr],
+        code: &mut Code,
+    ) -> Result<Ty, WasmError> {
+        use Instruction as I;
+        let arity = if name == "str_len" { 1 } else { 2 };
+        if args.len() != arity {
+            return unsupported(format!("arity mismatch calling `{}`", name));
+        }
+        if self.emit_value(&args[0], code)? != VTy::Str {
+            return unsupported(format!("non-string argument to `{}`", name));
+        }
+        if arity == 1 {
+            code.extend([load(WasmFieldType::I32, 0), I::I64ExtendI32U]);
+            return Ok(Ty::Value(VTy::Scalar(Num::I64)));
+        }
+        let s = self.temp(ValType::I32);
+        code.push(I::LocalSet(s));
+        let got = self.emit_value(&args[1], code)?;
+        if got != VTy::Scalar(Num::I64) && !coerce(got, VTy::Scalar(Num::I64), code) {
+            return unsupported(format!("{:?} index for `{}`", got, name));
+        }
+        let i = self.temp(ValType::I64);
+        code.extend([
+            I::LocalTee(i),
+            I::I64Const(0),
+            I::I64LtS,
+            I::LocalGet(i),
+            I::LocalGet(s),
+            load(WasmFieldType::I32, 0),
+            I::I64ExtendI32U,
+            I::I64GeS,
+            I::I32Or,
+            I::If(BlockType::Empty),
+            I::Unreachable,
+            I::End,
+            I::LocalGet(s),
+            I::I32Const(4),
+            I::I32Add,
+            I::LocalGet(i),
+            I::I32WrapI64,
+            I::I32Add,
+            I::I64Load8U(MemArg {
+                offset: 0,
+                align: 0,
+                memory_index: 0,
+            }),
+        ]);
+        Ok(Ty::Value(VTy::Scalar(Num::I64)))
     }
 
     /// Emit a raw memory intrinsic (see [`MemIntrinsic`]).

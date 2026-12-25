@@ -138,7 +138,6 @@ fn use_imports_resolve_from_the_entry_directory() {
 }
 
 #[test]
-#[ignore = "ADR-016: a world cannot read a string's bytes"]
 fn string_length_and_bytes() {
     let src = "fun main() -> i64 {\n  let s = \"Tests pass\"\n  return str_len(s) * 1000 + str_byte(s, 0)\n}\n";
     assert_eq!(main_i64(src), 10 * 1000 + 84);
