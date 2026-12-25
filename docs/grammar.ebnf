@@ -312,6 +312,8 @@ field            = { annotation } , name , ':' , type , [ '=' , expression ] , [
 
 type             = primitive_type
                  | legacy_type                                       (* deprecated *)
+                 | 'sex' , '(' , [ type , { ',' , type } ] , ')' , '->' , type
+                                         (* effectful function type (ADR-019) *)
                  | '!'                                               (* never *)
                  | 'enum' , '{' , [ variant , { [ ',' ] , variant } , [ ',' ] ] , '}'
                  | identifier , [ '<' , type , { ',' , type } , '>' ]   (* named / generic *)

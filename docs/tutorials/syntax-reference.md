@@ -710,10 +710,30 @@ record or map as a parameter instead [`rejected_read_of_a_captured_record_writte
 `rejected_closure_insert_into_a_captured_map`, `guard_record_passed_as_argument_still_works`].
 Numbers, booleans, strings, lists, tuples and closures are still captured by copy.
 
+**Function types say whether they perform effects** (ADR-019). `(A) -> B` is pure;
+`sex (A) -> B` may perform effects. A lambda is effectful when its body calls a `sex fun`
+or an effectful function value, or reads or writes a `sex var`; creating a lambda is not an
+effect. A pure function type is accepted where an effectful one is expected, never the
+reverse, so an effectful closure cannot reach a pure parameter, an annotated `let` or a pure
+result, and a pure function may not call a parameter of type `sex (A) -> B`. The effect is
+erased in WASM: both are the same `i64` closure
+[`acceptance_effectful_closure_rejected_by_pure_parameter`,
+`effectful_closure_into_sex_parameter_runs`, `effects_cannot_reach_a_pure_function_type`,
+`pure_function_cannot_call_an_effectful_parameter`,
+`guard_shadowing_and_unused_effectful_lambdas_stay_pure`].
+
+<!-- fragment: checked -->
+```dol
+sex fun apply_fx(g: sex (i64) -> i64, x: i64) -> i64 {
+    return g(x)
+}
+```
+
+A pure function that calls a `sex fun` directly by name is still accepted
+[`today_pure_function_calls_a_sex_fun_directly`]; that is the ADR-006 gap, not part of ADR-019.
+
 **Known defects and gaps** (each pinned by a test; the proposed fixes are ADRs, not yet accepted):
 
-- A closure type does not record effects. A pure function can receive a closure that calls a
-  `sex` function [`today_pure_function_accepts_a_closure_that_performs_an_effect`]. ADR-019.
 - A closure is a bare `i64` and every function is exported, so a closure value can leave the
   module and a host can forge one [`today_closure_value_crosses_the_export_boundary_as_a_raw_i64`].
   ADR-020.

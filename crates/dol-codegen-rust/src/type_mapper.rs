@@ -13,6 +13,7 @@ pub fn map_type_expr(ty: &TypeExpr) -> String {
         TypeExpr::Function {
             params,
             return_type,
+            ..
         } => map_function_type(params, return_type),
         TypeExpr::Tuple(types) => map_tuple_type(types),
         TypeExpr::Never => "!".to_string(),

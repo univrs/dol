@@ -803,6 +803,8 @@ fn validate_evolution(evolution: &Evo, result: &mut ValidationResult) {
 struct TypeContext {
     /// Top-level function signatures and typed constants.
     globals: Vec<(String, Type)>,
+    /// File-level `sex var`s, typed or not (ADR-019).
+    sex_vars: Vec<(String, Type)>,
     /// Parameter types of each action (RFC 0008), for a norm's bindings.
     actions: HashMap<String, Vec<TypeExpr>>,
     /// Type names declared in the file. `None` when type names cannot be
@@ -813,6 +815,7 @@ struct TypeContext {
 impl TypeContext {
     fn for_file(file: &DolFile, other_types: &HashSet<String>) -> Self {
         let mut globals = Vec::new();
+        let mut sex_vars = Vec::new();
         let mut actions = HashMap::new();
         for decl in &file.declarations {
             match decl {
@@ -820,8 +823,15 @@ impl TypeContext {
                 // A call to an action returns whether it ran (RFC 0008 §4).
                 Declaration::Action(f) => {
                     let mut ty = function_type(f);
-                    if let Type::Function { return_type, .. } = &mut ty {
+                    if let Type::Function {
+                        return_type,
+                        effectful,
+                        ..
+                    } = &mut ty
+                    {
                         **return_type = Type::Bool;
+                        // An action is a `sex fun` (RFC 0008).
+                        *effectful = true;
                     }
                     globals.push((f.name.clone(), ty));
                     actions.insert(
@@ -833,12 +843,13 @@ impl TypeContext {
                     name,
                     type_ann: Some(ty),
                     ..
-                })
-                | Declaration::SexVar(VarDecl {
-                    name,
-                    type_ann: Some(ty),
-                    ..
                 }) => globals.push((name.clone(), Type::primitive_or_unknown(ty))),
+                Declaration::SexVar(VarDecl { name, type_ann, .. }) => sex_vars.push((
+                    name.clone(),
+                    type_ann
+                        .as_ref()
+                        .map_or(Type::Unknown, Type::primitive_or_unknown),
+                )),
                 _ => {}
             }
         }
@@ -851,6 +862,7 @@ impl TypeContext {
 
         Self {
             globals,
+            sex_vars,
             actions,
             known_types,
         }
@@ -897,6 +909,7 @@ fn function_type(f: &FunctionDecl) -> Type {
     Type::Function {
         params: f.params.iter().map(|p| resolve(&p.type_ann)).collect(),
         return_type: Box::new(f.return_type.as_ref().map(resolve).unwrap_or(Type::Unknown)),
+        effectful: f.purity == crate::ast::Purity::Sex,
     }
 }
 
@@ -905,6 +918,9 @@ fn validate_types(decl: &Declaration, ctx: &TypeContext, result: &mut Validation
     let mut checker = TypeChecker::gradual();
     for (name, ty) in &ctx.globals {
         checker.bind(name.clone(), ty.clone());
+    }
+    for (name, ty) in &ctx.sex_vars {
+        checker.bind_sex_var(name.clone(), ty.clone());
     }
     let span = decl.span();
 
@@ -967,6 +983,9 @@ fn validate_function_bodies(decl: &Declaration, ctx: &TypeContext, result: &mut 
     let mut checker = TypeChecker::gradual();
     for (name, ty) in &ctx.globals {
         checker.bind(name.clone(), ty.clone());
+    }
+    for (name, ty) in &ctx.sex_vars {
+        checker.bind_sex_var(name.clone(), ty.clone());
     }
     match decl {
         Declaration::Function(f) => validate_function_types(f, &mut checker, ctx, result),
@@ -1111,7 +1130,14 @@ fn validate_function_types(
     }
 
     checker.set_type_params(f.type_params.as_ref());
+    let sex = f.purity == crate::ast::Purity::Sex;
+    if sex {
+        checker.enter_sex_context();
+    }
     checker.check_function(&f.params, f.return_type.as_ref(), &f.body);
+    if sex {
+        checker.exit_sex_context();
+    }
     checker.set_type_params(None);
     flush_type_errors(checker, result, f.span);
 }
@@ -1200,6 +1226,7 @@ fn check_type_names(
             TypeExpr::Function {
                 params,
                 return_type,
+                ..
             } => {
                 stack.extend(params);
                 stack.push(return_type);
@@ -1487,13 +1514,15 @@ fn format_type_expr(type_expr: &TypeExpr) -> String {
         TypeExpr::Function {
             params,
             return_type,
+            effectful,
         } => {
             let params_str = params
                 .iter()
                 .map(format_type_expr)
                 .collect::<Vec<_>>()
                 .join(", ");
-            format!("({}) -> {}", params_str, format_type_expr(return_type))
+            let sex = if *effectful { "sex " } else { "" };
+            format!("{sex}({}) -> {}", params_str, format_type_expr(return_type))
         }
         TypeExpr::Tuple(types) => {
             let types_str = types

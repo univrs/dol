@@ -4186,6 +4186,28 @@ impl<'a> Parser<'a> {
 
     /// Parses a type expression.
     pub fn parse_type(&mut self) -> Result<TypeExpr, ParseError> {
+        // `sex (A) -> B`: an effectful function type (ADR-019).
+        if self.current.kind == TokenKind::Sex {
+            let span = self.current.span;
+            self.advance();
+            return match self.parse_type()? {
+                TypeExpr::Function {
+                    params,
+                    return_type,
+                    ..
+                } => Ok(TypeExpr::Function {
+                    params,
+                    return_type,
+                    effectful: true,
+                }),
+                other => Err(ParseError::InvalidStatement {
+                    message: format!(
+                        "`sex` in a type marks a function type, as in `sex (i64) -> i64`; found {other:?}"
+                    ),
+                    span,
+                }),
+            };
+        }
         // Handle built-in type keywords
         let base_type = match self.current.kind {
             // v0.8.0 NEW type keywords (lowercase)
@@ -4457,6 +4479,7 @@ impl<'a> Parser<'a> {
                     TypeExpr::Function {
                         params: types,
                         return_type,
+                        effectful: false,
                     }
                 } else {
                     TypeExpr::Tuple(types)

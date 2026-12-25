@@ -471,6 +471,7 @@ impl Renamer<'_> {
             TypeExpr::Function {
                 params,
                 return_type,
+                ..
             } => {
                 for p in params {
                     self.ty(p);

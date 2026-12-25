@@ -29,6 +29,7 @@ pub fn format_type(type_expr: &TypeExpr) -> String {
         TypeExpr::Function {
             params,
             return_type,
+            ..
         } => {
             let params_str = params
                 .iter()

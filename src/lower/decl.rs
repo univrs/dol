@@ -153,6 +153,7 @@ impl LoweringContext {
             ast::TypeExpr::Function {
                 params,
                 return_type,
+                ..
             } => HirType::Function(Box::new(HirFunctionType {
                 params: params.iter().map(|p| self.lower_type_expr(p)).collect(),
                 ret: self.lower_type_expr(return_type),
@@ -314,6 +315,7 @@ mod tests {
         let type_expr = ast::TypeExpr::Function {
             params: vec![ast::TypeExpr::Named("Int32".to_string())],
             return_type: Box::new(ast::TypeExpr::Named("Bool".to_string())),
+            effectful: false,
         };
         let hir_type = ctx.lower_type_expr(&type_expr);
 

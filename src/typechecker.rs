@@ -75,6 +75,10 @@ pub enum Type {
         params: Vec<Type>,
         /// Return type
         return_type: Box<Type>,
+        /// `sex (A) -> B`: calling a value of this type may perform effects
+        /// (ADR-019). A pure function type is accepted where an effectful
+        /// one is expected, never the reverse.
+        effectful: bool,
     },
 
     /// Tuple type
@@ -221,9 +225,11 @@ impl Type {
             TypeExpr::Function {
                 params,
                 return_type,
+                effectful,
             } => Type::Function {
                 params: params.iter().map(Type::from_type_expr).collect(),
                 return_type: Box::new(Type::from_type_expr(return_type)),
+                effectful: *effectful,
             },
             // `()` (and the deprecated `Void`, which the parser maps to `()`)
             TypeExpr::Tuple(types) if types.is_empty() => Type::Void,
@@ -266,11 +272,13 @@ impl Type {
         if let TypeExpr::Function {
             params,
             return_type,
+            effectful,
         } = expr
         {
             return Type::Function {
                 params: params.iter().map(Type::primitive_or_unknown).collect(),
                 return_type: Box::new(Type::primitive_or_unknown(return_type)),
+                effectful: *effectful,
             };
         }
         match Type::from_type_expr(expr) {
@@ -419,7 +427,11 @@ impl std::fmt::Display for Type {
             Type::Function {
                 params,
                 return_type,
+                effectful,
             } => {
+                if *effectful {
+                    write!(f, "sex ")?;
+                }
                 write!(f, "(")?;
                 for (i, p) in params.iter().enumerate() {
                     if i > 0 {
@@ -560,6 +572,16 @@ impl TypeEnv {
             .get(name)
             .or_else(|| self.parent.as_ref().and_then(|p| p.lookup(name)))
     }
+
+    /// Whether `name` resolves to the outermost scope (a file-level name),
+    /// not to a local or parameter that shadows it.
+    fn is_global(&self, name: &str) -> bool {
+        match (&self.parent, self.bindings.contains_key(name)) {
+            (Some(_), true) => false,
+            (None, found) => found,
+            (Some(parent), false) => parent.is_global(name),
+        }
+    }
 }
 
 /// The type checker.
@@ -586,6 +608,12 @@ pub struct TypeChecker {
     /// The type a `let` annotation or `return` expects of the call being
     /// inferred, so a generic call can take its type arguments from it.
     call_expected: Option<Type>,
+    /// File-level `sex var`s: reading or writing one is an effect (ADR-019).
+    sex_vars: std::collections::HashSet<String>,
+    /// Lambdas being inferred, innermost last.
+    lambda_depth: usize,
+    /// Whether the innermost lambda's body performs an effect so far.
+    effect_seen: bool,
 }
 
 impl Default for TypeChecker {
@@ -607,6 +635,9 @@ impl TypeChecker {
             return_type: None,
             type_params: HashMap::new(),
             call_expected: None,
+            sex_vars: std::collections::HashSet::new(),
+            lambda_depth: 0,
+            effect_seen: false,
         }
     }
 
@@ -626,6 +657,46 @@ impl TypeChecker {
     /// Binds a name in the current scope.
     pub fn bind(&mut self, name: impl Into<String>, ty: Type) {
         self.env.bind(name, ty);
+    }
+
+    /// Binds a file-level `sex var`. A lambda that reads or writes it
+    /// performs an effect (ADR-019).
+    pub fn bind_sex_var(&mut self, name: impl Into<String>, ty: Type) {
+        let name = name.into();
+        self.sex_vars.insert(name.clone());
+        self.env.bind(name, ty);
+    }
+
+    /// A call through `callee`, of type `ty`, happens here (ADR-019). Inside
+    /// a lambda an effectful callee makes the lambda effectful. In the body
+    /// of a pure function, calling an effectful function *value* (a
+    /// parameter or local of type `sex (A) -> B`) is an error. A direct call
+    /// to a `sex fun` by name is not checked here (ADR-006).
+    fn note_call(&mut self, callee: &Expr, ty: &Type) {
+        if !matches!(
+            ty,
+            Type::Function {
+                effectful: true,
+                ..
+            }
+        ) {
+            return;
+        }
+        if self.lambda_depth > 0 {
+            self.effect_seen = true;
+            return;
+        }
+        let by_name = matches!(callee, Expr::Identifier(n) if self.env.is_global(n));
+        if !by_name && !self.in_sex_context() {
+            let what = match callee {
+                Expr::Identifier(n) => format!("`{n}`"),
+                _ => "a function value".to_string(),
+            };
+            self.error(TypeError::new(format!(
+                "pure function calls {what} of effectful type {ty}; declare the function \
+                 `sex fun` to perform effects (ADR-019)"
+            )));
+        }
     }
 
     /// Resolves a type annotation (see the `gradual` field).
@@ -794,7 +865,15 @@ impl TypeChecker {
 
             // Identifiers
             Expr::Identifier(name) => match self.env.lookup(name) {
-                Some(ty) => Ok(ty.clone()),
+                Some(ty) => {
+                    if self.lambda_depth > 0
+                        && self.sex_vars.contains(name)
+                        && self.env.is_global(name)
+                    {
+                        self.effect_seen = true;
+                    }
+                    Ok(ty.clone())
+                }
                 None if self.gradual => Ok(Type::Unknown),
                 None => Err(TypeError::undefined(name)),
             },
@@ -1264,11 +1343,13 @@ impl TypeChecker {
 
             // Pipe operator: a |> f means f(a)
             BinaryOp::Pipe => {
+                self.note_call(right, &right_type);
                 // Right must be a function that accepts left
                 match right_type {
                     Type::Function {
                         params,
                         return_type,
+                        ..
                     } => {
                         if params.is_empty() {
                             self.error(TypeError::new(
@@ -1298,10 +1379,12 @@ impl TypeChecker {
                         Type::Function {
                             return_type: left_ret,
                             params: left_params,
+                            effectful: left_effect,
                         },
                         Type::Function {
                             params: right_params,
                             return_type: right_ret,
+                            effectful: right_effect,
                         },
                     ) => {
                         // f's return type must match g's first param
@@ -1316,6 +1399,7 @@ impl TypeChecker {
                         Ok(Type::Function {
                             params: left_params.clone(),
                             return_type: right_ret.clone(),
+                            effectful: *left_effect || *right_effect,
                         })
                     }
                     (Type::Unknown, _) | (_, Type::Unknown) => Ok(Type::Unknown),
@@ -1340,11 +1424,13 @@ impl TypeChecker {
 
             // Function application
             BinaryOp::Apply => {
+                self.note_call(right, &right_type);
                 // Similar to pipe but different syntax
                 match right_type {
                     Type::Function {
                         params,
                         return_type,
+                        ..
                     } => {
                         if params.is_empty() {
                             self.error(TypeError::new(
@@ -1557,6 +1643,7 @@ impl TypeChecker {
             }
         }
         let func_type = self.infer(function)?;
+        self.note_call(function, &func_type);
         // Name the callee in argument errors when it is a plain name.
         let callee = match function {
             Expr::Identifier(name) => format!(" of `{name}`"),
@@ -1567,6 +1654,7 @@ impl TypeChecker {
             Type::Function {
                 params,
                 return_type,
+                ..
             } if params
                 .iter()
                 .chain([&*return_type])
@@ -1586,6 +1674,7 @@ impl TypeChecker {
             Type::Function {
                 params,
                 return_type,
+                ..
             } => {
                 // Check argument count
                 if args.len() != params.len() {
@@ -1603,6 +1692,20 @@ impl TypeChecker {
                     let arg_type = self.infer(arg)?;
                     let what = format!("argument {i}{callee}");
                     if self.int_meets_declared(arg, &arg_type, param, &what) {
+                    } else if let (
+                        Type::Function {
+                            effectful: true, ..
+                        },
+                        Type::Function {
+                            effectful: false, ..
+                        },
+                    ) = (&arg_type, param)
+                    {
+                        self.error(TypeError::new(format!(
+                            "argument {i}{callee} performs an effect ({arg_type}), but the \
+                             parameter type {param} is pure; write `sex {param}` to accept \
+                             effects (ADR-019)"
+                        )));
                     } else if !self.types_compatible(&arg_type, param) {
                         self.error(TypeError::new(format!(
                             "argument {}{} has type {}, expected {}{}",
@@ -1666,9 +1769,14 @@ impl TypeChecker {
             .collect();
 
         // Infer body type (a `return` inside the lambda is not the enclosing
-        // function's return)
+        // function's return). The lambda is effectful if its body is
+        // (ADR-019); creating it is not an effect of the enclosing code.
         let outer_ret = self.return_type.take();
+        let outer_effect = std::mem::replace(&mut self.effect_seen, false);
+        self.lambda_depth += 1;
         let body_type = self.infer(body);
+        self.lambda_depth -= 1;
+        let effectful = std::mem::replace(&mut self.effect_seen, outer_effect);
         self.return_type = outer_ret;
         let body_type = body_type?;
 
@@ -1689,6 +1797,7 @@ impl TypeChecker {
         Ok(Type::Function {
             params: param_types,
             return_type: Box::new(ret_type),
+            effectful,
         })
     }
 
@@ -2102,17 +2211,22 @@ impl TypeChecker {
                     && a1.iter().zip(a2).all(|(x, y)| self.types_compatible(x, y))
             }
             // Function types
+            // A pure function is accepted where an effectful one is
+            // expected, never the reverse (ADR-019).
             (
                 Type::Function {
                     params: p1,
                     return_type: r1,
+                    effectful: e1,
                 },
                 Type::Function {
                     params: p2,
                     return_type: r2,
+                    effectful: e2,
                 },
             ) => {
-                p1.len() == p2.len()
+                (!e1 || *e2)
+                    && p1.len() == p2.len()
                     && p1.iter().zip(p2).all(|(x, y)| self.types_compatible(x, y))
                     && self.types_compatible(r1, r2)
             }
@@ -2295,6 +2409,7 @@ mod tests {
         let type_expr = TypeExpr::Function {
             params: vec![TypeExpr::Named("Int32".to_string())],
             return_type: Box::new(TypeExpr::Named("Bool".to_string())),
+            effectful: false,
         };
 
         let ty = Type::from_type_expr(&type_expr);
@@ -2302,6 +2417,7 @@ mod tests {
             Type::Function {
                 params,
                 return_type,
+                ..
             } => {
                 assert_eq!(params.len(), 1);
                 assert_eq!(params[0], Type::Int32);

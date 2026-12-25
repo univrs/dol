@@ -237,12 +237,80 @@ fn guard_capturing_scalars_and_strings_still_compiles() {
     assert_eq!(run(src), "i64:42");
 }
 
-/// ADR-019 evidence: nothing stops a pure function from receiving a closure
-/// that calls a `sex` function.
+const COUNTER: &str = "sex var n: i64 = 0\nsex fun bump() {\n    n = n + 1\n}\nfun pure_apply(g: (i64) -> i64, x: i64) -> i64 {\n    return g(x)\n}\n";
+
+/// ADR-019: a `sex (A) -> B` parameter accepts an effectful closure, and a
+/// pure one (a pure function type is a subtype of the effectful one). The
+/// effect runs: `n` counts the calls.
 #[test]
-fn today_pure_function_accepts_a_closure_that_performs_an_effect() {
-    let src = "sex var n: i64 = 0\nsex fun bump() {\n    n = n + 1\n}\nfun pure_apply(g: (i64) -> i64, x: i64) -> i64 {\n    return g(x)\n}\nfun f() -> i64 {\n    return pure_apply(|x: i64| -> i64 {\n        bump()\n        x\n    }, 1)\n}\n";
-    assert_eq!(run(src), "i64:1");
+fn effectful_closure_into_sex_parameter_runs() {
+    let src = format!(
+        "{COUNTER}sex fun fx_apply(g: sex (i64) -> i64, x: i64) -> i64 {{\n    return g(x)\n}}\nsex fun f() -> i64 {{\n    let a = fx_apply(|x: i64| -> i64 {{\n        bump()\n        x\n    }}, 1)\n    let b = fx_apply(|x: i64| x + 1, a)\n    return b * 10 + n\n}}\n"
+    );
+    assert_eq!(run(&src), "i64:21");
+}
+
+/// ADR-019: each way a closure can carry an effect into a pure function
+/// type is a type error that names the effect.
+#[test]
+fn effects_cannot_reach_a_pure_function_type() {
+    let cases = [
+        // stored in a local first
+        "fun f() -> i64 {\n    let g = |x: i64| -> i64 {\n        bump()\n        x\n    }\n    return pure_apply(g, 1)\n}\n",
+        // reads a `sex var`
+        "fun f() -> i64 {\n    return pure_apply(|x: i64| x + n, 1)\n}\n",
+        // writes a `sex var`
+        "fun f() -> i64 {\n    return pure_apply(|x: i64| -> i64 {\n        n = x\n        x\n    }, 1)\n}\n",
+        // an annotated `let`
+        "fun f() -> i64 {\n    let g: (i64) -> i64 = |x: i64| -> i64 {\n        bump()\n        x\n    }\n    return g(1)\n}\n",
+        // a `sex fun` named as a value (ADR-018)
+        "sex fun tick(x: i64) -> i64 {\n    n = n + x\n    return n\n}\nfun f() -> i64 {\n    return pure_apply(tick, 1)\n}\n",
+    ];
+    for case in cases {
+        let err = compile(&format!("{COUNTER}{case}"), true).expect_err(case);
+        assert!(
+            err.contains("performs an effect") || err.contains("found sex ("),
+            "{case}: {err}"
+        );
+    }
+}
+
+/// ADR-019: a pure function may not call a parameter of effectful type.
+#[test]
+fn pure_function_cannot_call_an_effectful_parameter() {
+    let src = format!(
+        "{COUNTER}fun p(g: sex (i64) -> i64) -> i64 {{\n    return g(1)\n}}\nfun f() -> i64 {{\n    return 0\n}}\n"
+    );
+    let err = compile(&src, true).unwrap_err();
+    assert!(err.contains("pure function calls `g`"), "{err}");
+}
+
+/// ADR-019: what is not an effect. A parameter that shadows a `sex var` is
+/// a local; creating an effectful lambda without calling it is pure.
+#[test]
+fn guard_shadowing_and_unused_effectful_lambdas_stay_pure() {
+    let shadow =
+        format!("{COUNTER}fun f() -> i64 {{\n    return pure_apply(|n: i64| n + 1, 1)\n}}\n");
+    assert_eq!(run(&shadow), "i64:2");
+    let unused = format!(
+        "{COUNTER}fun f() -> i64 {{\n    return pure_apply(|x: i64| -> i64 {{\n        let h = || bump()\n        x\n    }}, 3)\n}}\n"
+    );
+    assert_eq!(run(&unused), "i64:3");
+}
+
+/// ADR-019: `sex` in a type marks only a function type.
+#[test]
+fn sex_marks_only_function_types() {
+    let err = compile("fun f(x: sex i64) -> i64 {\n    return x\n}\n", true).unwrap_err();
+    assert!(err.contains("marks a function type"), "{err}");
+}
+
+/// ADR-019 leaves ADR-006 alone: a pure function that calls a `sex fun`
+/// directly by name still compiles. That gap needs its own ADR.
+#[test]
+fn today_pure_function_calls_a_sex_fun_directly() {
+    let src = format!("{COUNTER}fun f() -> i64 {{\n    bump()\n    return n\n}}\n");
+    assert_eq!(run(&src), "i64:1");
 }
 
 const ESCAPE: &str = "fun apply(g: (i64) -> i64, x: i64) -> i64 {\n    return g(x)\n}\nfun mk(n: i64) -> (i64) -> i64 {\n    return |y: i64| y + n\n}\n";
@@ -361,7 +429,6 @@ const EFFECTFUL: &str = "sex var n: i64 = 0\nsex fun bump() {\n    n = n + 1\n}\
 /// ADR-019: a pure function's closure parameter is pure, so an effectful
 /// closure argument is a compile error that names the effect.
 #[test]
-#[ignore = "ADR-019 (Proposed): effects and capabilities in function types"]
 fn acceptance_effectful_closure_rejected_by_pure_parameter() {
     let err = compile(EFFECTFUL, true).expect_err("effectful closure into pure parameter");
     assert!(

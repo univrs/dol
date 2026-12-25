@@ -515,6 +515,7 @@ fn format_type_expr(type_expr: &crate::ast::TypeExpr) -> String {
         TypeExpr::Function {
             params,
             return_type,
+            ..
         } => {
             let params_str = params
                 .iter()
