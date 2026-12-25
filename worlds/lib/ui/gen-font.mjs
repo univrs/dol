@@ -60,7 +60,7 @@ out.push('fun font_table() -> i64 {');
 out.push('    return mem_static("ui_font", 760, 8)');
 out.push('}');
 out.push('');
-out.push('sex fun font_init() {');
+out.push('pub sex fun font_init() {');
 out.push('    let t = font_table()');
 for (let c = 32; c <= 126; c++) {
   const ch = c === 32 ? 'space' : String.fromCharCode(c);
@@ -69,7 +69,7 @@ for (let c = 32; c <= 126; c++) {
 out.push('}');
 out.push('');
 out.push('// The bits of one glyph; a code outside 32..126 draws as "?".');
-out.push('fun font_glyph(code: i64) -> i64 {');
+out.push('pub fun font_glyph(code: i64) -> i64 {');
 out.push('    if code < 32 || code > 126 {');
 out.push('        return mem_load_i64(font_table() + (63 - 32) * 8)');
 out.push('    }');

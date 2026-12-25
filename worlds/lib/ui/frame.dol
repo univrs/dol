@@ -5,6 +5,7 @@ module ui.frame
 //   begin_frame()    read the canvas size, poll this frame's input, start an
 //                    empty render packet
 //   submit_frame()   add the camera and light, send the packet to the host
+//   ui_width(), ui_height()   the canvas size in physical pixels
 //   frame_ticks()    how many fixed 60 Hz ticks are due this frame, from the
 //                    host clock (at most 4); a live world runs that many
 //
@@ -38,18 +39,32 @@ sex var UI_CLOCK_STARTED: i64 = 0
 sex var UI_LAST_US: i64 = 0
 sex var UI_ACC: i64 = 0
 
+// The canvas size in physical pixels, as of the last begin_frame.
+pub fun ui_width() -> i64 {
+    return UI_W
+}
+
+pub fun ui_height() -> i64 {
+    return UI_H
+}
+
+// How many clicks begin_frame kept this frame (see ui.hit).
+pub fun ui_click_count() -> i64 {
+    return UI_CLICKS
+}
+
 // Render packet: 184-byte header, then RenderItems (48 bytes), then one light.
 fun ui_packet() -> i64 {
     return mem_static("ui_packet", 98520, 8)
 }
 
 // Clicks this frame: (x, y) pairs of i64.
-fun ui_clicks() -> i64 {
+pub fun ui_clicks() -> i64 {
     return mem_static("ui_clicks", 256, 8)
 }
 
 // 0xRRGGBB, as authors write colours, to the ABI's rgba8 (bytes R, G, B, A).
-fun ui_rgba8(rgb: i64) -> i64 {
+pub fun ui_rgba8(rgb: i64) -> i64 {
     let r = rgb / 65536 % 256
     let g = rgb / 256 % 256
     let b = rgb % 256
@@ -100,7 +115,7 @@ sex fun ui_poll() {
     }
 }
 
-sex fun begin_frame() {
+pub sex fun begin_frame() {
     ui_read_surface()
     ui_poll()
     UI_ITEMS = 0
@@ -108,7 +123,7 @@ sex fun begin_frame() {
 
 // One item: a mesh with a material, its centre at (cx, cy) pixels, scaled to
 // w x h pixels, on a layer (0 at the back). Items past the cap are dropped.
-sex fun ui_item(mesh: i64, mat: i64, cx: f64, cy: f64, w: f64, h: f64, layer: i64) {
+pub sex fun ui_item(mesh: i64, mat: i64, cx: f64, cy: f64, w: f64, h: f64, layer: i64) {
     let p = ui_packet() + 184 + UI_ITEMS * 48
     if UI_ITEMS >= UI_MAX_ITEMS {
         return
@@ -165,7 +180,7 @@ sex fun ui_headlight(at: i64) {
     mem_store_i32(at + 28, 0)
 }
 
-sex fun submit_frame() {
+pub sex fun submit_frame() {
     let p = ui_packet()
     let size = 184 + UI_ITEMS * 48 + 32
     UI_FRAME_ID = UI_FRAME_ID + 1
@@ -188,7 +203,7 @@ sex fun submit_frame() {
 // slows the world down instead of freezing it. The clock is presentation:
 // which tick an action lands on is decided by when it is applied, and a
 // replay drives tick() directly.
-sex fun frame_ticks() -> i64 {
+pub sex fun frame_ticks() -> i64 {
     let now = host_time_monotonic_us()
     let dt = 0
     let n = 0

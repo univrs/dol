@@ -8,7 +8,7 @@ It is generic: no checklist state, labels or publication policy lives here. Unde
 
 | Module | File | Gives |
 | --- | --- | --- |
-| `ui.frame` | `frame.dol` | `begin_frame()`, `submit_frame()`, `frame_ticks()`; `UI_W`, `UI_H` (canvas pixels) |
+| `ui.frame` | `frame.dol` | `begin_frame()`, `submit_frame()`, `frame_ticks()`, `ui_width()`, `ui_height()` (canvas pixels) |
 | `ui.box` | `box.dol` | `quad(x, y, w, h, rgb, layer)`, `panel(x, y, w, h, fill, edge, bw, layer)` |
 | `ui.text` | `text.dol` | `draw_bytes(ptr, len, x, y, scale, rgb, layer)`, `draw_int(n, x, y, scale, rgb, layer)`, `text_width(len, scale)` |
 | `ui.hit` | `hit.dol` | `hit_rect(x, y, w, h)`: 1 if a primary-button press this frame lies in `[x, x+w) x [y, y+h)` |
@@ -19,6 +19,11 @@ Units are physical pixels with (0, 0) at the top left, the same as pointer event
 ## A frame
 
 ```text
+use ui.frame.{ begin_frame, submit_frame, frame_ticks }
+use ui.box.{ panel }
+use ui.text.{ draw_int }
+use ui.hit.{ hit_rect }
+
 sex fun frame() -> i32 {
     let n = frame_ticks()          // live play: the world runs its own 60 Hz ticks
     while n > 0 {
@@ -40,7 +45,8 @@ A click only asks. The world applies the request in its next tick through its ac
 
 ## Using it
 
-- **Today:** the WASM compiler does not resolve `use` yet (DOL-064 G0, language side), so `tests/ui_lib.rs` joins these files in front of the world without their `module` lines. Once it does, a world writes `use ui.box.{ quad, panel }` and so on, and the files are found under `worlds/lib`.
+- **Importing:** a world imports what it uses: `use ui.box.{ quad, panel }`, and so on (ADR-015). `dol compile` and `metadol::wasm::modules::resolve_file` find the modules under the nearest `worlds/lib`. Only imported items and what they need are compiled, so a world that draws no text carries no atlas.
+- **Library state:** a module's state is reached through its functions, such as `ui_width()` and `ui_click_count()`, never its `sex var`s.
 - **Memory:** the glyph atlas takes about 300 KB of static memory. Compile with `--memory-pages 8` (or `WasmCompiler::with_memory_pages(8)`).
 - **Fuel:** the first frame builds the atlas and 96 meshes, about 2.8M fuel. Later frames cost about 6k plus the items drawn (`tests/ui_lib.rs`).
 - **Strings:** a world cannot read a string literal's bytes in WASM yet (ADR-016). Until it can, labels go through `draw_bytes` from memory, and numbers through `draw_int`.

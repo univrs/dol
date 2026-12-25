@@ -1,5 +1,7 @@
 module ui.hit
 
+use ui.frame.{ ui_clicks, ui_click_count }
+
 // ui.hit: did a click this frame land in a rectangle?
 //
 //   hit_rect(x, y, w, h) -> i64    1 if a primary-button press this frame lies
@@ -10,11 +12,11 @@ module ui.hit
 // request that its next tick applies through its norms, so the guard is at the
 // transition, never at the button (MISSION64 §3).
 
-fun hit_rect(x: i64, y: i64, w: i64, h: i64) -> i64 {
+pub fun hit_rect(x: i64, y: i64, w: i64, h: i64) -> i64 {
     let i = 0
     let cx = 0
     let cy = 0
-    while i < UI_CLICKS {
+    while i < ui_click_count() {
         cx = mem_load_i64(ui_clicks() + i * 16)
         cy = mem_load_i64(ui_clicks() + i * 16 + 8)
         if cx >= x && cx < x + w && cy >= y && cy < y + h {

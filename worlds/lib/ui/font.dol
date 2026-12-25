@@ -11,7 +11,7 @@ fun font_table() -> i64 {
     return mem_static("ui_font", 760, 8)
 }
 
-sex fun font_init() {
+pub sex fun font_init() {
     let t = font_table()
     mem_store_i64(t + 0, 0x0)    // space
     mem_store_i64(t + 8, 0x8021084)    // !
@@ -111,7 +111,7 @@ sex fun font_init() {
 }
 
 // The bits of one glyph; a code outside 32..126 draws as "?".
-fun font_glyph(code: i64) -> i64 {
+pub fun font_glyph(code: i64) -> i64 {
     if code < 32 || code > 126 {
         return mem_load_i64(font_table() + (63 - 32) * 8)
     }
