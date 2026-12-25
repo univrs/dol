@@ -344,7 +344,6 @@ fn cmd_run(_args: RunArgs, _verbose: bool, _quiet: bool) -> Result<(), String> {
 
 #[cfg(feature = "wasm")]
 fn cmd_compile(args: CompileArgs, verbose: bool, quiet: bool) -> Result<(), String> {
-    use metadol::parse_dol_file;
     use metadol::wasm::WasmCompiler;
 
     if !args.file.exists() {
@@ -355,12 +354,8 @@ fn cmd_compile(args: CompileArgs, verbose: bool, quiet: bool) -> Result<(), Stri
         eprintln!("{} {}", "Compiling".cyan(), args.file.display());
     }
 
-    // Read DOL source
-    let source =
-        std::fs::read_to_string(&args.file).map_err(|e| format!("Failed to read file: {}", e))?;
-
-    // Parse
-    let file = parse_dol_file(&source).map_err(|e| format!("Parse error: {:?}", e))?;
+    // Read, parse and resolve `use` (ADR-015)
+    let file = metadol::wasm::modules::resolve_file(&args.file).map_err(|e| e.message)?;
 
     if verbose {
         eprintln!("  Parsed {} declarations", file.declarations.len());

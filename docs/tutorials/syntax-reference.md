@@ -814,6 +814,29 @@ fun main() -> i32 {
 - `use @org/pkg`
 - `pub use ...`
 
+### `use` when compiling to WASM
+
+`dol compile app.dol` resolves `use` (ADR-015); the library function `metadol::wasm::modules::resolve_file` does the same. Only one form is accepted, a brace list:
+
+```dol
+module app
+
+use ui.text.{ draw_int, text_width as width }
+```
+
+- `use a.b.{ … }` loads `a/b.dol`. It is looked up first in the entry file's directory, then in `worlds/lib` of the nearest ancestor directory that has one. The file must start with `module a.b`.
+- An imported item must be `pub`, as in Rust. A module's `sex var` can't be imported: write a `pub` function that reads or changes it. A host import (a bodiless `sex fun`) can be declared in several modules with the same signature; it is merged once.
+- Only what the program uses is compiled: each imported item, and what it needs from its own module. Library declarations get their module's name, such as `ui::text::draw_int`, so a library helper never clashes with a name in the app. They are exported under that name.
+- These are compile errors, each naming the file and line of the `use`:
+  - an unknown module or item;
+  - a header that doesn't match the path;
+  - a private item;
+  - an import cycle;
+  - a name defined twice (rename one with `as`);
+  - `*`, `pub use` and module aliases;
+  - registry, git and URL imports (`use @org/pkg`).
+- `WasmCompiler::compile_file` on an already-parsed file does not resolve imports. It still warns that a `use` has no effect.
+
 ---
 
 ## Attributes and annotations

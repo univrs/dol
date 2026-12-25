@@ -12,6 +12,7 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 ## [Unreleased]
 
 ### Added
+- `dol compile` resolves `use` (ADR-015, MISSION64). `use ui.text.{ draw_int, text_width as width }` loads `ui/text.dol` from the entry file's directory, or else from the nearest `worlds/lib`, whose `module` line must match. Only brace lists of `pub` items are accepted, and a module's `sex var` cannot be imported. Only what the program uses is merged, under module-qualified names (`ui::text::draw_int`), so library helpers never clash with the app; identical host imports are merged once. An unknown module or item, a mismatched header, a private item, a cycle, a duplicate name, `*`, `pub use` and registry, git or URL sources are errors naming the `use` line. The library entry point is `metadol::wasm::modules::resolve_file`.
 - Deontic norms (roadmap L5, RFC 0008). Three declarations:
   - `role name(a: i64) { holds { … } }`: a read-only check over an actor id. Exported as `dol_role.<name>`.
   - `action f(actor: i64, …) { … }`: a `sex fun` whose calls the norms check. It returns `true` if it ran and `false` if a norm refused it.
@@ -35,6 +36,7 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 - `Option<T>` and `Result<T, E>` are built in and compile to WASM, with Rust's spelling: `Some(x)`, `None`, `Ok(x)`, `Err(e)` (the names are reserved). Methods `is_some`, `is_none`, `is_ok`, `is_err`, `unwrap_or`, and `unwrap`/`expect`, which trap on `None` or `Err`. `e?` returns early as in Rust: only on an `Option` in a function returning an `Option`, or on a `Result` in one returning a `Result` with the same error type; there is no error conversion. The type checker now types `e?` as the value inside `e` and enforces these rules.
 
 ### Changed
+- WASM modules no longer export the functions the compiler generates for norms, rules and snapshots (ADR-014, breaking for hosts that called them; none in univrs do). Calling `dol_action_body_f` directly used to run action `f` without its norms; the same held for sanctions (`dol_sanction_*`), obligations (`dol_ob_*`, `dol_discharge_*`), `dol_refuse`, `dol_vcil_base`/`dol_vcil_push` and the snapshot helpers (`dol_snap_*`). Still exported: user functions, action wrappers, `dol_role.*`, `dol_rule.*`, and the world ABI's `check_rules`, `begin_tick`, `input_log_ptr`, `input_log_len`, `vcil_record_event`, `snapshot`, `snapshot_ptr`, `scratch_ptr` and `restore`. `commons.wasm`, `commons-free.wasm`, `counter.wasm` and `counter-ok.wasm` are rebuilt.
 - Type parameters are rigid, as in Rust (breaking). The type checker used to treat a `T` as unknown, so it accepted `same(3, 2.5)` and `a > b` on an unbounded `T`. Now arguments must agree on `T`, and an operator on `T` needs a bound: `T: Eq` for `==` and `!=`, `T: Ord` for comparisons too. Arithmetic, `as`, field access and calls on a `T` are errors. Only `Eq` and `Ord` are accepted as bounds.
 
 ### Fixed
