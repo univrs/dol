@@ -1,7 +1,7 @@
 # Music specs: the primitives of Narrative Design
 
 > **Status:** design spec, approved by Ardeshir on 2026-12-25. Not implemented yet.
-> **Revision 3 (2026-12-25):** after the nexus and second VUDO reviews: per-tick cap refusals are not counted in `dropped`; the clock is re-emitted at the start of every log; sound kinds move to their own range `0x8100–0x81FF` so DOLOS can filter them; the record hash wording is fixed; no `sound_hash` field; timing follows the MISSION64 G3 hold (§7, "Nexus").
+> **Revision 3 (2026-12-25):** after the nexus and second VUDO reviews: per-tick cap refusals are not counted in `dropped`; the clock is re-emitted at the start of every log; sound kinds move to their own range `0x8100–0x81FF` so DOLOS can filter them; the record hash wording is fixed; no `sound_hash` field; timing: MISSION64 G3 has passed, so sound lands when ready (§7, "Nexus").
 > **Revision 2 (2026-12-25):** §7 is rewritten after the VUDO host review. Sound is now VCIL events in the world's own log, not host imports. The old shape broke three requirements (§7, "Why events").
 > **Author:** Elixir, the design arm (elixir.univrs.io), at Ardeshir's direction.
 > **Copies:** this same text is in univrs/dol (`worlds/lib/music/music_specs.md`) and univrs/vudo (`docs/spec/music_specs.md`). Change both together. Elixir keeps the vocabulary.
@@ -253,7 +253,7 @@ Sound events count toward the log's 2^20-record cap, and a log with dropped ≠ 
 - **No audio on nexus itself.** nexus.univrs.io has no browser world host; its Spirits menu links to vudo.univrs.io/play. The Web Audio host, and later the microphone grant, belong to /play (VUDO session).
 - **The node filters the sound range.** The node turns every logged event into a stored RunEvent and broadcasts each one as a `spirit_event` WebSocket message, a path built for rare events. Kinds in `0x8100–0x81FF` are kept out of that list and broadcast. The node counts and hashes them instead.
 - **The grant.** The node's exhaustive capability match (`to_vm`) needs one new `WorldSound` arm at the VM pin bump. A headless DOLOS host may grant WorldSound (nothing plays) and stores the grant, so a hosted world runs exactly as it does on /play.
-- **Timing: after MISSION64 G3.** Ardeshir holds new VUDO and network features until MISSION64 G3 passes, and network's vm-pin check goes red when vudo main moves past its pin. vudo's `world.sound.v1` lands after G3, together with the node's filter and grant arm, unless Ardeshir decides otherwise. The DOL libraries (§8 step 1) are pure DOL and not held by this.
+- **Timing: MISSION64 G3 has passed** (dol#166, `1046fc56`, evidence in `docs/missions/evidence/g3-checklist.md`), so Ardeshir's hold on new VUDO and network features no longer applies. vudo's `world.sound.v1` can land when ready. Network's vm-pin check goes red when vudo main moves past its pin, so the node's `0x8100–0x81FF` filter and `WorldSound` arm go in one network PR at that pin bump, on Ardeshir's GO.
 
 ### Delivery notes
 
@@ -278,7 +278,7 @@ Sound events count toward the log's 2^20-record cap, and a log with dropped ≠ 
    - browser host: Web Audio scheduling from the log with lookahead, starting on the first Act
    - the capability grant (`WorldSound`, in both enums)
    - re-sync the pinned browser host on vudo.univrs.io/play
-   - with the Nexus Univrs session: the node's sound-range filter and `WorldSound` grant arm, landed together after MISSION64 G3
+   - with the Nexus Univrs session: the node's sound-range filter and `WorldSound` grant arm, in one network PR at the vm-pin bump
    - nexus and vudo.univrs.io/play can then run worlds that sing
 4. **Elixir: the Principle 2 playground, "Orbits that sing"**, built on the libraries and the family. Lights orbit a centre.
    - **Pitch:** each orbit's rate is its pitch, and actors drag a light to retune it.
