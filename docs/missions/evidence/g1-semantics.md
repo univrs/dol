@@ -1,6 +1,6 @@
 # G1 evidence: checklist semantics and the laws L1–L6
 
-**Result: PASS.** The compiler accepts `worlds/apps/checklist.dol`, and L1–L6 pass their positive and negative tests ([MISSION64](../../MISSION64.md) §5, G1). Run on 2026-12-24, 21:45–22:05 CST, on GamezHub.
+**Result: PASS.** The compiler accepts `worlds/apps/checklist.dol`, and L1–L6 pass their positive and negative tests ([MISSION64](../../MISSION64.md) §6, G1). Run on 2026-12-24, 21:45–22:05 CST, on GamezHub.
 
 ## Who wrote what
 
@@ -53,7 +53,7 @@ cargo test --features wasm --test checklist_laws
 | `rules_are_checked_each_tick_and_never_broken` | L1–L4 as rules | ticks before and after publication; no 0x8001 |
 | `the_same_events_give_the_same_hash` | | deterministic; the hash sees the items and the publication |
 | `clicks_toggle_rows_and_publish` | G3 | clicks on the agreed rectangles toggle, uncheck and publish; an early Publish click is refused |
-| `malformed_input_changes_nothing` | §8 | unknown kinds, button 2, releases, moves, off-canvas and edge presses, and claimed event counts of i32::MAX and u32::MAX. After 16 frames the hash equals that of a world given no input |
+| `malformed_input_changes_nothing` | §9 | unknown kinds, button 2, releases, moves, off-canvas and edge presses, and claimed event counts of i32::MAX and u32::MAX. After 16 frames the hash equals that of a world given no input |
 
 ## 3. Negative tests: each law broken on purpose
 
