@@ -4,11 +4,10 @@
 //! Part 1 pins what compiles and runs today; the documentation
 //! (`docs/tutorials/syntax-reference.md`, `COMPILER-TARGETS.md`) cites these
 //! tests by name. Part 2 pins today's behaviour for captured maps and records,
-//! effectful closures and exported closure values: behaviour that ADR-017 to
-//! ADR-020 propose to change. Part 3 holds the `#[ignore]`d acceptance tests
-//! for those ADRs. Each `acceptance_*` test fails today and must pass once its ADR is
-//! accepted and implemented; remove the `#[ignore]` then. The `guard_*` tests
-//! pass today and must keep passing.
+//! effectful closures and exported closure values, as ADR-017 to ADR-020
+//! decided them. Part 3 holds each ADR's acceptance tests, which failed
+//! before it was implemented. The `guard_*` tests pin behaviour that the
+//! ADRs had to keep.
 
 #![cfg(feature = "wasm")]
 
@@ -177,7 +176,7 @@ fn assigning_a_captured_scalar_is_rejected() {
 }
 
 // ============================================================
-// Part 2: ADR-017 (accepted), and behaviour ADR-019 and ADR-020 propose to change
+// Part 2: ADR-017 to ADR-020 (accepted)
 // ============================================================
 
 /// ADR-017 (accepted 2026-12-24): each program that used to share a captured
@@ -315,31 +314,34 @@ fn today_pure_function_calls_a_sex_fun_directly() {
 
 const ESCAPE: &str = "fun apply(g: (i64) -> i64, x: i64) -> i64 {\n    return g(x)\n}\nfun mk(n: i64) -> (i64) -> i64 {\n    return |y: i64| y + n\n}\n";
 
-/// ADR-020 evidence: every function is exported, so a closure value leaves
-/// the module as a raw `i64` (env pointer in the high half, table slot in
-/// the low half), and the host can forge one.
+/// ADR-020: a function whose parameters or result hold a closure is
+/// compiled but not exported, and the compiler warns,
+/// naming it. Functions without closures in their signature stay exported.
 #[test]
-fn today_closure_value_crosses_the_export_boundary_as_a_raw_i64() {
-    let wasm = compile(ESCAPE, true).expect("compiles");
-    let handle = call(&wasm, "mk", &[Val::I64(5)]).unwrap();
-    assert!(handle.starts_with("i64:") && handle != "i64:0", "{handle}");
-    // A forged handle (slot 0, environment pointer 0) runs lifted function 0
-    // against whatever is at address 0: it returns 1, not an error.
-    assert_eq!(
-        call(&wasm, "apply", &[Val::I64(0), Val::I64(1)]).unwrap(),
-        "i64:1"
-    );
-    // An out-of-range slot traps.
-    assert!(call(
-        &wasm,
-        "apply",
-        &[Val::I64(0x7fff_0000_0000_0000), Val::I64(1)]
-    )
-    .is_err());
+fn closure_signatures_stay_inside_the_module_with_a_warning() {
+    let src = format!("{ESCAPE}fun f() -> i64 {{\n    return apply(mk(10), 1)\n}}\n");
+    let file = parse_dol_file(&src).expect("parses");
+    let mut compiler = WasmCompiler::new().with_hir_emitter(true);
+    let wasm = compiler.compile_file(&file).expect("compiles");
+    for name in ["apply", "mk"] {
+        assert!(
+            compiler
+                .warnings()
+                .iter()
+                .any(|w| w.contains(&format!("`{name}` is not exported")) && w.contains("ADR-020")),
+            "no warning for {name}: {:?}",
+            compiler.warnings()
+        );
+        assert!(
+            call(&wasm, name, &[Val::I64(0)]).is_err(),
+            "{name} is exported"
+        );
+    }
+    assert_eq!(call(&wasm, "f", &[]).unwrap(), "i64:11");
 }
 
 // ============================================================
-// Part 3: acceptance tests for the proposed ADRs (ignored)
+// Part 3: acceptance tests for ADR-017 to ADR-020
 // ============================================================
 
 /// ADR-017: capturing a record is a compile error naming the capture.
@@ -447,7 +449,6 @@ fn guard_pure_closure_still_accepted_by_pure_parameter() {
 /// ADR-020: a function whose signature holds a closure type is not callable
 /// from the host: compile error, or no export.
 #[test]
-#[ignore = "ADR-020 (Proposed): refuse closure values at exported boundaries"]
 fn acceptance_closure_signatures_are_not_exported() {
     match compile(ESCAPE, true) {
         Err(e) => assert!(e.contains("closure"), "error should name the closure: {e}"),
