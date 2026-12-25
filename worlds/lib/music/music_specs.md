@@ -1,0 +1,277 @@
+# Music specs: the primitives of Narrative Design
+
+> **Status:** design spec, approved by Ardeshir on 2026-12-25. Not implemented yet.
+> **Author:** Elixir, the design arm (elixir.univrs.io), at Ardeshir's direction.
+> **Copies:** this same text is in univrs/dol (`worlds/lib/music/music_specs.md`) and univrs/vudo (`docs/spec/music_specs.md`). Change both together. Elixir keeps the vocabulary.
+> **For:** the DOL 0.9 → 1.0 session (libraries and the world ABI) and the VUDO / nexus session (hosts).
+
+## 1. Why
+
+Univrs designs worlds from first principles. The first two are already playable on elixir.univrs.io, vudo.univrs.io/play and nexus:
+
+- **Principle 0, Being:** change, or nothing changing, as the change of a thing. ("A thing is what keeps its past.")
+- **Principle 1, Life:** motion of a being over time. ("A form holds while everything in it changes.")
+
+**Principle 2, Dimensionality,** is *manifesting meaning at the convergence of Life, Being and Change*. Its first medium is **sound**. Every sound is movement in time. Instinctive actors carry emotional states, and those states show as movement. The movement becomes heartbeats, cries, shouts, songs and noise. The world witnesses the sound, and other actors perceive it as meaning. Designing with that whole chain is **Narrative Design**.
+
+So the goal is that playgrounds **sing, shout and dance to a rhythm** that actors feed them as beats, tones and pitches. The principles must be written in code once, as primitives that every playground can `use`, rather than rewritten by hand in each one. Today Principles 0 and 1 are each about 1,200 lines of hand-written fixed-point code. The principles appear in them only as rule names such as `one.change_goes_on`.
+
+## 2. Decisions (approved)
+
+1. **Primitives first.** We write the vocabulary and its laws before building the Principle 2 playground. The playground is the first thing built on them.
+2. **No new language keywords.** Everything here is a library, made from features DOL already has: `gen` records and enums, `trait`s with `fun`s and `law`s, `rule`s with `holds`, lambdas and closures, and `use`.
+   - This is how the JavaScript music ecosystem works (§9): Tonal, Strudel, Tone.js and Elementary add no language features.
+   - A language change is justified only by an abstraction that makes higher levels simpler without complicating the core. Nothing here needs one.
+3. **The principles are laws, and the laws are proved.** Each principle is a `trait` whose `law`s are proved in Lean by `dol-check --verify`, as `credit.escrow` is today. That is the abstraction that earns its place: the principles are not only named, they are proved.
+4. **Sound is presentation, and it comes from state.** A world never computes audio samples. It says *what sounds now*, and the host renders it (§7), in the way of Elementary and Tone.js. Sound never changes the state hash, so a denied or silent host runs the same world.
+5. **Play is shared.** Many actors share one Play, each acting from within their own Scene. The primitives assume many actors from day one. The first playground may run with one actor.
+
+## 3. The frame: Play, Scene, Actor, Act, Narrative
+
+| Word | Meaning | In DOL / VUDO |
+|---|---|---|
+| **Play(ground)** | The shared space where play happens. What the code calls a *world*. | A VUDO world (`vudo_world_v1`). The ABI keeps its name. "Play" is the design vocabulary. |
+| **Scene** | The Play as one actor perceives it, from their own perspective and seeing their own role. | A `gen`: the actor's view (what they see, hear and can act on), computed from the shared state. |
+| **Actor** | Anyone who acts: a person, or an instinctive being in the Play (a creature, a light, a heart). | A `gen` with an id, a role and an inner state (§6). |
+| **Act** | One action by an actor at a tick: a tap, a key, a beat fed in, a nudge, a cry. | An input or event in the world's VCIL log, carrying the actor's id. |
+| **Narrative** | A series of Scenes and Acts by Actors in a shared Play, stretching across time. | The world's event log, which already replays exactly. A narrative can be replayed, watched from a larger perspective or continued. |
+
+Sketch (not yet compiled):
+
+```dol
+module play @ 0.1.0
+
+pub gen Actor {
+    id: u32
+    role: u32        // index into the Play's roles
+}
+
+pub gen Act {
+    tick: u64
+    actor: u32       // Actor.id
+    kind: u32        // tap, key, beat, nudge, voice ...
+    value: i64
+}
+
+docs {
+    A Scene is not stored: it is a pure function of the shared state and
+    one Actor, so every actor's view of the same Play always agrees.
+}
+```
+
+**Law of the frame (rule in every Play):** *the narrative only grows.* Acts are never removed or reordered. This is Principle 0's "the past is kept", applied to the Play itself.
+
+## 4. The ladder: each principle built from the one below
+
+### Rung 0 · Being (`principle.change`)
+
+- A *thing* has a *state*.
+- A *change* moves it from one state to the next.
+- The *past is kept*: a thing's history only grows.
+- *Rest* is no change.
+
+```dol
+pub gen Thing { state: u64, changes: u64 }
+
+trait principle.change {
+    fun change(t: Thing, to: u64) -> Thing {
+        if to == t.state { return t }      // rest: nothing changes
+        return Thing { state: to, changes: t.changes + 1 }
+    }
+    // The past is kept (with a fits() guard as in credit.escrow, so u64 never wraps).
+    law the_past_is_kept(t: Thing, to: u64) {
+        fits(t) implies change(t, to).changes >= t.changes
+    }
+}
+```
+
+### Rung 1 · Life (`principle.motion`)
+
+- Motion is change over time: a *path* traced at a *rate*.
+- Motion that returns to where it began is a *cycle*. It has a *period*: the number of ticks to return.
+- Life keeps moving: change is owed again within a deadline. This is already a rule in Principle 1 (`one.change_goes_on`).
+
+### Rung 2 · Dimensionality (`music.*`)
+
+| Primitive | What it is | Built from |
+|---|---|---|
+| **Vibration** | A cycle in a medium. It travels as **pressure**. | a cycle (rung 1) |
+| **Frequency** | Cycles per second: what we hear as **pitch**. Measured in millihertz (an integer, §7). | a vibration's period |
+| **Ratio / Interval** | Two frequencies compared, `num:den`. A simple ratio is an interval: 2:1 octave, 3:2 fifth, 4:3 fourth, 5:4 major third, 6:5 minor third. | two frequencies |
+| **Rhythm** | A cycle of acts. A pattern is a function of time: asked "what happens between t₀ and t₁?", it answers with events (as in Strudel). | a cycle, and Acts |
+| **Envelope** | The shape of one sound in time: attack, decay, sustain, release. A cry rises and breaks, and a shout attacks hard. | change over a sound's life |
+| **Timbre** | The mix of cycles inside one sound: its partials (harmonics). It is why a voice and a bell differ at the same pitch. | many vibrations at once |
+| **Loudness** | The pressure's strength, in permille (0–1000) for the ABI. | a vibration's amplitude |
+| **Voice** | An actor's sound: a heartbeat, a cry, a shout, a song, a noise. It is a timbre, an envelope and a pitch contour. | all of the above |
+| **Emotion** | An actor's inner state as arousal and valence (§6), which drives how its voice sounds. | §6 |
+| **Manifestation** | How one motion is perceived: as sound, colour, form, feeling and number (§5). | everything |
+
+**The bridge between rungs 1 and 2: rhythm and pitch are one thing at two speeds.** Below about 20 Hz a repeating cycle is heard as a pulse, a rhythm. Above it, the same cycle is heard as a pitch (Warren; §9). So a 3:2 polyrhythm and a perfect fifth are the *same ratio*, heard at different time scales. That is how motion (Life) becomes meaning (Dimensionality), and it belongs in the library as one `Ratio` used by both rhythm and harmony.
+
+Sketch of harmony with a law Lean can prove. Integers only: Lean refuses division and floats, so ratios compare by cross-multiplying.
+
+```dol
+module music.harmony @ 0.1.0
+
+pub gen Ratio { num: u64, den: u64 }
+
+trait music.harmony {
+    fun same(a: Ratio, b: Ratio) -> bool { return a.num * b.den == b.num * a.den }
+    fun stack(a: Ratio, b: Ratio) -> Ratio {          // add two intervals
+        return Ratio { num: a.num * b.num, den: a.den * b.den }
+    }
+    law stacking_order_is_free(a: Ratio, b: Ratio) { same(stack(a, b), stack(b, a)) }
+    // fifth + fourth = octave: (3/2)·(4/3) = 2/1
+    law fifth_and_fourth_make_an_octave() {
+        same(stack(Ratio { num: 3, den: 2 }, Ratio { num: 4, den: 3 }), Ratio { num: 2, den: 1 })
+    }
+}
+```
+
+**Laws for the library to carry** (proved where they are integer statements):
+
+- *No motion, no sound:* a vibration with no cycle has no loudness. (rule)
+- *A simple ratio holds a form:* when two cycles share a simple ratio, the combined path closes into a figure (a Lissajous or rose curve). When they don't, it drifts. (rule, checked in the world)
+- *Octaves are doublings*, and *intervals add by multiplying* (above). (laws, Lean)
+- *Rhythm and pitch share one Ratio.* (law: the same `Ratio` value, by construction)
+- *The narrative only grows.* (rule, §3)
+
+## 5. The mathematics of music the library encodes
+
+- **Frequency and period:** f = 1 / T. In ticks, period = ticks per cycle.
+- **Octave:** 2:1. Every octave doubles the frequency.
+- **Just intervals:** small whole-number ratios (above). Consonance comes from simple ratios. Physically, Plomp and Levelt (1965) tie dissonance to roughness: two tones closer together than the ear's critical band beat against each other. Beating happens at |f₁ − f₂|.
+- **Equal temperament:** the semitone is 2^(1/12). An interval in **cents** is 1200 · log₂(f₂/f₁), with 100 cents to a semitone. Cents are for display. Exact ratios are for laws.
+- **Harmonic series:** f, 2f, 3f, 4f … the partials of a natural timbre. Their weights are the timbre.
+- **Form from ratio:** two perpendicular cycles in ratio a:b trace a closed Lissajous figure with a and b lobes. This is the visible face of an interval.
+- **Rhythm ↔ pitch:** the same ratio below and above about 20 Hz (§4).
+
+**Manifestations (Elixir's design conventions, not research claims):**
+
+| Perceived as | Mapping |
+|---|---|
+| Sound | the voice itself |
+| Colour | pitch class sets hue, with the 12 pitch classes placed around the colour wheel in circle-of-fifths order, so chords that sound close also look close. Loudness sets brightness. |
+| Form | the interval's Lissajous or rose figure |
+| Feeling | arousal and valence (§6), shown as motion and texture: a calm form breathes slowly, a tense one trembles |
+| Number | the ratio, the interval's name and its cents, shown beside the scene |
+
+## 6. Emotion, in music's own words
+
+Emotion is placed on Russell's circumplex (1980): **arousal** (calm ↔ excited) and **valence** (unpleasant ↔ pleasant). Speech and music use the same acoustic code for emotion (Juslin and Laukka 2003, a review of 104 vocal and 41 music studies). That is why one vocabulary can serve heartbeats, cries, songs and music.
+
+**Arousal is carried by time and energy.**
+
+| Cue | Low arousal | High arousal |
+|---|---|---|
+| Tempo (heartbeat, pulse) | slow | fast |
+| Loudness | soft | loud |
+| Pitch height (register) | low | high |
+| Attack (envelope) | slow, soft onsets | fast, sharp onsets |
+| Articulation | legato (joined) | staccato (separated) |
+
+**Valence is carried by harmony and mode.**
+
+| Cue | Unpleasant | Pleasant |
+|---|---|---|
+| Mode | minor (6:5 third) | major (5:4 third) |
+| Consonance | rough: tones within a critical band, beating | smooth: simple ratios |
+| Timbre | harsh, noisy | warm, clear |
+
+Evidence for the tables:
+- Mode and tempo are the strongest musical cues, followed by register, dynamics, articulation and timbre (Juslin and Lindström 2010; Gabrielsson and Lindström 2010).
+- Happiness goes with fast tempo, high register and major mode, and sadness reverses all three.
+- Cues combine largely additively, which is what lets a library compute a voice from (arousal, valence).
+- Major thirds are more common in excited speech and minor thirds in subdued speech (Bowling et al. 2010). That ties the musical mode back to the instinctive voice.
+
+**The basic emotions as cue profiles.** These are research-grounded directions, not exact values. Exact numbers are a design choice that gets tuned by ear:
+
+| Emotion | Circumplex | Tempo | Loudness | Register | Attack | Mode / harmony | Timbre |
+|---|---|---|---|---|---|---|---|
+| Joy | high arousal, pleasant | fast | loud | high | quick | major, consonant | bright |
+| Tenderness | low arousal, pleasant | slow | soft | middle | soft | major, consonant | warm |
+| Sadness | low arousal, unpleasant | slow | soft | low | slow | minor | dull |
+| Anger | high arousal, unpleasant | fast | loud | middle–high | sharp | rough, dissonant | harsh |
+| Fear | high arousal, unpleasant | fast, irregular | soft–varying | high | sudden | minor, unstable | thin |
+
+**Instinctive voices** are short gestures read through the same cues:
+- A **heartbeat** is a rhythm whose tempo is arousal.
+- A **cry** is a rising then breaking pitch contour with a sharp attack.
+- A **shout** is loud with a hard attack.
+- A **song** is a voice held in consonant intervals.
+
+In code, `music.emotion` is one pure function from `(arousal, valence)` (each an `i32` in −1000…1000) to a voice: tempo, loudness, register, envelope, mode and timbre weights.
+
+## 7. VUDO: the `world.sound.v1` capability family
+
+The world ABI is owned by univrs/dol (`worlds/abi/vudo-world-v1.toml`). univrs/vudo vendors it and implements the hosts. A new deniable family, **`world.sound.v1`**, maps to a new `CapabilityType::WorldSound`, appended to the enum.
+
+### Requirements
+
+1. **Integers only across the ABI**, as for every family (floats cannot cross it):
+   - pitch in **millihertz** (`i32`, so just ratios stay exact)
+   - loudness in **permille**
+   - times in **microseconds**
+2. **Called only from `tick()`.** Sound is scheduled at the committed tick plus an offset. The host plays it on its own audio clock (as Tone.js's Transport does). It is never called from `frame()`, so sound depends on the narrative, not on the display rate.
+3. **Never changes the state hash.** Denied or absent sound means a silent world that is otherwise identical.
+4. **Testable without speakers.** The native host keeps the stream of sound calls and hashes it (a *sound hash*). `vudo.toml` goldens can then check that a narrative still sounds the same, the way `state_hash` checks it still looks the same. Optionally, it renders a WAV for listening.
+5. **Browser host** uses the Web Audio API. An `AudioContext` must start or resume inside a user gesture (autoplay policy), so the host starts sound on the first Act. Until then the world runs silent.
+
+### Proposed imports (the VUDO and DOL sessions own the final shape)
+
+```
+host_sound_envelope(attack_us: i32, decay_us: i32, sustain_permille: i32, release_us: i32) -> i32   // envelope handle
+host_sound_voice(timbre: i32, envelope: i32) -> i32                                                  // voice handle; timbre 0..: sine, triangle, saw, square, noise, or a partials table from world.asset
+host_sound_note(voice: i32, pitch_mhz: i32, loudness_permille: i32, offset_us: i32, length_us: i32) -> i32
+```
+
+### Later stages (not in v1)
+
+- **Listening.** The host hears the microphone, or a dropped-in song, and detects onsets (beats) and pitch. These are delivered as **Acts** in the input log, so a replay is exact without the audio. The microphone is a separate, visitor-granted capability.
+- **Shared play over nexus.** Acts from many actors in one Play, synchronised through the network family.
+
+## 8. Who builds what, in order
+
+1. **DOL session: the libraries**, in `worlds/lib/`, loaded with `use` (ADR-015). No language change.
+   - `play`: Actor, Act, Scene, Narrative (§3)
+   - `principle`: `change` and `motion` (§4, rungs 0–1)
+   - `music`: `harmony`, `rhythm`, `envelope`, `timbre`, `voice` and `emotion` (§4–6)
+
+   Done when the laws in §4 are proved by `dol-check --verify`, and Principles 0 and 1 could be rewritten on `principle` (the rewrite is not required).
+2. **DOL session: add `world.sound.v1`** to `vudo-world-v1.toml` and the conformance fixtures, as an additive family.
+3. **VUDO session: implement `world.sound.v1`.**
+   - native host: the call stream and the sound hash in goldens
+   - browser host: Web Audio, starting on the first Act
+   - the capability grant (`WorldSound`)
+   - nexus and vudo.univrs.io/play can then run worlds that sing
+4. **Elixir: the Principle 2 playground, "Orbits that sing"**, built on the libraries and the family. Lights orbit a centre.
+   - **Pitch:** each orbit's rate is its pitch, and actors drag a light to retune it.
+   - **Form:** simple ratios lock into a figure.
+   - **Colour:** hue follows the circle of fifths.
+   - **Rhythm:** actors tap or play keys, which become beats and pitches as Acts.
+   - **Number:** a side panel names the ratio and the interval.
+5. **Later:** listening (§7), shared play over nexus, and more voices and creatures.
+
+Steps 1 and 2 can start now and run in parallel. Step 3 needs step 2.
+
+## 9. Sources
+
+**JavaScript music libraries (how music is built without language features)**
+- Tone.js: Transport, Part and Sequence. https://tonejs.github.io/docs/14.7.58/Transport, https://github.com/Tonejs/Tone.js, https://ipytone.readthedocs.io/en/stable/timeline.html
+- Strudel (TidalCycles in JS): patterns as functions of time, queried by a scheduler. McLean and Roos, 2023: https://zenodo.org/records/7842142/files/mclean_roos_strudel.pdf. Technical manual: https://strudel.tidalcycles.org/technical-manual/repl
+- Elementary Audio: sound as a function of state, rendered in WASM. https://elementary.audio/docs/motivation, https://elementary.audio/docs
+- Tonal: music theory as pure functions. https://github.com/tonaljs/tonal
+- faustwasm: https://github.com/Fr0stbyteR/faustwasm. Glicol (Rust → WASM, AudioWorklet): https://github.com/chaosprint/glicol/blob/main/README.md
+- Web Audio API (W3C Recommendation 2021, 1.1 draft): https://www.w3.org/TR/webaudio/. Autoplay and user gestures: https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API/Best_practices
+
+**Emotion in music and voice**
+- Russell, J. A. (1980). A circumplex model of affect. *J. Personality and Social Psychology* 39(6), 1161–1178. https://pdodds.w3.uvm.edu/research/papers/others/1980/russell1980a.pdf
+- Juslin, P. N. and Laukka, P. (2003). Communication of emotions in vocal expression and music performance: different channels, same code? *Psychological Bulletin* 129(5), 770–814. doi:10.1037/0033-2909.129.5.770
+- Juslin, P. N. and Lindström, E. (2010). Musical expression of emotions: modelling listeners' judgements of composed and performed features. *Music Analysis* 29. Summary in Eerola, Friberg and Bresin (2013): https://www.frontiersin.org/articles/10.3389/fpsyg.2013.00487/pdf
+- Gabrielsson, A. and Lindström, E. (2010). The role of structure in the musical expression of emotions. In Juslin and Sloboda (eds.), *Handbook of Music and Emotion*. Oxford.
+- Bowling, D. L., Gill, K., Choi, J. D., Prinz, J. and Purves, D. (2010). Major and minor music compared to excited and subdued speech. *JASA* 127(1), 491–503. doi:10.1121/1.3268504. https://pmc.ncbi.nlm.nih.gov/articles/PMC3303771
+
+**Psychoacoustics and the mathematics of music**
+- Plomp, R. and Levelt, W. J. M. (1965). Tonal consonance and critical bandwidth. *JASA* 38, 548–560. doi:10.1121/1.1909741. https://www.mpi.nl/publications/item66382/tonal-consonance-and-critical-bandwidth
+- Lower limit of pitch, about 20 Hz (Warren and Bashford 1981; Guttman and Pruzansky 1962), and the shift from pulse to pitch: https://auditory.org/postings/2000/100.html, https://www.pdn.cam.ac.uk/node/469
+- Helmholtz, H. von (1863). *On the Sensations of Tone*: beats and roughness, the harmonic series.
