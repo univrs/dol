@@ -44,7 +44,7 @@ Neither library is specific to the checklist: neither `kit.dol` nor `kernel.dol`
 | Lines longer than 100 characters | 7 of 64 (11%), longest 159 | 110 (0.19%) |
 | `rule`, `role`, `norm`, `action` on one line | all of them | normally a block over several lines (for example `worlds/spirits/commons-grazing/commons.dol`) |
 
-With those declarations written as blocks, as the other worlds write them, the file would be about 120 lines (an estimate, not a measurement). Nothing is minified in the usual sense: names are full words, and there is no generated or packed code. The ruling needed is whether this compact but readable style is "normal repository formatting" for this purpose.
+With those declarations written as blocks, as the other worlds write them, the file would be about 120 lines (an estimate, not a measurement). Nothing is minified in the usual sense: names are full words, and there is no generated or packed code. The question put to the mission lead was whether this compact but readable style is "normal repository formatting" for this purpose.
 
 ## Mission-lead ruling (2026-12-25)
 
