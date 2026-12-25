@@ -1,6 +1,7 @@
 # Music specs: the primitives of Narrative Design
 
 > **Status:** design spec, approved by Ardeshir on 2026-12-25. Not implemented yet.
+> **Revision 2 (2026-12-25):** §7 is rewritten after the VUDO host review. Sound is now VCIL events in the world's own log, not host imports. The old shape broke three requirements (§7, "Why events").
 > **Author:** Elixir, the design arm (elixir.univrs.io), at Ardeshir's direction.
 > **Copies:** this same text is in univrs/dol (`worlds/lib/music/music_specs.md`) and univrs/vudo (`docs/spec/music_specs.md`). Change both together. Elixir keeps the vocabulary.
 > **For:** the DOL 0.9 → 1.0 session (libraries and the world ABI) and the VUDO / nexus session (hosts).
@@ -23,7 +24,7 @@ So the goal is that playgrounds **sing, shout and dance to a rhythm** that actor
    - This is how the JavaScript music ecosystem works (§9): Tonal, Strudel, Tone.js and Elementary add no language features.
    - A language change is justified only by an abstraction that makes higher levels simpler without complicating the core. Nothing here needs one.
 3. **The principles are laws, and the laws are proved.** Each principle is a `trait` whose `law`s are proved in Lean by `dol-check --verify`, as `credit.escrow` is today. That is the abstraction that earns its place: the principles are not only named, they are proved.
-4. **Sound is presentation, and it comes from state.** A world never computes audio samples. It says *what sounds now*, and the host renders it (§7), in the way of Elementary and Tone.js. Sound never changes the state hash, so a denied or silent host runs the same world.
+4. **Sound is witnessed by the world, and played by the host.** A world never computes audio samples. It records *what sounds* as events in its own log, the narrative, and the host plays them (§7), in the way of Elementary and Tone.js. Sound never changes the state hash, so a world that is denied sound, or played silent, is the same world.
 5. **Play is shared.** Many actors share one Play, each acting from within their own Scene. The primitives assume many actors from day one. The first playground may run with one actor.
 
 ## 3. The frame: Play, Scene, Actor, Act, Narrative
@@ -96,7 +97,7 @@ trait principle.change {
 | Primitive | What it is | Built from |
 |---|---|---|
 | **Vibration** | A cycle in a medium. It travels as **pressure**. | a cycle (rung 1) |
-| **Frequency** | Cycles per second: what we hear as **pitch**. Measured in millihertz (an integer, §7). | a vibration's period |
+| **Frequency** | Cycles per second: what we hear as **pitch**. Carried in the ABI as millihertz (§7). Exact ratios live in the library's `Ratio`, not in the ABI. | a vibration's period |
 | **Ratio / Interval** | Two frequencies compared, `num:den`. A simple ratio is an interval: 2:1 octave, 3:2 fifth, 4:3 fourth, 5:4 major third, 6:5 minor third. | two frequencies |
 | **Rhythm** | A cycle of acts. A pattern is a function of time: asked "what happens between t₀ and t₁?", it answers with events (as in Strudel). | a cycle, and Acts |
 | **Envelope** | The shape of one sound in time: attack, decay, sustain, release. A cry rises and breaks, and a shout attacks hard. | change over a sound's life |
@@ -141,6 +142,7 @@ trait music.harmony {
 - **Frequency and period:** f = 1 / T. In ticks, period = ticks per cycle.
 - **Octave:** 2:1. Every octave doubles the frequency.
 - **Just intervals:** small whole-number ratios (above). Consonance comes from simple ratios. Physically, Plomp and Levelt (1965) tie dissonance to roughness: two tones closer together than the ear's critical band beat against each other. Beating happens at |f₁ − f₂|.
+- **Exactness:** the ABI rounds a frequency to the nearest millihertz. 440 · 4/3 Hz is 586,667 mHz, which is off by at most 0.5 mHz and inaudible. Laws are stated on `Ratio`, never on millihertz.
 - **Equal temperament:** the semitone is 2^(1/12). An interval in **cents** is 1200 · log₂(f₂/f₁), with 100 cents to a semitone. Cents are for display. Exact ratios are for laws.
 - **Harmonic series:** f, 2f, 3f, 4f … the partials of a natural timbre. Their weights are the timbre.
 - **Form from ratio:** two perpendicular cycles in ratio a:b trace a closed Lissajous figure with a and b lobes. This is the visible face of an interval.
@@ -202,33 +204,56 @@ Evidence for the tables:
 
 In code, `music.emotion` is one pure function from `(arousal, valence)` (each an `i32` in −1000…1000) to a voice: tempo, loudness, register, envelope, mode and timbre weights.
 
-## 7. VUDO: the `world.sound.v1` capability family
+## 7. VUDO: sound as events in the narrative (`world.sound.v1`)
 
-The world ABI is owned by univrs/dol (`worlds/abi/vudo-world-v1.toml`). univrs/vudo vendors it and implements the hosts. A new deniable family, **`world.sound.v1`**, maps to a new `CapabilityType::WorldSound`, appended to the enum.
+The world ABI is owned by univrs/dol (`worlds/abi/vudo-world-v1.toml`). univrs/vudo vendors it and implements the hosts. A new deniable family, **`world.sound.v1`**, maps to a new `CapabilityType::WorldSound`. It is appended at the end of **both** enums, in `vudo_vm` `capability.rs` and `sandbox.rs`. WorldSound gates only whether a host **plays** sound. It never changes what the world does or records.
+
+### The shape: VCIL v3 event kinds, not imports
+
+A world records sound with the existing optional export `vcil_record_event(kind, aux, subject, v0, v1, v2)`. Every value fits the 32-byte record. The kind numbers below are proposed; DOL owns the final assignment.
+
+| Kind | Meaning | Fields |
+|---|---|---|
+| `0x800A` clock | declares the tick length, once at init | `v0` = tick length in µs (16,667 at 60 Hz) |
+| `0x8007` envelope | defines envelope `subject` | `aux` = sustain ‰, `v0` = attack µs, `v1` = decay µs, `v2` = release µs |
+| `0x8008` voice | defines voice `subject` | `v0` = timbre (0 sine, 1 triangle, 2 saw, 3 square, 4 noise, or a partials table from world.asset), `v1` = envelope id |
+| `0x8009` note | plays a note on voice `subject` | `aux` = loudness ‰, `v0` = pitch mHz, `v1` = offset µs after its tick, `v2` = length µs |
+
+- **The guest picks its own small ids** for envelopes and voices. Nothing comes back from the host, so a denied host can't leak into state.
+- **The kernel stamps each event with the committed tick.** Sound is therefore part of the narrative itself, witnessed by the world, and replays with it.
+
+### Why events (the VUDO host review, 2026-12-25)
+
+The first draft proposed three host imports. That shape broke three requirements:
+
+1. **"Called only from tick()" cannot be enforced.** Under the guest-owned loop (world.core.v1), the browser and native drivers call only `frame()`, and the guest commits ticks inside it. A host import can't tell commit time from presentation time, and doesn't know the committed tick. Events are stamped by the guest's kernel at the committed tick, so the question disappears.
+2. **Returned handles break "denied = identical world".** A granted host would return 1, 2, 3 and a denied one −1, so a world storing a handle would hash differently. Guest-chosen ids fix that. Worlds must also not branch on whether sound is granted. The music library never calls `host_capability_query` for sound.
+3. **The host needs the tick length** to turn ticks into audio time, but the tick rate lives in the guest's manifest. The `0x800A` clock event declares it.
 
 ### Requirements
 
-1. **Integers only across the ABI**, as for every family (floats cannot cross it):
-   - pitch in **millihertz** (`i32`, so just ratios stay exact)
-   - loudness in **permille**
-   - times in **microseconds**
-2. **Called only from `tick()`.** Sound is scheduled at the committed tick plus an offset. The host plays it on its own audio clock (as Tone.js's Transport does). It is never called from `frame()`, so sound depends on the narrative, not on the display rate.
-3. **Never changes the state hash.** Denied or absent sound means a silent world that is otherwise identical.
-4. **Testable without speakers.** The native host keeps the stream of sound calls and hashes it (a *sound hash*). `vudo.toml` goldens can then check that a narrative still sounds the same, the way `state_hash` checks it still looks the same. Optionally, it renders a WAV for listening.
-5. **Browser host** uses the Web Audio API. An `AudioContext` must start or resume inside a user gesture (autoplay policy), so the host starts sound on the first Act. Until then the world runs silent.
+1. **Same narrative, same sound.** The sound events are a function of the narrative only. Test: a `tick()`-driven run and frame-script runs at different frame rates produce the same sound events.
+2. **Negative oracle: denied is identical.** In CI, run the same narrative with WorldSound granted and denied. The state hashes must be equal, and so must the recorded events.
+3. **Sound in goldens for free.** The replay driver already compares events in order and fails on the first difference. A "sound hash" is a hash of the sound events, so `vudo.toml` goldens check that a narrative still sounds the same, the way `state_hash` checks it still looks the same. A WAV render for listening is optional.
+4. **Scheduling.** The host plays a note at anchor + (tick − anchor_tick) · tick_us + offset_us + a fixed lookahead of about 50–100 ms. It drops notes already in the past, so a tab returning from the background doesn't play a burst.
+5. **Caps.** Each tick has a fixed limit on notes and on voice and envelope definitions. Past the limit, `vcil_record_event` returns `RESOURCE_LIMIT`. The caps are part of the ABI, so every host behaves identically.
+6. **Browser host.** It uses the Web Audio API and reads the new log records after each `frame()`. The `AudioContext` must start or resume inside a user gesture (autoplay policy), so sound starts on the first Act. Until then the world runs silent but records everything.
 
-### Proposed imports (the VUDO and DOL sessions own the final shape)
+### The trade-off, for DOL to settle
 
-```
-host_sound_envelope(attack_us: i32, decay_us: i32, sustain_permille: i32, release_us: i32) -> i32   // envelope handle
-host_sound_voice(timbre: i32, envelope: i32) -> i32                                                  // voice handle; timbre 0..: sine, triangle, saw, square, noise, or a partials table from world.asset
-host_sound_note(voice: i32, pitch_mhz: i32, loudness_permille: i32, offset_us: i32, length_us: i32) -> i32
-```
+Sound events count toward the log's 2^20-record cap, and a log with dropped ≠ 0 won't replay. At 60 Hz, input records alone fill the cap in about 4.8 hours; at 8 notes per tick it falls to about 30 minutes. A playground usually plays far fewer notes than one per tick, but the cap must be planned. The options:
+- raise the cap
+- let a narrative continue in a new log segment (snapshots, RFC 0009)
+- or, if neither works, fall back to host imports with the fixes in points 2 and 3, and have the host keep its own sound stream
+
+### Delivery notes
+
+- vudo.univrs.io/play runs a pinned copy of the browser host that is older than vudo#58. Sound reaches the site only after that copy is re-synced.
 
 ### Later stages (not in v1)
 
 - **Listening.** The host hears the microphone, or a dropped-in song, and detects onsets (beats) and pitch. These are delivered as **Acts** in the input log, so a replay is exact without the audio. The microphone is a separate, visitor-granted capability.
-- **Shared play over nexus.** Acts from many actors in one Play, synchronised through the network family.
+- **Shared play over nexus.** Acts from many actors in one Play, synchronised through the network family. The Nexus Univrs session owns the nexus side.
 
 ## 8. Who builds what, in order
 
@@ -238,11 +263,12 @@ host_sound_note(voice: i32, pitch_mhz: i32, loudness_permille: i32, offset_us: i
    - `music`: `harmony`, `rhythm`, `envelope`, `timbre`, `voice` and `emotion` (§4–6)
 
    Done when the laws in §4 are proved by `dol-check --verify`, and Principles 0 and 1 could be rewritten on `principle` (the rewrite is not required).
-2. **DOL session: add `world.sound.v1`** to `vudo-world-v1.toml` and the conformance fixtures, as an additive family.
+2. **DOL session: add `world.sound.v1`** to `vudo-world-v1.toml` and the conformance fixtures, as an additive family. That includes the sound event kinds, the per-tick caps and the log-cap decision (§7).
 3. **VUDO session: implement `world.sound.v1`.**
-   - native host: the call stream and the sound hash in goldens
-   - browser host: Web Audio, starting on the first Act
-   - the capability grant (`WorldSound`)
+   - native host: sound events in replay and goldens, and the granted-versus-denied negative oracle
+   - browser host: Web Audio scheduling from the log with lookahead, starting on the first Act
+   - the capability grant (`WorldSound`, in both enums)
+   - re-sync the pinned browser host on vudo.univrs.io/play
    - nexus and vudo.univrs.io/play can then run worlds that sing
 4. **Elixir: the Principle 2 playground, "Orbits that sing"**, built on the libraries and the family. Lights orbit a centre.
    - **Pitch:** each orbit's rate is its pitch, and actors drag a light to retune it.
