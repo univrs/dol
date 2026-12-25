@@ -253,7 +253,7 @@ Sound events count toward the log's 2^20-record cap, and a log with dropped ≠ 
 - **No audio on nexus itself.** nexus.univrs.io has no browser world host; its Spirits menu links to vudo.univrs.io/play. The Web Audio host, and later the microphone grant, belong to /play (VUDO session).
 - **The node filters the sound range.** The node turns every logged event into a stored RunEvent and broadcasts each one as a `spirit_event` WebSocket message, a path built for rare events. Kinds in `0x8100–0x81FF` are kept out of that list and broadcast. The node counts and hashes them instead.
 - **The grant.** The node's exhaustive capability match (`to_vm`) needs one new `WorldSound` arm at the VM pin bump. A headless DOLOS host may grant WorldSound (nothing plays) and stores the grant, so a hosted world runs exactly as it does on /play.
-- **Timing: MISSION64 G3 has passed** (dol#166, `1046fc56`, evidence in `docs/missions/evidence/g3-checklist.md`), so Ardeshir's hold on new VUDO and network features no longer applies. vudo's `world.sound.v1` can land when ready. Network's vm-pin check goes red when vudo main moves past its pin, so the node's `0x8100–0x81FF` filter and `WorldSound` arm go in one network PR at that pin bump, on Ardeshir's GO.
+- **Timing: MISSION64 G3 has passed** (dol#166, `1046fc56`, evidence in `docs/missions/evidence/g3-checklist.md`), so Ardeshir's hold on new VUDO and network features no longer applies. vudo's `world.sound.v1` lands after DOL's ABI step (§8 step 2), in step with the node's pin bump. Network's vm-pin check goes red when vudo main moves past its pin, so the node's `0x8100–0x81FF` filter and `WorldSound` arm go in one network PR at that pin bump, on Ardeshir's GO.
 
 ### Delivery notes
 
