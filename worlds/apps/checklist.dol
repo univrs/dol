@@ -2,7 +2,7 @@ module checklist
 
 use ui.frame.{ begin_frame, submit_frame, frame_ticks }
 use ui.box.{ panel }
-use ui.text.{ draw_int }
+use ui.text.{ draw_int, draw_str }
 use ui.hit.{ hit_rect }
 use world.kernel.{ state_words, commit_state, state_hash, state_bytes }
 
@@ -17,6 +17,12 @@ fun item_count() -> i64 { return 4 }
 fun item_id(i: i64) -> i64 {
     if i < 0 || i >= item_count() { return 0 }
     return 101 + i
+}
+fun label(i: i64) -> string {
+    if i == 0 { return "Write the spec" }
+    if i == 1 { return "Build it" }
+    if i == 2 { return "Tests pass" }
+    return "Ship it"
 }
 fun item_done(i: i64) -> i64 { return bit_and(shr_u(DONE, i), 1) }
 fun done_count() -> i64 { return item_done(0) + item_done(1) + item_done(2) + item_done(3) }
@@ -89,12 +95,13 @@ sex fun frame() -> i32 {
     while i < item_count() {
         if hit_rect(40, row_y(i), 400, 48) == 1 { ASK = i + 1 }
         panel(40, row_y(i), 400, 48, 0xfffdf6 - item_done(i) * 0x2a2a52, 0xc9b37e, 2, 1)
-        let x = draw_int(item_id(i), 60, row_y(i) + 12, 3, 0x1d2b4f, 2)
+        let x = draw_str(label(i), 60, row_y(i) + 12, 3, 0x1d2b4f, 2)
         i = i + 1
     }
     if hit_rect(40, button_y(), 200, 56) == 1 { ASK = 9 }
     panel(40, button_y(), 200, 56, 0x1d2b4f - PUBLISHED * 0x0d1b2f, 0xc9b37e, 2, 1)
-    let d = draw_int(done_count(), 60, button_y() + 14, 4, 0xf7e7ce, 2)
+    let p = draw_str("Publish", 60, button_y() + 14, 4, 0xf7e7ce, 2)
+    let d = draw_int(done_count(), 460, 20, 4, 0x1d2b4f, 2)
     submit_frame()
     return 0
 }
