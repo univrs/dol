@@ -1,0 +1,372 @@
+//! Closures and immediately-invoked function expressions (IIFE) in the WASM
+//! backend.
+//!
+//! Part 1 pins what compiles and runs today; the documentation
+//! (`docs/tutorials/syntax-reference.md`, `COMPILER-TARGETS.md`) cites these
+//! tests by name. Part 2 pins today's behaviour for captured maps and records,
+//! effectful closures and exported closure values: behaviour that ADR-017 to
+//! ADR-020 propose to change. Part 3 holds the `#[ignore]`d acceptance tests
+//! for those ADRs. Each `acceptance_*` test fails today and must pass once its ADR is
+//! accepted and implemented; remove the `#[ignore]` then. The `guard_*` tests
+//! pass today and must keep passing.
+
+#![cfg(feature = "wasm")]
+
+use metadol::parse_dol_file;
+use metadol::wasm::{WasmCompiler, WasmRuntime};
+use wasmtime::Val;
+
+/// Outcome of compiling `src`: the module bytes, or the compiler's message.
+/// `hir` selects the HIR emitter (true) or the old AST emitter (false).
+fn compile(src: &str, hir: bool) -> Result<Vec<u8>, String> {
+    let file = parse_dol_file(src).map_err(|e| format!("parse: {e:?}"))?;
+    WasmCompiler::new()
+        .with_hir_emitter(hir)
+        .compile_file(&file)
+        .map_err(|e| e.message)
+}
+
+/// Call `func` and render the first result: `i64:N`, or `void`.
+fn call(wasm: &[u8], func: &str, args: &[Val]) -> Result<String, String> {
+    let mut module = WasmRuntime::new()
+        .expect("runtime")
+        .load(wasm)
+        .map_err(|e| format!("invalid module: {}", e.message))?;
+    let out = module.call(func, args).map_err(|e| e.message)?;
+    Ok(match out.first() {
+        Some(Val::I64(v)) => format!("i64:{v}"),
+        Some(other) => format!("{other:?}"),
+        None => "void".to_string(),
+    })
+}
+
+/// Compile with the HIR emitter and run `f()`.
+fn run(src: &str) -> String {
+    let wasm = compile(src, true).unwrap_or_else(|e| panic!("compile failed: {e}"));
+    call(&wasm, "f", &[]).unwrap_or_else(|e| panic!("run failed: {e}"))
+}
+
+const POINT: &str = "gen Point {\n    x: i64\n    y: i64\n}\n\ndocs {\n    A point.\n}\n\n";
+
+// ============================================================
+// Part 1: IIFE and lambda facts that hold today
+// ============================================================
+
+#[test]
+fn iife_expression_body_returns_its_value() {
+    assert_eq!(
+        run("fun f() -> i64 {\n    return (|x: i64| x + 1)(41)\n}\n"),
+        "i64:42"
+    );
+}
+
+#[test]
+fn iife_block_body_with_return_type_returns_its_value() {
+    let src = "fun f() -> i64 {\n    return (|x: i64| -> i64 { x * 2 })(21)\n}\n";
+    assert_eq!(run(src), "i64:42");
+}
+
+#[test]
+fn iife_can_capture_a_local() {
+    let src = "fun f() -> i64 {\n    let k = 5\n    return (|x: i64| x + k)(1)\n}\n";
+    assert_eq!(run(src), "i64:6");
+}
+
+/// `(| | ())()` is DOL's `(|| {})()`: a zero-parameter lambda written with
+/// a space between the bars. As a statement it runs and its unit result is
+/// discarded.
+#[test]
+fn iife_with_unit_result_is_a_statement() {
+    let src = "fun f() -> i64 {\n    (| | {})()\n    return 7\n}\n";
+    assert_eq!(run(src), "i64:7");
+}
+
+/// There is no statement terminator: a line that starts with `(` continues
+/// the previous expression, so `z()` followed by `(| | {})()` parses as the
+/// call `z()(| | {})()`. Start such an IIFE statement with `let _ = ...` or
+/// put it first. (Binding a unit result is itself unsupported, so in practice
+/// keep it first in the block.)
+#[test]
+fn parenthesised_line_continues_the_previous_expression() {
+    let src =
+        "fun f() -> i64 {\n    let z = | | 42\n    let b = z()\n    (| | {})()\n    return b\n}\n";
+    let err = compile(src, true).unwrap_err();
+    assert!(err.contains("non-function value"), "{err}");
+}
+
+#[test]
+fn iife_whose_body_is_the_unit_literal() {
+    let src = "fun f() -> i64 {\n    let g = | | ()\n    g()\n    return 7\n}\n";
+    assert_eq!(run(src), "i64:7");
+}
+
+#[test]
+fn empty_parameter_list_with_a_space_between_the_bars_works() {
+    let src = "fun f() -> i64 {\n    let g = | | 42\n    return g()\n}\n";
+    assert_eq!(run(src), "i64:42");
+}
+
+/// A unit-valued result cannot be bound with `let`; the HIR emitter reports
+/// it and the AST fallback then rejects the call.
+#[test]
+fn binding_a_unit_iife_result_is_rejected() {
+    let src = "fun f() -> i64 {\n    let u = (| | {})()\n    return 7\n}\n";
+    assert!(compile(src, true).is_err());
+}
+
+/// `||` lexes as logical-or, so `|| e` does not parse (grammar.ebnf header).
+/// Proposed to change in ADR-018.
+#[test]
+fn double_bar_is_not_an_empty_parameter_list() {
+    let src = "fun f() -> i64 {\n    return (|| 42)()\n}\n";
+    let err = compile(src, true).unwrap_err();
+    assert!(err.starts_with("parse:"), "{err}");
+}
+
+#[test]
+fn lambda_parameter_needs_a_type_annotation() {
+    let src = "fun f() -> i64 {\n    return (|x| x + 1)(41)\n}\n";
+    assert!(compile(src, true).is_err());
+}
+
+/// A named function is not a value. Proposed to change in ADR-018.
+#[test]
+fn named_function_cannot_be_used_as_a_value() {
+    let bound = "fun inc(x: i64) -> i64 {\n    return x + 1\n}\nfun f() -> i64 {\n    let g = inc\n    return g(1)\n}\n";
+    assert!(compile(bound, true)
+        .unwrap_err()
+        .contains("Unknown identifier: inc"));
+    let passed = "fun inc(x: i64) -> i64 {\n    return x + 1\n}\nfun ap(g: (i64) -> i64, x: i64) -> i64 {\n    return g(x)\n}\nfun f() -> i64 {\n    return ap(inc, 1)\n}\n";
+    assert!(compile(passed, true).is_err());
+}
+
+/// The old AST emitter has no lambdas at all. Production code reaches it
+/// only as the fallback when the HIR emitter declines a function.
+#[test]
+fn ast_emitter_rejects_every_lambda() {
+    let src = "fun f() -> i64 {\n    let g = |x: i64| x + 1\n    return g(1)\n}\n";
+    assert_eq!(
+        compile(src, false).unwrap_err(),
+        "Lambda expressions not yet supported in WASM compilation"
+    );
+    assert_eq!(run(src), "i64:2");
+}
+
+/// A scalar capture is a copy, so assigning the variable afterwards is
+/// refused (by-value capture must look like by-reference capture).
+#[test]
+fn assigning_a_captured_scalar_is_rejected() {
+    let src = "fun f() -> i64 {\n    let k = 1\n    let g = |d: i64| k + d\n    k = 10\n    return g(0)\n}\n";
+    assert!(compile(src, true).is_err());
+}
+
+// ============================================================
+// Part 2: behaviour that ADR-017 to ADR-020 propose to change
+// ============================================================
+
+/// ADR-017 evidence: a closure captures a record's pointer, so the closure
+/// and its creator share one mutable record. Today's behaviour, not the
+/// wanted one.
+#[test]
+fn today_captured_record_is_shared_with_the_creator() {
+    let src = format!(
+        "{POINT}fun f() -> i64 {{\n    let p = Point {{ x: 1, y: 2 }}\n    let g = |d: i64| p.x + d\n    p.x = 100\n    return g(0)\n}}\n"
+    );
+    assert_eq!(
+        run(&src),
+        "i64:100",
+        "the closure sees a write made after capture"
+    );
+}
+
+#[test]
+fn today_closure_write_to_captured_record_is_visible_outside() {
+    let src = format!(
+        "{POINT}fun f() -> i64 {{\n    let p = Point {{ x: 1, y: 2 }}\n    let g = |d: i64| -> i64 {{\n        p.x = p.x + d\n        p.x\n    }}\n    let r = g(5)\n    return p.x * 100 + r\n}}\n"
+    );
+    assert_eq!(run(&src), "i64:606");
+}
+
+#[test]
+fn today_captured_map_is_shared_with_the_creator() {
+    let src = "fun f() -> i64 {\n    let m: Map<i64, i64> = Map.new()\n    m.insert(1, 10)\n    let g = |k: i64| m.get_or(k, 0)\n    m.insert(2, 20)\n    return g(2)\n}\n";
+    assert_eq!(
+        run(src),
+        "i64:20",
+        "an insert made after capture is visible"
+    );
+}
+
+#[test]
+fn today_closure_insert_into_captured_map_is_visible_outside() {
+    let src = "fun f() -> i64 {\n    let m: Map<i64, i64> = Map.new()\n    let g = |k: i64| -> i64 {\n        m.insert(k, k * 2)\n        m.len()\n    }\n    let a = g(1)\n    let b = g(2)\n    return m.len() * 100 + a * 10 + b\n}\n";
+    assert_eq!(run(src), "i64:212");
+}
+
+/// The owner keeps writing to a record after a closure that captured it has
+/// been returned to the caller: the escaped closure observes the write.
+#[test]
+fn today_escaped_closure_observes_owner_writes_to_a_record() {
+    let src = format!(
+        "{POINT}fun mk(p: Point) -> (i64) -> i64 {{\n    return |d: i64| p.x + d\n}}\nfun f() -> i64 {{\n    let p = Point {{ x: 1, y: 2 }}\n    let g = mk(p)\n    p.x = 900\n    return g(0)\n}}\n"
+    );
+    assert_eq!(run(&src), "i64:900");
+}
+
+#[test]
+fn today_escaped_closure_observes_owner_writes_to_a_map() {
+    let src = "fun mk(m: Map<i64, i64>) -> (i64) -> i64 {\n    return |k: i64| m.get_or(k, -1)\n}\nfun f() -> i64 {\n    let m: Map<i64, i64> = Map.new()\n    let g = mk(m)\n    m.insert(1, 77)\n    return g(1)\n}\n";
+    assert_eq!(run(src), "i64:77");
+}
+
+/// ADR-019 evidence: nothing stops a pure function from receiving a closure
+/// that calls a `sex` function.
+#[test]
+fn today_pure_function_accepts_a_closure_that_performs_an_effect() {
+    let src = "sex var n: i64 = 0\nsex fun bump() {\n    n = n + 1\n}\nfun pure_apply(g: (i64) -> i64, x: i64) -> i64 {\n    return g(x)\n}\nfun f() -> i64 {\n    return pure_apply(|x: i64| -> i64 {\n        bump()\n        x\n    }, 1)\n}\n";
+    assert_eq!(run(src), "i64:1");
+}
+
+const ESCAPE: &str = "fun apply(g: (i64) -> i64, x: i64) -> i64 {\n    return g(x)\n}\nfun mk(n: i64) -> (i64) -> i64 {\n    return |y: i64| y + n\n}\n";
+
+/// ADR-020 evidence: every function is exported, so a closure value leaves
+/// the module as a raw `i64` (env pointer in the high half, table slot in
+/// the low half), and the host can forge one.
+#[test]
+fn today_closure_value_crosses_the_export_boundary_as_a_raw_i64() {
+    let wasm = compile(ESCAPE, true).expect("compiles");
+    let handle = call(&wasm, "mk", &[Val::I64(5)]).unwrap();
+    assert!(handle.starts_with("i64:") && handle != "i64:0", "{handle}");
+    // A forged handle (slot 0, environment pointer 0) runs lifted function 0
+    // against whatever is at address 0: it returns 1, not an error.
+    assert_eq!(
+        call(&wasm, "apply", &[Val::I64(0), Val::I64(1)]).unwrap(),
+        "i64:1"
+    );
+    // An out-of-range slot traps.
+    assert!(call(
+        &wasm,
+        "apply",
+        &[Val::I64(0x7fff_0000_0000_0000), Val::I64(1)]
+    )
+    .is_err());
+}
+
+// ============================================================
+// Part 3: acceptance tests for the proposed ADRs (ignored)
+// ============================================================
+
+/// ADR-017: capturing a record is a compile error naming the capture.
+#[test]
+#[ignore = "ADR-017 (Proposed): reject capture of map and record values"]
+fn acceptance_capturing_a_record_is_rejected() {
+    let src = format!(
+        "{POINT}fun f() -> i64 {{\n    let p = Point {{ x: 1, y: 2 }}\n    let g = |d: i64| p.x + d\n    return g(0)\n}}\n"
+    );
+    let err = compile(&src, true).expect_err("capture of a record must be rejected");
+    assert!(
+        err.contains("captur"),
+        "error should name the capture: {err}"
+    );
+}
+
+/// ADR-017: capturing a map is a compile error naming the capture.
+#[test]
+#[ignore = "ADR-017 (Proposed): reject capture of map and record values"]
+fn acceptance_capturing_a_map_is_rejected() {
+    let src = "fun f() -> i64 {\n    let m: Map<i64, i64> = Map.new()\n    let g = |k: i64| m.get_or(k, 0)\n    return g(1)\n}\n";
+    let err = compile(src, true).expect_err("capture of a map must be rejected");
+    assert!(
+        err.contains("captur"),
+        "error should name the capture: {err}"
+    );
+}
+
+/// ADR-017: the supported way to use a record in a closure is to pass it as
+/// an argument; that keeps working.
+#[test]
+fn guard_record_passed_as_argument_still_works() {
+    let src = format!(
+        "{POINT}fun f() -> i64 {{\n    let p = Point {{ x: 1, y: 2 }}\n    let g = |q: Point, d: i64| q.x + d\n    return g(p, 5)\n}}\n"
+    );
+    assert_eq!(run(&src), "i64:6");
+}
+
+/// ADR-018: `||` is an empty parameter list; `(|| 42)()` returns 42.
+#[test]
+#[ignore = "ADR-018 (Proposed): `||` empty parameter list, named function as a value"]
+fn acceptance_double_bar_empty_parameter_list() {
+    assert_eq!(run("fun f() -> i64 {\n    return (|| 42)()\n}\n"), "i64:42");
+    assert_eq!(
+        run("fun f() -> i64 {\n    let g = || 42\n    return g()\n}\n"),
+        "i64:42"
+    );
+}
+
+/// ADR-018: `a || b` still means logical or.
+#[test]
+fn guard_logical_or_is_unchanged() {
+    let src = "fun f() -> i64 {\n    let a = true\n    let b = false\n    if a || b {\n        return 1\n    }\n    return 0\n}\n";
+    assert_eq!(run(src), "i64:1");
+}
+
+/// ADR-018: a named function is a value of its function type.
+#[test]
+#[ignore = "ADR-018 (Proposed): `||` empty parameter list, named function as a value"]
+fn acceptance_named_function_as_value() {
+    let bound = "fun inc(x: i64) -> i64 {\n    return x + 1\n}\nfun f() -> i64 {\n    let g = inc\n    return g(1)\n}\n";
+    assert_eq!(run(bound), "i64:2");
+    let passed = "fun inc(x: i64) -> i64 {\n    return x + 1\n}\nfun ap(g: (i64) -> i64, x: i64) -> i64 {\n    return g(x)\n}\nfun f() -> i64 {\n    return ap(inc, 1)\n}\n";
+    assert_eq!(run(passed), "i64:2");
+}
+
+const EFFECTFUL: &str = "sex var n: i64 = 0\nsex fun bump() {\n    n = n + 1\n}\nfun pure_apply(g: (i64) -> i64, x: i64) -> i64 {\n    return g(x)\n}\nfun f() -> i64 {\n    return pure_apply(|x: i64| -> i64 {\n        bump()\n        x\n    }, 1)\n}\n";
+
+/// ADR-019: a pure function's closure parameter is pure, so an effectful
+/// closure argument is a compile error that names the effect.
+#[test]
+#[ignore = "ADR-019 (Proposed): effects and capabilities in function types"]
+fn acceptance_effectful_closure_rejected_by_pure_parameter() {
+    let err = compile(EFFECTFUL, true).expect_err("effectful closure into pure parameter");
+    assert!(
+        err.contains("effect"),
+        "error should name the effect: {err}"
+    );
+}
+
+/// ADR-019: a pure closure still goes into a pure parameter.
+#[test]
+fn guard_pure_closure_still_accepted_by_pure_parameter() {
+    let src = EFFECTFUL.replace("        bump()\n", "");
+    assert_eq!(run(&src), "i64:1");
+}
+
+/// ADR-020: a function whose signature holds a closure type is not callable
+/// from the host: compile error, or no export.
+#[test]
+#[ignore = "ADR-020 (Proposed): refuse closure values at exported boundaries"]
+fn acceptance_closure_signatures_are_not_exported() {
+    match compile(ESCAPE, true) {
+        Err(e) => assert!(e.contains("closure"), "error should name the closure: {e}"),
+        Ok(wasm) => {
+            assert!(
+                call(&wasm, "mk", &[Val::I64(5)]).is_err(),
+                "`mk` must not be exported"
+            );
+            assert!(
+                call(&wasm, "apply", &[Val::I64(0), Val::I64(1)]).is_err(),
+                "`apply` must not be exported"
+            );
+        }
+    }
+}
+
+/// ADR-020: closures used inside the module keep working.
+#[test]
+fn guard_internal_closures_still_work_when_boundary_is_closed() {
+    let src = format!(
+        "{ESCAPE}fun f() -> i64 {{\n    let add10 = mk(10)\n    return apply(add10, 1)\n}}\n"
+    );
+    let wasm = compile(&src, true).expect("internal closure use compiles");
+    assert_eq!(call(&wasm, "f", &[]).unwrap(), "i64:11");
+}
