@@ -1043,9 +1043,25 @@ impl WasmCompiler {
                 if !self.gene_layouts.contains(&gene.name) {
                     // Compute the layout using the registry (for nested types)
                     if let Ok(layout) = compute_gene_layout(gene, &self.gene_layouts) {
+                        self.mark_enum_gene(gene);
                         self.gene_layouts.register(layout);
                         self.record_string_fields(gene);
                     }
+                }
+            }
+        }
+    }
+
+    /// If `gene` is an enum (`gen X { type: enum { ... } }`), tell the
+    /// layout registry, so a field of type `X` is stored as a 4-byte value.
+    fn mark_enum_gene(&mut self, gene: &crate::ast::Gen) {
+        if let [crate::ast::Statement::HasField(f)] = gene.statements.as_slice() {
+            if let crate::ast::TypeExpr::Enum { variants } = &f.type_ {
+                if gene.extends.is_none() {
+                    let carries_data = variants
+                        .iter()
+                        .any(|v| !v.fields.is_empty() || !v.tuple_types.is_empty());
+                    self.gene_layouts.mark_enum(&gene.name, carries_data);
                 }
             }
         }
@@ -2302,6 +2318,10 @@ impl WasmCompiler {
             if let Declaration::Gene(gene) = decl {
                 genes.push(gene);
             }
+        }
+        // Enum `gen`s first, so a record may hold one declared after it.
+        for gene in &genes {
+            self.mark_enum_gene(gene);
         }
 
         // Simple topological sort: keep processing until all genes are registered

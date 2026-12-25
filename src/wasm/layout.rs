@@ -344,6 +344,10 @@ impl Default for GeneLayout {
 #[derive(Debug, Default, Clone)]
 pub struct GeneLayoutRegistry {
     layouts: HashMap<String, GeneLayout>,
+    /// `gen`s that are enums (`gen X { type: enum { ... } }`), and whether
+    /// a variant carries data. A field of such a type holds a 4-byte value,
+    /// not an inline copy: the pointer to a sum value, or the tag.
+    enums: HashMap<String, bool>,
 }
 
 impl GeneLayoutRegistry {
@@ -401,6 +405,13 @@ impl GeneLayoutRegistry {
     /// Clear all registered layouts.
     pub fn clear(&mut self) {
         self.layouts.clear();
+        self.enums.clear();
+    }
+
+    /// Record that the `gen` `name` is an enum; `carries_data` when a
+    /// variant has fields (a sum type, stored behind a pointer).
+    pub fn mark_enum(&mut self, name: &str, carries_data: bool) {
+        self.enums.insert(name.to_string(), carries_data);
     }
 }
 
@@ -705,6 +716,19 @@ fn type_to_wasm_info(
                     nested_layout: None,
                 })
             }
+            // An enum `gen`: a sum value is an `i32` pointer, a plain enum
+            // an `i32` tag.
+            gene_name if registry.enums.contains_key(gene_name) => Ok(TypeInfo {
+                wasm_type: if registry.enums[gene_name] {
+                    WasmFieldType::Ptr
+                } else {
+                    WasmFieldType::I32
+                },
+                size: 4,
+                alignment: 4,
+                is_reference: registry.enums[gene_name],
+                nested_layout: None,
+            }),
             // Look up as gene type (inline embedding)
             gene_name => {
                 if let Some(layout) = registry.get(gene_name) {

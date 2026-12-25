@@ -23,11 +23,27 @@
 //! Bounds follow the type checker (`T: Eq`, `T: Ord`); the type checker has
 //! already rejected an operator a bound does not allow, and here each copy
 //! checks that its concrete types meet the bounds.
+//!
+//! ## `Option` and `Result`
+//!
+//! `Option<T>` (`None`, `Some(T)`) and `Result<T, E>` (`Ok(T)`, `Err(E)`)
+//! are built-in generic enums, made into copies like any other. Their
+//! variants are written unqualified, as in Rust: `Some(3)`, `None`,
+//! `Ok(x)`, `Err(e)`, and the four names are reserved. This pass also
+//! rewrites what Rust provides as library code:
+//!
+//! * `is_some`, `is_none`, `is_ok`, `is_err`, `unwrap_or(d)`, `unwrap()` and
+//!   `expect(msg)` become matches. `unwrap` and `expect` on `None` or `Err`
+//!   trap (the match has no arm for it). `d` is evaluated first, as in Rust.
+//! * `e?` becomes a match that returns early: `None` in a function that
+//!   returns an `Option`, `Err(e)` in one that returns a `Result` with the
+//!   same error type. Anything else is a compile error: there is no
+//!   conversion between error types.
 
 use super::WasmError;
 use crate::ast::{
-    Declaration, EnumVariant, Expr, FunctionDecl, Gen, Literal, Pattern, Statement, Stmt, TypeExpr,
-    UnaryOp,
+    Block, Declaration, EnumVariant, Expr, FunctionDecl, Gen, Literal, MatchArm, Pattern,
+    Statement, Stmt, TypeExpr, UnaryOp,
 };
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -42,6 +58,31 @@ const MAX_TYPE_TEXT: usize = 512;
 const INTS: [&str; 10] = [
     "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128",
 ];
+
+/// The built-in generic enums, declared in DOL.
+const PRELUDE: &str = "module prelude @ 0.0.0\n\
+gen Option<T> {\n  type: enum { None, Some(T) }\n}\ndocs { A value, or none. }\n\
+gen Result<T, E> {\n  type: enum { Ok(T), Err(E) }\n}\ndocs { A value, or an error. }\n";
+
+/// The unqualified variant names of the built-in enums.
+fn builtin_variant(name: &str) -> Option<&'static str> {
+    match name {
+        "None" => Some("Option.None"),
+        "Some" => Some("Option.Some"),
+        "Ok" => Some("Result.Ok"),
+        "Err" => Some("Result.Err"),
+        _ => None,
+    }
+}
+
+fn reserved(name: &str) -> Result<(), WasmError> {
+    if builtin_variant(name).is_some() || name == "Option" || name == "Result" {
+        return Err(WasmError::new(format!(
+            "`{name}` is built in (the `Option` and `Result` enums) and cannot be redefined"
+        )));
+    }
+    Ok(())
+}
 
 type Subst = HashMap<String, TypeExpr>;
 
@@ -82,13 +123,23 @@ pub(crate) fn desugar(decls: &mut Vec<Declaration>) -> Result<(), WasmError> {
         }
         _ => false,
     });
-    if !any {
+    let builtin = mentions_builtin(decls);
+    if !any && !builtin {
         return Ok(());
     }
 
     let mut mono = Mono::default();
+    for decl in decls.iter() {
+        match decl {
+            Declaration::Gene(g) => reserved(&g.name)?,
+            Declaration::Function(f) | Declaration::Action(f) => reserved(&f.name)?,
+            _ => {}
+        }
+    }
+    let prelude = crate::parse_dol_file(PRELUDE)
+        .map_err(|e| WasmError::new(format!("built-in prelude: {e:?}")))?;
     let mut keep = Vec::new();
-    for decl in decls.drain(..) {
+    for decl in prelude.declarations.into_iter().chain(decls.drain(..)) {
         match decl {
             Declaration::Function(f) if generic_fn(&f) => {
                 let params = f
@@ -258,6 +309,19 @@ fn shape_of(g: &Gen) -> Shape {
         [(_, TypeExpr::Enum { variants })] if g.extends.is_none() => Shape::Sum(variants.clone()),
         _ => Shape::Record(fields),
     }
+}
+
+/// Whether the program uses `Option`, `Result`, their variants or `?`
+/// (a program that does not, and has no generics, is left unchanged).
+fn mentions_builtin(decls: &[Declaration]) -> bool {
+    // The debug form names every identifier, type and `Try` node; a false
+    // positive only costs running the pass.
+    let text = format!("{decls:?}");
+    [
+        "\"Option", "\"Result", "\"Some\"", "\"None\"", "\"Ok\"", "\"Err\"", "Try(",
+    ]
+    .iter()
+    .any(|k| text.contains(k))
 }
 
 /// Type `t` with the parameters in `s` replaced.
@@ -433,6 +497,8 @@ struct Mono {
     scopes: Vec<HashMap<String, Option<TypeExpr>>>,
     /// Result type of the function being processed
     ret: Option<TypeExpr>,
+    /// Counter for the names the `?` and method rewrites bind
+    fresh: usize,
 }
 
 impl Mono {
@@ -441,6 +507,7 @@ impl Mono {
     fn function(&mut self, f: &mut FunctionDecl) -> Result<(), WasmError> {
         self.scopes = vec![HashMap::new()];
         for p in &mut f.params {
+            reserved(&p.name)?;
             let t = self.ty(&mut p.type_ann)?;
             self.bind(&p.name, Some(t));
         }
@@ -619,6 +686,7 @@ impl Mono {
                 type_ann,
                 value,
             } => {
+                reserved(name)?;
                 let t = match type_ann {
                     Some(ann) => {
                         let t = self.ty(ann)?;
@@ -797,7 +865,13 @@ impl Mono {
                     None
                 }
             },
-            Expr::Call { callee, args } => self.call(callee, args, expected)?,
+            Expr::Call { callee, args } => {
+                if let Some(rewritten) = self.builtin_method(callee, args)? {
+                    *e = rewritten;
+                    return self.expr(e, expected);
+                }
+                self.call(callee, args, expected)?
+            }
             Expr::StructLiteral { type_name, fields } => {
                 self.struct_literal(type_name, fields, expected)?
             }
@@ -856,7 +930,7 @@ impl Mono {
             Expr::Match { scrutinee, arms } => {
                 let st = self.expr(scrutinee, None)?;
                 let mut out = None;
-                for arm in arms {
+                for arm in arms.iter_mut() {
                     self.scopes.push(HashMap::new());
                     self.pattern(&mut arm.pattern, st.as_ref())?;
                     if let Some(g) = &mut arm.guard {
@@ -886,8 +960,8 @@ impl Mono {
                 Some(self.ty(target_type)?)
             }
             Expr::Try(inner) => {
-                self.expr(inner, None)?;
-                None
+                *e = self.try_rewrite(inner)?;
+                return self.expr(e, expected);
             }
             // Not emitted to WASM: nothing to rewrite.
             _ => None,
@@ -901,6 +975,9 @@ impl Mono {
         name: &mut String,
         expected: Option<&TypeExpr>,
     ) -> Result<Option<TypeExpr>, WasmError> {
+        if let Some(q) = builtin_variant(name) {
+            *name = q.to_string();
+        }
         if let Some(t) = self.lookup(name) {
             return Ok(t);
         }
@@ -942,7 +1019,7 @@ impl Mono {
     fn cannot_infer(&self, what: &str) -> WasmError {
         WasmError::new(format!(
             "cannot infer the type arguments of `{what}`: annotate the binding that \
-             receives it (for example `let x: Maybe<i64> = ...`)"
+             receives it (for example `let x: Option<i64> = ...`)"
         ))
     }
 
@@ -978,6 +1055,11 @@ impl Mono {
         args: &mut [Expr],
         expected: Option<&TypeExpr>,
     ) -> Result<Option<TypeExpr>, WasmError> {
+        if let Expr::Identifier(name) = callee {
+            if let Some(q) = builtin_variant(name) {
+                *name = q.to_string();
+            }
+        }
         let Expr::Identifier(name) = callee else {
             // A call through a value (a closure, `xs[i]` on an expression).
             let t = self.expr(callee, None)?;
@@ -1232,14 +1314,28 @@ impl Mono {
     /// variants of generic sum types to their copy.
     fn pattern(&mut self, p: &mut Pattern, t: Option<&TypeExpr>) -> Result<(), WasmError> {
         match p {
+            Pattern::Identifier(name) | Pattern::Constructor { name, .. } => {
+                if let Some(q) = builtin_variant(name) {
+                    *name = q.to_string();
+                }
+            }
+            _ => {}
+        }
+        match p {
             Pattern::Identifier(name) => {
                 if let Some((base, variant)) = name.rsplit_once('.') {
-                    if let Some(TypeExpr::Generic { name: n, args }) = t {
-                        if n == base && self.gens.contains_key(base) {
+                    match t {
+                        Some(TypeExpr::Generic { name: n, args })
+                            if n == base && self.gens.contains_key(base) =>
+                        {
                             let (base, variant) = (base.to_string(), variant.to_string());
                             let copy = self.gen_copy(&base, args)?;
                             *name = format!("{copy}.{variant}");
                         }
+                        _ if self.gens.contains_key(base) => {
+                            return Err(self.cannot_infer(name));
+                        }
+                        _ => {}
                     }
                 } else {
                     self.bind(name, t.cloned());
@@ -1311,5 +1407,240 @@ impl Mono {
             Pattern::Wildcard | Pattern::Literal(_) => {}
         }
         Ok(())
+    }
+
+    fn fresh_name(&mut self, what: &str) -> String {
+        self.fresh += 1;
+        format!("__{what}{}", self.fresh)
+    }
+
+    /// The type of `e`, found on a copy (so `e` is rewritten only once,
+    /// after the rewrite that uses the type).
+    fn type_of(&mut self, e: &Expr) -> Result<Option<TypeExpr>, WasmError> {
+        let mut probe = e.clone();
+        self.expr(&mut probe, None)
+    }
+
+    /// `x.is_some()` and the other `Option` and `Result` methods, as a
+    /// match. `None` when the call is not one of them.
+    fn builtin_method(&mut self, callee: &Expr, args: &[Expr]) -> Result<Option<Expr>, WasmError> {
+        // `x.m(..)` is a dotted name; `f(a).m(..)` a member of a call.
+        let (receiver, method) = match callee {
+            Expr::Identifier(name) => match name.rsplit_once('.') {
+                Some((recv, method)) => (Expr::Identifier(recv.to_string()), method),
+                None => return Ok(None),
+            },
+            Expr::Member { object, field } => ((**object).clone(), field.as_str()),
+            _ => return Ok(None),
+        };
+        if !matches!(
+            method,
+            "is_some" | "is_none" | "is_ok" | "is_err" | "unwrap_or" | "unwrap" | "expect"
+        ) {
+            return Ok(None);
+        }
+        let kind = match self.type_of(&receiver)? {
+            Some(TypeExpr::Generic { name, args })
+                if (name == "Option" && args.len() == 1)
+                    || (name == "Result" && args.len() == 2) =>
+            {
+                name
+            }
+            _ => return Ok(None),
+        };
+        let good = if kind == "Option" {
+            "Option.Some"
+        } else {
+            "Result.Ok"
+        };
+        let allowed = match method {
+            "is_some" | "is_none" => kind == "Option",
+            "is_ok" | "is_err" => kind == "Result",
+            _ => true,
+        };
+        if !allowed {
+            return Err(WasmError::new(format!(
+                "no method `{method}` on `{kind}`: use `{}`",
+                if kind == "Option" {
+                    "is_some` or `is_none"
+                } else {
+                    "is_ok` or `is_err"
+                }
+            )));
+        }
+        let want_args = match method {
+            "unwrap_or" | "expect" => 1,
+            _ => 0,
+        };
+        if args.len() != want_args {
+            return Err(WasmError::new(format!(
+                "`{method}` takes {want_args} argument(s), found {}",
+                args.len()
+            )));
+        }
+        if method == "expect" && !matches!(args[0], Expr::Literal(Literal::String(_))) {
+            return Err(WasmError::new(
+                "`expect` takes a string literal: the message of the trap".to_string(),
+            ));
+        }
+        let arm = |pattern: Pattern, body: Expr| MatchArm {
+            pattern,
+            guard: None,
+            body: Box::new(body),
+        };
+        let v = self.fresh_name("v");
+        let some = Pattern::Constructor {
+            name: good.to_string(),
+            fields: vec![Pattern::Identifier(v.clone())],
+        };
+        let flag = |b: bool| Expr::Literal(Literal::Bool(b));
+        let holds_value = Pattern::Constructor {
+            name: good.to_string(),
+            fields: vec![Pattern::Wildcard],
+        };
+        let arms = match method {
+            "is_some" | "is_ok" => vec![
+                arm(holds_value, flag(true)),
+                arm(Pattern::Wildcard, flag(false)),
+            ],
+            "is_none" | "is_err" => vec![
+                arm(holds_value, flag(false)),
+                arm(Pattern::Wildcard, flag(true)),
+            ],
+            // No arm for `None` or `Err`: the match traps.
+            "unwrap" | "expect" => vec![arm(some, Expr::Identifier(v.clone()))],
+            _ => {
+                // `r.unwrap_or(d)`: `r`, then `d`, both before the match,
+                // as Rust evaluates them.
+                let r = self.fresh_name("r");
+                let d = self.fresh_name("d");
+                let body = Expr::Match {
+                    scrutinee: Box::new(Expr::Identifier(r.clone())),
+                    arms: vec![
+                        arm(some, Expr::Identifier(v.clone())),
+                        arm(Pattern::Wildcard, Expr::Identifier(d.clone())),
+                    ],
+                };
+                return Ok(Some(Expr::Block(Block {
+                    statements: vec![
+                        Stmt::Let {
+                            name: r,
+                            type_ann: None,
+                            value: receiver,
+                        },
+                        Stmt::Let {
+                            name: d,
+                            type_ann: None,
+                            value: args[0].clone(),
+                        },
+                    ],
+                    final_expr: Some(Box::new(body)),
+                    span: Default::default(),
+                })));
+            }
+        };
+        Ok(Some(Expr::Match {
+            scrutinee: Box::new(receiver),
+            arms,
+        }))
+    }
+
+    /// `inner?` as a match that returns `None` or `Err(e)` early.
+    fn try_rewrite(&mut self, inner: &Expr) -> Result<Expr, WasmError> {
+        let t = self.type_of(inner)?;
+        let ret = self.ret.clone();
+        let shown = |t: &Option<TypeExpr>| match t {
+            Some(t) => format!("`{}`", type_text(t)),
+            None => "nothing".to_string(),
+        };
+        let v = self.fresh_name("t");
+        let arm = |pattern: Pattern, body: Expr| MatchArm {
+            pattern,
+            guard: None,
+            body: Box::new(body),
+        };
+        let early = |value: Expr| {
+            Expr::Block(Block {
+                statements: vec![Stmt::Return(Some(value))],
+                final_expr: None,
+                span: Default::default(),
+            })
+        };
+        let ok = |name: &str| Pattern::Constructor {
+            name: name.to_string(),
+            fields: vec![Pattern::Identifier(v.clone())],
+        };
+        let arms = match &t {
+            Some(TypeExpr::Generic { name, args }) if name == "Option" && args.len() == 1 => {
+                if !matches!(&ret, Some(TypeExpr::Generic { name, .. }) if name == "Option") {
+                    return Err(WasmError::new(format!(
+                        "`?` on an `Option` needs a function that returns an `Option`; \
+                         this one returns {}",
+                        shown(&ret)
+                    )));
+                }
+                vec![
+                    arm(ok("Option.Some"), Expr::Identifier(v.clone())),
+                    arm(
+                        Pattern::Wildcard,
+                        early(Expr::Identifier("Option.None".into())),
+                    ),
+                ]
+            }
+            Some(TypeExpr::Generic { name, args }) if name == "Result" && args.len() == 2 => {
+                match &ret {
+                    Some(TypeExpr::Generic { name: r, args: ra })
+                        if r == "Result" && ra.len() == 2 =>
+                    {
+                        if ra[1] != args[1] {
+                            return Err(WasmError::new(format!(
+                                "`?` cannot turn the error type `{}` into `{}`: errors are \
+                                 not converted; match on the value instead",
+                                type_text(&args[1]),
+                                type_text(&ra[1])
+                            )));
+                        }
+                    }
+                    _ => {
+                        return Err(WasmError::new(format!(
+                            "`?` on a `Result` needs a function that returns a `Result`; \
+                             this one returns {}",
+                            shown(&ret)
+                        )));
+                    }
+                }
+                let e = self.fresh_name("e");
+                vec![
+                    arm(ok("Result.Ok"), Expr::Identifier(v.clone())),
+                    arm(
+                        Pattern::Constructor {
+                            name: "Result.Err".into(),
+                            fields: vec![Pattern::Identifier(e.clone())],
+                        },
+                        early(Expr::Call {
+                            callee: Box::new(Expr::Identifier("Result.Err".into())),
+                            args: vec![Expr::Identifier(e)],
+                        }),
+                    ),
+                ]
+            }
+            Some(other) => {
+                return Err(WasmError::new(format!(
+                    "`?` needs an `Option` or a `Result`, found `{}`",
+                    type_text(other)
+                )));
+            }
+            None => {
+                return Err(WasmError::new(
+                    "cannot tell the type of the value before `?`: annotate it \
+                     (for example `let x: Option<i64> = ...`)"
+                        .to_string(),
+                ));
+            }
+        };
+        Ok(Expr::Match {
+            scrutinee: Box::new(inner.clone()),
+            arms,
+        })
     }
 }

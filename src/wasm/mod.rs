@@ -74,7 +74,8 @@
 //! - Locals use one flat map per function (no block scoping or shadowing)
 //! - No closures, tuples, or method calls on local variables (generics are
 //!   monomorphized before emission, see `generics.rs`)
-//! - Collection and `Option` methods are stubs
+//! - Collection methods are stubs (`Option` and `Result` are built-in
+//!   generic enums; their methods and `?` are rewritten in `generics.rs`)
 //! - The heap base is fixed at 1024 and can overlap string data > 1 KB
 //!
 //! Each limitation above is reproduced by an ignored test in
