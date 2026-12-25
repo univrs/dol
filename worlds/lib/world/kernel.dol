@@ -1,0 +1,51 @@
+module world.kernel
+
+// world.kernel: the committed-state hash every world Spirit exports
+// (worlds/abi/vudo-world-v1.toml, world.core.v1: state_hash_ptr). Generic:
+// it holds no application state, and an app passes its own state words.
+//
+//   state_words() -> i64             where the app writes its state, as i64 words
+//   commit_state(magic, tick, n)     hashes the header and the first n words
+//   state_hash() -> i64              the 32-byte committed state hash
+//   state_bytes() -> i64             the hashed bytes (an oracle for hosts and tests)
+//
+// The hash is SHA-256(domain tag || 0x00 || body), the shape RFC 0003 §8.4
+// and hello-dol use. Little-endian, 36 + 8n bytes:
+//   offset  0  "vudo.world.state.v1"  19  domain tag (kernel STATE_TAG)
+//   offset 19  0x00                    1  separator
+//   offset 20  magic u32               4  the app's body magic
+//   offset 24  major u16 = 1, minor u16 = 0
+//   offset 28  tick u64                8
+//   offset 36  n words i64             the app's state, at most 32
+
+use world.sha256.{ sha256 }
+
+pub fun state_bytes() -> i64 {
+    return mem_static("world_state_bytes", 292, 8)
+}
+
+pub fun state_words() -> i64 {
+    return state_bytes() + 36
+}
+
+pub fun state_hash() -> i64 {
+    return mem_static("world_state_hash", 32, 8)
+}
+
+pub sex fun commit_state(magic: i64, tick: i64, n: i64) {
+    let m = state_bytes()
+    let words = n
+    if words < 0 {
+        words = 0
+    }
+    if words > 32 {
+        words = 32
+    }
+    mem_store_i64(m, 0x726f772e6f647576)
+    mem_store_i64(m + 8, 0x65746174732e646c)
+    mem_store_i32(m + 16, 0x0031762e)
+    mem_store_i32(m + 20, magic)
+    mem_store_i32(m + 24, 1)
+    mem_store_i64(m + 28, tick)
+    sha256(m, 36 + 8 * words, state_hash())
+}
