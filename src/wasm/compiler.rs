@@ -1475,6 +1475,10 @@ impl WasmCompiler {
         // `prop` is erased; `decide(p)` becomes its decision procedure.
         crate::wasm::props::desugar(&mut declarations)?;
 
+        // Functions the program declares itself; the desugarings below add
+        // their own, which stay internal (ADR-014).
+        let declared = function_names(&declarations);
+
         // Deontic norms (RFC 0008): roles, action wrappers, the obligation
         // table and the host capability manifest. Runs before the rules
         // desugaring, whose prelude (`check_rules`, `begin_tick`, the log)
@@ -1500,6 +1504,20 @@ impl WasmCompiler {
         let snap =
             crate::wasm::snapshot::desugar(&mut declarations, &norms.obligations, rules.prelude)?;
         let memory_pages = memory_pages + snap.extra_pages;
+
+        // ADR-014: a function a desugaring generated is not exported unless
+        // a host calls it (the ABI's names, `dol_rule.*`, `dol_role.*`).
+        // Otherwise a host could call `dol_action_body_f` and skip `f`'s
+        // norms, or apply a sanction, discharge an obligation or write the
+        // log directly.
+        let internal: HashSet<String> = function_names(&declarations)
+            .into_iter()
+            .filter(|n| {
+                !declared.contains(n)
+                    && !rules.exports.contains_key(n)
+                    && !GENERATED_EXPORTS.contains(&n.as_str())
+            })
+            .collect();
 
         // Generics: one copy of each generic function and `gen` per list of
         // type arguments the program uses. Runs after the desugarings above,
@@ -2040,6 +2058,9 @@ impl WasmCompiler {
         // Export local functions (not imports), through their exact-i32
         // adapter when they have one
         for (idx, extracted) in functions.iter().enumerate() {
+            if internal.contains(&extracted.func.name) {
+                continue;
+            }
             let func_idx = export_idx
                 .get(&idx)
                 .copied()
@@ -5688,6 +5709,34 @@ mod tests {
 
 /// Sum types declared in DOL: a `gen` whose only field has an inline enum
 /// type (`gen Shape { type: enum { Circle(i64), Rect { w: i64, h: i64 } } }`).
+/// Generated functions that stay exported (ADR-014): the world ABI's
+/// names, which hosts and tools call. Every other generated function is
+/// internal.
+const GENERATED_EXPORTS: [&str; 9] = [
+    "check_rules",
+    "begin_tick",
+    "input_log_ptr",
+    "input_log_len",
+    "vcil_record_event",
+    "snapshot",
+    "snapshot_ptr",
+    "scratch_ptr",
+    "restore",
+];
+
+/// Names of the free functions and actions among `declarations`.
+fn function_names(declarations: &[crate::ast::Declaration]) -> HashSet<String> {
+    declarations
+        .iter()
+        .filter_map(|d| match d {
+            crate::ast::Declaration::Function(f) | crate::ast::Declaration::Action(f) => {
+                Some(f.name.clone())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 fn sum_type_decls(
     declarations: &[crate::ast::Declaration],
 ) -> Vec<(&str, &[crate::ast::EnumVariant])> {

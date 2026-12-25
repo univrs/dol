@@ -85,41 +85,6 @@ sex var TICK: i64 = 0\nsex fun step() {\n  TICK = TICK + 1\n  begin_tick(TICK)\n
 fun published() -> i64 {\n  if PUBLISHED {\n    return 1\n  }\n  return 0\n}\n";
 
 #[test]
-fn baseline_exports_the_unguarded_action_body() {
-    // The finding behind ADR-014, pinned so the fix flips it.
-    let wasm = compile(GUARDED).unwrap();
-    let names = exports(&wasm);
-    assert!(names.contains(&"publish".to_string()));
-    assert!(
-        names.contains(&"dol_action_body_publish".to_string()),
-        "ADR-014 implemented? un-ignore its acceptance test and delete this one"
-    );
-    // The guarded entry point refuses (DONE is 0)...
-    use wasmtime::{Engine, Linker, Module, Store, Val};
-    let engine = Engine::default();
-    let module = Module::new(&engine, &wasm).unwrap();
-    let mut linker = Linker::new(&engine);
-    linker
-        .func_wrap("vudo_world_v1", "host_rule_check", |_: i32| -> i32 { 1 })
-        .unwrap();
-    let mut store = Store::new(&engine, ());
-    let inst = linker.instantiate(&mut store, &module).unwrap();
-    let mut call = |name: &str, args: &[Val]| -> Option<Val> {
-        let f = inst.get_func(&mut store, name).unwrap();
-        let mut out = vec![Val::I32(0); f.ty(&store).results().len()];
-        f.call(&mut store, args, &mut out).unwrap();
-        out.pop()
-    };
-    let by = [Val::I64(1)];
-    assert_eq!(call("publish", &by).and_then(|v| v.i32()), Some(0));
-    assert_eq!(call("published", &[]).and_then(|v| v.i64()), Some(0));
-    // ...but the exported body publishes anyway.
-    call("dol_action_body_publish", &by);
-    assert_eq!(call("published", &[]).and_then(|v| v.i64()), Some(1));
-}
-
-#[test]
-#[ignore = "ADR-014: generated internals are exported"]
 fn generated_internals_are_not_exported() {
     let wasm = compile(GUARDED).unwrap();
     let names = exports(&wasm);

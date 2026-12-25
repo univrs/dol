@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | Proposed (MISSION64 freeze exception: a lowering repair) |
+| **Status** | Accepted 2026-12-24 (Amir); not yet implemented |
 | **Date** | 2026-12-24 |
 | **Deciders** | Amir (maintainer) |
 | **Supersedes** | N/A |
