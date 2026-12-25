@@ -36,7 +36,7 @@ fn world(body: &str) -> String {
     let lib: String = LIB
         .iter()
         .flat_map(|f| f.lines())
-        .filter(|l| !l.starts_with("module "))
+        .filter(|l| !l.starts_with("module ") && !l.starts_with("use "))
         .map(|l| format!("{l}\n"))
         .collect();
     format!(

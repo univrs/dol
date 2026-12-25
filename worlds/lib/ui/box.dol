@@ -1,5 +1,7 @@
 module ui.box
 
+use ui.frame.{ ui_rgba8, ui_item }
+
 // ui.box: flat rectangles in pixels.
 //
 //   quad(x, y, w, h, rgb, layer)                 a filled rectangle
@@ -19,6 +21,11 @@ sex var UI_QUAD: i64 = 0
 sex var UI_MATERIALS: i64 = 0
 sex var UI_GPU_ERRORS: i64 = 0
 
+// Count a failed GPU call (for modules that create their own resources).
+pub sex fun ui_gpu_error() {
+    UI_GPU_ERRORS = UI_GPU_ERRORS + 1
+}
+
 // Material cache: (key, handle) pairs of i64. key = rgba8 * 2^20 + texture
 // handle * 4 + alpha mode, so one colour on a texture is a different material.
 fun ui_material_table() -> i64 {
@@ -27,7 +34,7 @@ fun ui_material_table() -> i64 {
 
 // A quad from (x, y) to (x + w, y + h), w, h in [0, 1], with its texture
 // coordinates (u0, v0) to (u1, v1). Format 2: position, normal (0, 0, 1), uv.
-sex fun ui_mesh(x: f64, y: f64, w: f64, h: f64, u0: f64, v0: f64, u1: f64, v1: f64) -> i64 {
+pub sex fun ui_mesh(x: f64, y: f64, w: f64, h: f64, u0: f64, v0: f64, u1: f64, v1: f64) -> i64 {
     let d = mem_static("ui_mesh_desc", 176, 8)
     let out = mem_static("ui_mesh_out", 8, 8)
     let k = 0
@@ -76,7 +83,7 @@ sex fun ui_mesh(x: f64, y: f64, w: f64, h: f64, u0: f64, v0: f64, u1: f64, v1: f
 
 // The material for a colour (rgba8), optionally on a texture with an alpha
 // mode (0 opaque, 1 mask, 2 blend). Created once, then found in the cache.
-sex fun ui_material(rgba8: i64, texture: i64, alpha: i64) -> i64 {
+pub sex fun ui_material(rgba8: i64, texture: i64, alpha: i64) -> i64 {
     let key = rgba8 * 1048576 + texture * 4 + alpha
     let t = ui_material_table()
     let i = 0
@@ -110,7 +117,7 @@ sex fun ui_material(rgba8: i64, texture: i64, alpha: i64) -> i64 {
     return mem_load_i32(out)
 }
 
-sex fun quad(x: i64, y: i64, w: i64, h: i64, rgb: i64, layer: i64) {
+pub sex fun quad(x: i64, y: i64, w: i64, h: i64, rgb: i64, layer: i64) {
     if UI_QUAD == 0 {
         UI_QUAD = ui_mesh(0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0)
     }
@@ -122,7 +129,7 @@ sex fun quad(x: i64, y: i64, w: i64, h: i64, rgb: i64, layer: i64) {
     ui_item(UI_QUAD, ui_material(ui_rgba8(rgb), 0, 0), f64_from_i64(x) + fw / 2.0, f64_from_i64(y) + fh / 2.0, fw, fh, layer)
 }
 
-sex fun panel(x: i64, y: i64, w: i64, h: i64, fill: i64, edge: i64, bw: i64, layer: i64) {
+pub sex fun panel(x: i64, y: i64, w: i64, h: i64, fill: i64, edge: i64, bw: i64, layer: i64) {
     quad(x, y, w, bw, edge, layer)
     quad(x, y + h - bw, w, bw, edge, layer)
     quad(x, y + bw, bw, h - 2 * bw, edge, layer)
