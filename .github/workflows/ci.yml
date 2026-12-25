@@ -344,7 +344,7 @@ jobs:
 
       - name: Run WASM tests
 
-        run: cargo test --features wasm --test wasm_execution --test wasm_host_abi --test rules_run --test ui_lib --test checklist_laws
+        run: cargo test --features wasm --test wasm_execution --test wasm_host_abi --test rules_run --test ui_lib --test checklist_laws --test ui_kit
 
 
 
