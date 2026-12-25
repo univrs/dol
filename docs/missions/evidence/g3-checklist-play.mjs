@@ -53,6 +53,7 @@ await click(...row(1), 'row 1 again (uncheck)');
 await v.screenshot({ path: out + '-1-three-done.png' });
 await click(...pub, 'Publish with 3 of 4');
 await click(...row(1), 'row 1 (recheck)');
+await v.screenshot({ path: out + '-1b-ready.png' });
 await click(...pub, 'Publish with 4 of 4');
 await v.screenshot({ path: out + '-2-published.png' });
 await click(...row(0), 'row 0 after publication');
