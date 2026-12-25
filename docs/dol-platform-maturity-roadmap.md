@@ -37,7 +37,8 @@ Phase 0 is done (its last piece, `Map` in L1, merged in dol #117 at 17:32 UTC), 
 | L4 Lean codegen and proof gate | Done: `dol-check --verify`; the credit escrow trait is proved in Lean with no `sorry` | dol #130 |
 | L5 Deontic layer | RFC 0008 accepted. Roles, actions and norms compile into the world; refusals, missed obligations and sanctions are recorded events; `permit spirit` becomes `dol.capabilities.v1`. First world: `worlds/spirits/commons-grazing/`. V4 (vudo) is next | dol #141, #142 |
 | Snapshot export for V6 phase 2 | Done: RFC 0009, a world that defines `restored()` gets `snapshot`/`restore` over its named state, restorable into a changed module | dol #143 |
-| Generics in WASM | Generic `fun` and `gen` (records, enums) monomorphized; rigid type parameters with `Eq`/`Ord` bounds | generics PR |
+| Generics in WASM | Generic `fun` and `gen` (records, enums) monomorphized; rigid type parameters with `Eq`/`Ord` bounds | dol #146 |
+| Option/Result in WASM | Built-in `Option`/`Result`, their methods, strict `?`; records hold sum types | Option/Result PR |
 | V3, L13, C2 to C4 | V3 in progress (vudo #49); the rest not started |  |
 
 **Blocked or worth watching.**

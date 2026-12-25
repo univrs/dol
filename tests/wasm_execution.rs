@@ -8049,3 +8049,158 @@ mod generics {
         );
     }
 }
+
+/// `Option` and `Result`: built-in generic enums, their methods, and `?`.
+mod option_result {
+    use metadol::parse_dol_file;
+    use metadol::wasm::{WasmCompiler, WasmRuntime};
+
+    fn compile(source: &str) -> Result<Vec<u8>, String> {
+        let file = parse_dol_file(&format!("module o @ 0.1.0\n{source}")).expect("parse");
+        WasmCompiler::new()
+            .compile_file(&file)
+            .map_err(|e| e.message)
+    }
+
+    fn run(source: &str) -> Result<i64, String> {
+        let wasm = compile(source).unwrap_or_else(|e| panic!("compile failed: {e}"));
+        let mut m = WasmRuntime::new()
+            .unwrap()
+            .load(&wasm)
+            .expect("valid module");
+        m.call("main", &[])
+            .map(|v| v[0].i64().unwrap())
+            .map_err(|e| format!("{e:?}"))
+    }
+
+    fn call_i64(source: &str) -> i64 {
+        run(source).unwrap_or_else(|e| panic!("trapped: {e}"))
+    }
+
+    fn rejects(source: &str, needle: &str) {
+        match compile(source) {
+            Ok(_) => panic!("expected a compile error containing {needle:?}"),
+            Err(e) => assert!(e.contains(needle), "expected {needle:?}, got {e:?}"),
+        }
+    }
+
+    const HALF: &str = "fun half(x: i64) -> Option<i64> {\n  if x % 2 == 1 {\n    return None\n  }\n  return Some(x / 2)\n}\n";
+    const PARSE: &str = "fun parse(x: i64) -> Result<i64, string> {\n  if x < 0 {\n    return Err(\"negative\")\n  }\n  return Ok(x * 2)\n}\n";
+
+    #[test]
+    fn unqualified_variants_construct_and_match() {
+        let src = "fun get(x: Option<i64>) -> i64 {\n  match x {\n    Some(v) => v,\n    None => 9\n  }\n}\n\
+                   fun main() -> i64 {\n  let a: Option<i64> = Some(3)\n  let b: Option<i64> = None\n  \
+                   let r: Result<i64, string> = Err(\"no\")\n  let k = match r {\n    Ok(v) => v,\n    Err(_) => 50\n  }\n  \
+                   return get(a) * 100 + get(b) * 10 + k\n}\n";
+        assert_eq!(call_i64(src), 300 + 90 + 50);
+    }
+
+    #[test]
+    fn option_and_result_methods() {
+        let src = format!(
+            "{HALF}{PARSE}fun main() -> i64 {{\n  let x: Option<i64> = Some(3)\n  let y: Option<i64> = None\n  let n = 0\n  \
+             if x.is_some() {{\n    n = n + 1\n  }}\n  if y.is_none() {{\n    n = n + 10\n  }}\n  \
+             if parse(1).is_ok() {{\n    n = n + 100\n  }}\n  if parse(0 - 1).is_err() {{\n    n = n + 1000\n  }}\n  \
+             return n + x.unwrap() * 10000 + y.unwrap_or(7) * 100000 + half(8).expect(\"even\") * 1000000\n}}\n"
+        );
+        assert_eq!(call_i64(&src), 1111 + 30000 + 700000 + 4000000);
+    }
+
+    #[test]
+    fn unwrap_and_expect_trap_on_none_and_err() {
+        let none = "fun main() -> i64 {\n  let y: Option<i64> = None\n  return y.unwrap()\n}\n";
+        assert!(run(none).is_err(), "unwrap on None must trap");
+        let err =
+            format!("{PARSE}fun main() -> i64 {{\n  return parse(0 - 1).expect(\"valid\")\n}}\n");
+        assert!(run(&err).is_err(), "expect on Err must trap");
+    }
+
+    #[test]
+    fn question_mark_returns_early() {
+        let opt = format!(
+            "{HALF}fun quarter(x: i64) -> Option<i64> {{\n  let h = half(x)?\n  return half(h)\n}}\n\
+             fun main() -> i64 {{\n  return quarter(8).unwrap_or(0) * 10 + quarter(6).unwrap_or(5)\n}}\n"
+        );
+        assert_eq!(call_i64(&opt), 25);
+        let res = format!(
+            "{PARSE}fun both(a: i64, b: i64) -> Result<i64, string> {{\n  let x = parse(a)?\n  let y = parse(b)?\n  return Ok(x + y)\n}}\n\
+             fun main() -> i64 {{\n  let n = 0\n  if both(1, 0 - 2).is_err() {{\n    n = 100\n  }}\n  return both(1, 2).unwrap_or(0) + n\n}}\n"
+        );
+        assert_eq!(call_i64(&res), 106);
+    }
+
+    #[test]
+    fn unwrap_or_evaluates_its_default_before_matching() {
+        // As in Rust, the default is evaluated even when the value is `Some`.
+        let src = "sex var calls: i64 = 0\nfun bump() -> i64 {\n  calls = calls + 1\n  return 0\n}\n\
+                   fun main() -> i64 {\n  let x: Option<i64> = Some(5)\n  let v = x.unwrap_or(bump())\n  return v * 10 + calls\n}\n";
+        assert_eq!(call_i64(src), 51);
+    }
+
+    #[test]
+    fn records_hold_sum_types() {
+        // A record field of an `Option`, of a user sum declared after the
+        // record, and of a plain enum.
+        let src = "gen Slot {\n  val: Option<i64>\n  shape: Shape\n  tint: Tint\n  n: i64\n}\ndocs { A slot. }\n\
+                   gen Shape {\n  type: enum { Dot, Square(i64) }\n}\ndocs { A shape. }\n\
+                   gen Tint {\n  type: enum { Red, Blue }\n}\ndocs { A tint. }\n\
+                   fun main() -> i64 {\n  let s = Slot { val: Some(4), shape: Shape.Square(3), tint: Tint.Blue, n: 2 }\n  \
+                   let side = match s.shape {\n    Shape.Square(k) => k,\n    Shape.Dot => 0\n  }\n  \
+                   let t = match s.tint {\n    Tint.Red => 0,\n    Tint.Blue => 1000\n  }\n  \
+                   return s.val.unwrap_or(0) + s.n * 10 + side * 100 + t\n}\n";
+        assert_eq!(call_i64(src), 4 + 20 + 300 + 1000);
+    }
+
+    #[test]
+    fn strict_question_mark() {
+        rejects(
+            "fun f(x: Option<i64>) -> i64 {\n  let v = x?\n  return v\n}\n",
+            "needs a function that returns an `Option`",
+        );
+        rejects(
+            "fun f(x: Result<i64, string>) -> Result<i64, i64> {\n  let v = x?\n  return Ok(v)\n}\n",
+            "errors are not converted",
+        );
+        rejects(
+            "fun f(x: Result<i64, string>) -> Option<i64> {\n  let v = x?\n  return Some(v)\n}\n",
+            "needs a function that returns a `Result`",
+        );
+        rejects(
+            "fun f(x: i64) -> Option<i64> {\n  let v = x?\n  return Some(v)\n}\n",
+            "needs an `Option` or a `Result`",
+        );
+    }
+
+    #[test]
+    fn reserved_names_and_inference() {
+        rejects(
+            "gen Option {\n  a: i64\n}\ndocs { x. }\n",
+            "`Option` is built in",
+        );
+        rejects(
+            "fun Some(x: i64) -> i64 {\n  return x\n}\n",
+            "`Some` is built in",
+        );
+        rejects(
+            "fun main() -> i64 {\n  let None = 3\n  return 0\n}\n",
+            "`None` is built in",
+        );
+        rejects(
+            "fun main() -> i64 {\n  let x = None\n  return 0\n}\n",
+            "cannot infer the type arguments of `Option.None`",
+        );
+        rejects(
+            "fun main() -> i64 {\n  let x = Ok(3)\n  return 0\n}\n",
+            "cannot infer type parameter `E`",
+        );
+        rejects(
+            "fun main() -> i64 {\n  let x: Option<i64> = Some(3)\n  if x.is_ok() {\n    return 1\n  }\n  return 0\n}\n",
+            "no method `is_ok` on `Option`",
+        );
+        rejects(
+            "fun main() -> i64 {\n  let x: Option<i64> = Some(3)\n  let m = \"why\"\n  return x.expect(m)\n}\n",
+            "`expect` takes a string literal",
+        );
+    }
+}

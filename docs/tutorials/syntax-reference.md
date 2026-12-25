@@ -458,6 +458,36 @@ Type parameters are strict, as in Rust:
 
 The WASM compiler makes one copy per list of type arguments, as Rust does. A generic function that is never called emits nothing. The copies are exported under names like `max_of<i64>`. Still unsupported: methods on a generic `gen`, generic methods, bounds on a `gen`'s parameters, and polymorphic recursion (a function calling itself with an ever larger type). Each of these is a compile error.
 
+#### `Option` and `Result`
+
+`Option<T>` and `Result<T, E>` are built in, with Rust's spelling. Their variants are written without the type name, and `Some`, `None`, `Ok`, `Err`, `Option` and `Result` are reserved:
+
+```dol
+fun half(x: i64) -> Option<i64> {
+    if x % 2 == 1 {
+        return None
+    }
+    return Some(x / 2)
+}
+
+fun quarter(x: i64) -> Option<i64> {
+    let h = half(x)?
+    return half(h)
+}
+
+fun parse(x: i64) -> Result<i64, string> {
+    if x < 0 {
+        return Err("negative")
+    }
+    return Ok(x * 2)
+}
+```
+
+- They are generic enums like `Maybe<T>` above: `match` takes `Some(v)`, `None`, `Ok(v)` and `Err(e)`, and when nothing fixes a type argument, compilation asks for an annotation (`let x: Option<i64> = None`, `let r: Result<i64, string> = Ok(3)`).
+- Methods: `is_some`, `is_none`, `is_ok`, `is_err`, `unwrap_or(d)`, `unwrap()` and `expect("message")`. `unwrap` and `expect` trap on `None` or `Err`. `unwrap_or` evaluates `d` even when there is a value, as Rust does.
+- `e?` gives the value inside `e` or returns early, as in Rust. It needs an `Option` in a function that returns an `Option`, or a `Result` in a function that returns a `Result` with the same error type. Error types are never converted; anything else is a compile error.
+- A record field can hold an `Option`, a `Result` or any other enum.
+
 ### `const`
 
 ```dol

@@ -252,6 +252,15 @@ impl Type {
     /// Used for annotations in gradual mode, where comparing user-defined or
     /// generic types structurally would give false errors.
     pub fn primitive_or_unknown(expr: &TypeExpr) -> Type {
+        // The built-in enums stay known, so `?` on a call is checked.
+        if let TypeExpr::Generic { name, args } = expr {
+            if (name == "Option" && args.len() == 1) || (name == "Result" && args.len() == 2) {
+                return Type::Generic {
+                    name: name.clone(),
+                    args: args.iter().map(Type::primitive_or_unknown).collect(),
+                };
+            }
+        }
         match Type::from_type_expr(expr) {
             t if t.is_numeric() => t,
             t @ (Type::Bool | Type::Prop | Type::String | Type::Void) => t,
@@ -614,6 +623,15 @@ impl TypeChecker {
                 return Type::Param {
                     name: name.clone(),
                     bound: ParamBound::of(bounds),
+                };
+            }
+        }
+        // The built-in enums stay known in gradual mode, so `?` is checked.
+        if let TypeExpr::Generic { name, args } = ty {
+            if (name == "Option" && args.len() == 1) || (name == "Result" && args.len() == 2) {
+                return Type::Generic {
+                    name: name.clone(),
+                    args: args.iter().map(|a| self.annotation_type(a)).collect(),
                 };
             }
         }
@@ -989,11 +1007,55 @@ impl TypeChecker {
             }
 
             // Try expression - propagates errors, returns inner type on success
+            // `e?`, as in Rust: `e` is an `Option<T>` in a function that
+            // returns an `Option`, or a `Result<T, E>` in one that returns a
+            // `Result` with the same `E` (no conversion); the value is `T`.
             Expr::Try(inner) => {
-                // Type-check the inner expression
                 let inner_type = self.infer(inner)?;
-                // For now, just return the inner type (proper Result handling would be more complex)
-                Ok(inner_type)
+                let ret = self.return_type.clone();
+                let generic = |t: &Type, n: &str, k: usize| match t {
+                    Type::Generic { name, args } if name == n && args.len() == k => {
+                        Some(args.clone())
+                    }
+                    _ => None,
+                };
+                if let Some(args) = generic(&inner_type, "Option", 1) {
+                    if let Some(r) = ret.as_ref().filter(|r| generic(r, "Option", 1).is_none()) {
+                        self.error(TypeError::new(format!(
+                            "`?` on an `Option` needs a function that returns an `Option`; \
+                             this one returns {r}"
+                        )));
+                    }
+                    return Ok(args[0].clone());
+                }
+                if let Some(args) = generic(&inner_type, "Result", 2) {
+                    match ret.as_ref().map(|r| (r, generic(r, "Result", 2))) {
+                        Some((_, Some(ra))) if ra[1] != args[1] => {
+                            self.error(TypeError::new(format!(
+                                "`?` cannot turn the error type {} into {}: errors are not \
+                                 converted",
+                                args[1], ra[1]
+                            )));
+                        }
+                        Some((r, None)) => {
+                            self.error(TypeError::new(format!(
+                                "`?` on a `Result` needs a function that returns a `Result`; \
+                                 this one returns {r}"
+                            )));
+                        }
+                        _ => {}
+                    }
+                    return Ok(args[0].clone());
+                }
+                match inner_type {
+                    Type::Unknown | Type::Any | Type::Error | Type::Var(_) => Ok(Type::Unknown),
+                    other => {
+                        self.error(TypeError::new(format!(
+                            "`?` needs an `Option` or a `Result`, found {other}"
+                        )));
+                        Ok(Type::Error)
+                    }
+                }
             }
 
             // This - reference to current instance

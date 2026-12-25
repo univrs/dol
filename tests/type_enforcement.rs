@@ -441,3 +441,53 @@ gen counter.state {
         assert!(!out.status.success(), "undefined type was accepted");
     }
 }
+
+// ---------------------------------------------------------------------------
+// `?` follows Rust: an `Option` in a function returning an `Option`, or a
+// `Result` in one returning a `Result` with the same error type.
+// ---------------------------------------------------------------------------
+#[test]
+fn rejects_question_mark_outside_a_matching_function() {
+    assert_type_error(
+        "fun f(x: Option<i64>) -> i64 {\n  let v = x?\n  return v\n}\n",
+        "`?` on an `Option` needs a function that returns an `Option`",
+    );
+    assert_type_error(
+        "fun f(x: Result<i64, string>) -> Option<i64> {\n  let v = x?\n  return Some(v)\n}\n",
+        "`?` on a `Result` needs a function that returns a `Result`",
+    );
+    assert_type_error(
+        "fun f(x: Result<i64, string>) -> Result<i64, i64> {\n  let v = x?\n  return Ok(v)\n}\n",
+        "errors are not converted",
+    );
+    assert_type_error(
+        "fun f(x: i64) -> Option<i64> {\n  let v = x?\n  return Some(v)\n}\n",
+        "`?` needs an `Option` or a `Result`",
+    );
+}
+
+#[test]
+fn question_mark_yields_the_inner_type() {
+    assert_well_typed(
+        "fun f(x: Option<i64>) -> Option<i64> {\n  let v: i64 = x?\n  return Some(v + 1)\n}\n",
+    );
+    assert_well_typed(
+        "fun g(x: Result<i64, string>) -> Result<i64, string> {\n  let v: i64 = x?\n  return Ok(v)\n}\n",
+    );
+    // The value of `x?` is the inner type, not the `Option`.
+    assert_type_error(
+        "fun h(x: Option<i64>) -> Option<i64> {\n  let v: bool = x?\n  return Some(1)\n}\n",
+        "let v: expected Bool, found Int64",
+    );
+}
+
+#[test]
+fn question_mark_on_a_call_is_checked() {
+    assert_type_error(
+        "fun half(x: i64) -> Option<i64> {\n  return Some(x / 2)\n}\nfun f(x: i64) -> i64 {\n  let v = half(x)?\n  return v\n}\n",
+        "`?` on an `Option` needs a function that returns an `Option`",
+    );
+    assert_well_typed(
+        "fun half(x: i64) -> Option<i64> {\n  return Some(x / 2)\n}\nfun f(x: i64) -> Option<i64> {\n  let v: i64 = half(x)?\n  return half(v)\n}\n",
+    );
+}

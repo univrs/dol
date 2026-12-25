@@ -625,7 +625,7 @@ impl ModuleCtx {
                 VTy::Scalar(Num::I64 | Num::U64) => WasmFieldType::I64,
                 VTy::Scalar(Num::F64) => WasmFieldType::F64,
                 VTy::Scalar(Num::Bool) | VTy::Enum => WasmFieldType::I32,
-                VTy::Str | VTy::Map(_) => WasmFieldType::Ptr,
+                VTy::Str | VTy::Map(_) | VTy::Sum(_) => WasmFieldType::Ptr,
                 _ => return Err(format!("field `{}` has an unsupported type", field.name)),
             };
             if field.wasm_type != stored || field.nested_layout.is_some() {

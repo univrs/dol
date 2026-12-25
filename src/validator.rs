@@ -872,7 +872,8 @@ pub fn declared_type_names(file: &DolFile) -> HashSet<String> {
 }
 
 /// The checkable signature of a function. Parameters and return types that
-/// are not primitive are `Unknown`; a missing return type is `Unknown` too.
+/// are not primitive (nor `Option` or `Result` of them) are `Unknown`; a
+/// missing return type is `Unknown` too.
 ///
 /// A type parameter written as a whole parameter or return type (`x: T`,
 /// `-> T`) stays a [`Type::Param`], so each call chooses it and checks it.
