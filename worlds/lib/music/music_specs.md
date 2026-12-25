@@ -1,6 +1,7 @@
 # Music specs: the primitives of Narrative Design
 
 > **Status:** design spec, approved by Ardeshir on 2026-12-25. Not implemented yet.
+> **Revision 3 (2026-12-25):** after the nexus review: sound kinds move to their own range `0x8100–0x81FF` so DOLOS can filter them; the record hash wording is fixed; no `sound_hash` field; timing follows the MISSION64 G3 hold (§7, "Nexus").
 > **Revision 2 (2026-12-25):** §7 is rewritten after the VUDO host review. Sound is now VCIL events in the world's own log, not host imports. The old shape broke three requirements (§7, "Why events").
 > **Author:** Elixir, the design arm (elixir.univrs.io), at Ardeshir's direction.
 > **Copies:** this same text is in univrs/dol (`worlds/lib/music/music_specs.md`) and univrs/vudo (`docs/spec/music_specs.md`). Change both together. Elixir keeps the vocabulary.
@@ -210,14 +211,14 @@ The world ABI is owned by univrs/dol (`worlds/abi/vudo-world-v1.toml`). univrs/v
 
 ### The shape: VCIL v3 event kinds, not imports
 
-A world records sound with the existing optional export `vcil_record_event(kind, aux, subject, v0, v1, v2)`. Every value fits the 32-byte record. The kind numbers below are proposed; DOL owns the final assignment.
+A world records sound with the existing optional export `vcil_record_event(kind, aux, subject, v0, v1, v2)`. Every value fits the 32-byte record. **Sound owns its own kind range, `0x8100–0x81FF`**, so any host can tell sound from rare events (rule violations, refusals, observables) by the range alone. The numbers inside the range are proposed; DOL owns the final assignment.
 
 | Kind | Meaning | Fields |
 |---|---|---|
-| `0x800A` clock | declares the tick length, once at init | `v0` = tick length in µs (16,667 at 60 Hz) |
-| `0x8007` envelope | defines envelope `subject` | `aux` = sustain ‰, `v0` = attack µs, `v1` = decay µs, `v2` = release µs |
-| `0x8008` voice | defines voice `subject` | `v0` = timbre (0 sine, 1 triangle, 2 saw, 3 square, 4 noise, or a partials table from world.asset), `v1` = envelope id |
-| `0x8009` note | plays a note on voice `subject` | `aux` = loudness ‰, `v0` = pitch mHz, `v1` = offset µs after its tick, `v2` = length µs |
+| `0x8100` clock | declares the tick length, once at init | `v0` = tick length in µs (16,667 at 60 Hz) |
+| `0x8101` envelope | defines envelope `subject` | `aux` = sustain ‰, `v0` = attack µs, `v1` = decay µs, `v2` = release µs |
+| `0x8102` voice | defines voice `subject` | `v0` = timbre (0 sine, 1 triangle, 2 saw, 3 square, 4 noise, or a partials table from world.asset), `v1` = envelope id |
+| `0x8103` note | plays a note on voice `subject` | `aux` = loudness ‰, `v0` = pitch mHz, `v1` = offset µs after its tick, `v2` = length µs |
 
 - **The guest picks its own small ids** for envelopes and voices. Nothing comes back from the host, so a denied host can't leak into state.
 - **The kernel stamps each event with the committed tick.** Sound is therefore part of the narrative itself, witnessed by the world, and replays with it.
@@ -228,13 +229,13 @@ The first draft proposed three host imports. That shape broke three requirements
 
 1. **"Called only from tick()" cannot be enforced.** Under the guest-owned loop (world.core.v1), the browser and native drivers call only `frame()`, and the guest commits ticks inside it. A host import can't tell commit time from presentation time, and doesn't know the committed tick. Events are stamped by the guest's kernel at the committed tick, so the question disappears.
 2. **Returned handles break "denied = identical world".** A granted host would return 1, 2, 3 and a denied one −1, so a world storing a handle would hash differently. Guest-chosen ids fix that. Worlds must also not branch on whether sound is granted. The music library never calls `host_capability_query` for sound.
-3. **The host needs the tick length** to turn ticks into audio time, but the tick rate lives in the guest's manifest. The `0x800A` clock event declares it.
+3. **The host needs the tick length** to turn ticks into audio time, but the tick rate lives in the guest's manifest. The `0x8100` clock event declares it.
 
 ### Requirements
 
 1. **Same narrative, same sound.** The sound events are a function of the narrative only. Test: a `tick()`-driven run and frame-script runs at different frame rates produce the same sound events.
-2. **Negative oracle: denied is identical.** In CI, run the same narrative with WorldSound granted and denied. The state hashes must be equal, and so must the recorded events.
-3. **Sound in goldens for free.** The replay driver already compares events in order and fails on the first difference. A "sound hash" is a hash of the sound events, so `vudo.toml` goldens check that a narrative still sounds the same, the way `state_hash` checks it still looks the same. A WAV render for listening is optional.
+2. **Negative oracle: denied is identical.** In CI, run the same narrative with WorldSound granted and denied. The state hashes must be equal, and so must the recorded events. Sound events are part of the run **record**, so they change the record hash (RunCore holds the log). They never change the **state** hash.
+3. **Sound in goldens for free.** The replay driver already compares events in order and fails on the first difference. A "sound hash" is derived from the sound events, never stored as a new RunCore field (which is `deny_unknown_fields`, so older nodes would reject new records). It is computed so `vudo.toml` goldens check that a narrative still sounds the same, the way `state_hash` checks it still looks the same. A WAV render for listening is optional.
 4. **Scheduling.** The host plays a note at anchor + (tick − anchor_tick) · tick_us + offset_us + a fixed lookahead of about 50–100 ms. It drops notes already in the past, so a tab returning from the background doesn't play a burst.
 5. **Caps.** Each tick has a fixed limit on notes and on voice and envelope definitions. Past the limit, `vcil_record_event` returns `RESOURCE_LIMIT`. The caps are part of the ABI, so every host behaves identically.
 6. **Browser host.** It uses the Web Audio API and reads the new log records after each `frame()`. The `AudioContext` must start or resume inside a user gesture (autoplay policy), so sound starts on the first Act. Until then the world runs silent but records everything.
@@ -246,6 +247,13 @@ Sound events count toward the log's 2^20-record cap, and a log with dropped ≠ 
 - let a narrative continue in a new log segment (snapshots, RFC 0009)
 - or, if neither works, fall back to host imports with the fixes in points 2 and 3, and have the host keep its own sound stream
 
+### Nexus (DOLOS hosting), from the nexus review
+
+- **No audio on nexus itself.** nexus.univrs.io has no browser world host; its Spirits menu links to vudo.univrs.io/play. The Web Audio host, and later the microphone grant, belong to /play (VUDO session).
+- **The node filters the sound range.** The node turns every logged event into a stored RunEvent and broadcasts each one as a `spirit_event` WebSocket message, a path built for rare events. Kinds in `0x8100–0x81FF` are kept out of that list and broadcast. The node counts and hashes them instead.
+- **The grant.** The node's exhaustive capability match (`to_vm`) needs one new `WorldSound` arm at the VM pin bump. A headless DOLOS host may grant WorldSound (nothing plays) and stores the grant, so a hosted world runs exactly as it does on /play.
+- **Timing: after MISSION64 G3.** Ardeshir holds new VUDO and network features until MISSION64 G3 passes, and network's vm-pin check goes red when vudo main moves past its pin. vudo's `world.sound.v1` lands after G3, together with the node's filter and grant arm, unless Ardeshir decides otherwise. The DOL libraries (§8 step 1) are pure DOL and not held by this.
+
 ### Delivery notes
 
 - vudo.univrs.io/play runs a pinned copy of the browser host that is older than vudo#58. Sound reaches the site only after that copy is re-synced.
@@ -253,7 +261,7 @@ Sound events count toward the log's 2^20-record cap, and a log with dropped ≠ 
 ### Later stages (not in v1)
 
 - **Listening.** The host hears the microphone, or a dropped-in song, and detects onsets (beats) and pitch. These are delivered as **Acts** in the input log, so a replay is exact without the audio. The microphone is a separate, visitor-granted capability.
-- **Shared play over nexus.** Acts from many actors in one Play, synchronised through the network family. The Nexus Univrs session owns the nexus side.
+- **Shared play over nexus.** Acts from many actors in one Play need one agreed order (tick, sender, sequence) before gossip can carry them and replays still agree. This is roadmap D8 / L9, not a sound feature, and is planned there. `world.network.v1` is not yet wired to the mesh.
 
 ## 8. Who builds what, in order
 
@@ -269,6 +277,7 @@ Sound events count toward the log's 2^20-record cap, and a log with dropped ≠ 
    - browser host: Web Audio scheduling from the log with lookahead, starting on the first Act
    - the capability grant (`WorldSound`, in both enums)
    - re-sync the pinned browser host on vudo.univrs.io/play
+   - with the Nexus Univrs session: the node's sound-range filter and `WorldSound` grant arm, landed together after MISSION64 G3
    - nexus and vudo.univrs.io/play can then run worlds that sing
 4. **Elixir: the Principle 2 playground, "Orbits that sing"**, built on the libraries and the family. Lights orbit a centre.
    - **Pitch:** each orbit's rate is its pitch, and actors drag a light to retune it.
