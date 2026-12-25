@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | Proposed |
+| **Status** | Accepted (2026-12-25) |
 | **Date** | 2026-12-24 |
 | **Deciders** | Amir (maintainer approval required: touches grammar, frozen by MISSION64 §2) |
 | **Supersedes** | N/A |
@@ -60,7 +60,11 @@ and the type annotation is mandatory.
    with a null environment (low 32 bits: table slot; high 32 bits: 0). A reference to a function
    that is not in the table adds it. No new syntax.
 
-## Decision (recommended; needs Amir)
+## Decision
+
+Accepted by Amir on 2026-12-25: options 2 and 4, and `(|| {})()` returns unit.
+
+### As proposed
 
 Options 2 and 4. Decisions for Amir: (a) whether to do both or only 2; (b) what `(|| {})()`
 returns: recommend unit, with `let u = (|| {})()` allowed once unit bindings are allowed (a
@@ -108,3 +112,4 @@ Also needed with the patch: a parser test for `a || b` in every precedence posit
 | Date | Change |
 |------|--------|
 | 2026-12-24 | Proposed |
+| 2026-12-25 | Accepted: options 2 and 4. As built: a function value's table slot holds a wrapper that ignores the environment and calls the function; each reference gets its own slot. Function types in signatures stay known to the gradual type checker, so a mismatched function value is a type error. |

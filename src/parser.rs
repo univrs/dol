@@ -3120,8 +3120,10 @@ impl<'a> Parser<'a> {
                 }
             }
 
-            // Lambda expression: |params| body
-            TokenKind::Bar => self.parse_lambda(),
+            // Lambda expression: |params| body, or `|| body` with no
+            // parameters (ADR-018). Here an operand is expected, so `||`
+            // cannot be logical or.
+            TokenKind::Bar | TokenKind::Or => self.parse_lambda(),
 
             // If expression
             TokenKind::If => self.parse_if_expr(),
@@ -3317,11 +3319,15 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Parses a lambda expression: |params| body
+    /// Parses a lambda expression: `|params| body`, or `|| body` (ADR-018).
     fn parse_lambda(&mut self) -> Result<Expr, ParseError> {
+        let mut params = Vec::new();
+        if self.current.kind == TokenKind::Or {
+            self.advance();
+            return self.parse_lambda_rest(params);
+        }
         self.expect(TokenKind::Bar)?;
 
-        let mut params = Vec::new();
         while self.current.kind != TokenKind::Bar && self.current.kind != TokenKind::Eof {
             let name = self.expect_identifier()?;
             let type_ann = if self.current.kind == TokenKind::Colon {
@@ -3340,7 +3346,14 @@ impl<'a> Parser<'a> {
         }
 
         self.expect(TokenKind::Bar)?;
+        self.parse_lambda_rest(params)
+    }
 
+    /// Parses what follows a lambda's parameter list: `[-> type] body`.
+    fn parse_lambda_rest(
+        &mut self,
+        params: Vec<(String, Option<TypeExpr>)>,
+    ) -> Result<Expr, ParseError> {
         let return_type = if self.current.kind == TokenKind::Arrow {
             self.advance();
             Some(self.parse_type()?)

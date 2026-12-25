@@ -670,31 +670,35 @@ Checked on 2026-12-24 against `tests/closures.rs` and `tests/wasm_execution.rs`
 - **Immediately-invoked lambda (IIFE).** `(|x: i64| x + 1)(41)` returns `42`; a block body with a
   declared result type and a captured local work the same way [`iife_expression_body_returns_its_value`,
   `iife_block_body_with_return_type_returns_its_value`, `iife_can_capture_a_local`].
-- **The unit IIFE.** `(| | {})()` and `(| | ())()` run and yield unit. As a statement this is fine
+- **The unit IIFE.** `(|| {})()` and `(| | ())()` run and yield unit. As a statement this is fine
   [`iife_with_unit_result_is_a_statement`, `iife_whose_body_is_the_unit_literal`]. You cannot bind
   the unit result with `let` [`binding_a_unit_iife_result_is_rejected`].
-- A zero-parameter lambda must be written with a space between the bars, `| | 42`
+- A zero-parameter lambda is written `|| 42` (ADR-018). Where an operand is expected, `||`
+  is an empty parameter list; after an operand it is still logical or, so `a || b` is unchanged
+  and `a || || 1` is an error [`acceptance_double_bar_empty_parameter_list`,
+  `double_bar_is_an_empty_parameter_list_only_in_operand_position`,
+  `guard_logical_or_in_every_position`]. `| | 42`, with a space, still works
   [`empty_parameter_list_with_a_space_between_the_bars_works`].
+- **A named function is a value** of its function type (ADR-018): `let g = inc` and
+  `apply(inc, 1)` work, and the type checker checks it like any other value. A local of the
+  same name shadows the function [`acceptance_named_function_as_value`,
+  `local_shadows_a_function_used_as_a_value`, `function_value_is_type_checked`].
 
 <!-- fragment: checked wrapped in a fun -->
 ```dol
 let a = (|x: i64| x + 1)(41)
-let z = | | 42
+let z = || 42
 let b = z()
 ```
 
 DOL has no statement terminator, so a line that starts with `(` continues the previous
-expression: `z()` followed by a line `(| | {})()` parses as the call `z()(| | {})()`, which
+expression: `z()` followed by a line `(|| {})()` parses as the call `z()(|| {})()`, which
 fails to compile [`parenthesised_line_continues_the_previous_expression`]. Put a unit IIFE
 first in its block, or call it through a name.
 
 **What does not work:**
 
-- `||` as an empty parameter list. It lexes as logical or, so `(|| 42)()` is a parse error
-  [`double_bar_is_not_an_empty_parameter_list`]. Proposed in ADR-018.
 - A lambda parameter without a type: `|x| x + 1` is rejected [`lambda_parameter_needs_a_type_annotation`].
-- A named function as a value: `let g = inc` and `apply(inc, 1)` fail with "Unknown identifier"
-  [`named_function_cannot_be_used_as_a_value`]. Wrap it: `|x: i64| inc(x)`. Proposed in ADR-018.
 - The old AST emitter has no lambdas at all [`ast_emitter_rejects_every_lambda`]. The compiler
   uses it only when the HIR emitter declines a function, so in practice a lambda that the HIR
   emitter rejects fails to compile.

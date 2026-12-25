@@ -55,9 +55,9 @@ output omits typed `has x: T` fields.
 the HIR emitter compiles lambdas with typed parameters. A closure is a packed `i64` (table slot
 plus environment pointer) and each lambda is lifted to a function. Works: calls through a
 function-typed value, closures passed and returned, captured scalars, lists, tuples and other
-closures, and immediately-invoked lambdas such as `(|x: i64| x + 1)(41)`. Does not work: `||` as
-an empty parameter list (write `| |`), untyped lambda parameters, a named function used as a
-value, and any lambda on the old AST emitter. Capturing a map or record is a compile error
+closures, immediately-invoked lambdas such as `(|x: i64| x + 1)(41)` and `(|| 42)()`, and named
+functions used as values (ADR-018). Does not work: untyped lambda parameters and any lambda on
+the old AST emitter. Capturing a map or record is a compile error
 (ADR-017). Known defects: closure types carry no effects; a closure value can cross an
 export. Details and test names are in
 [`docs/tutorials/syntax-reference.md`](docs/tutorials/syntax-reference.md#lambdas-in-the-wasm-backend).

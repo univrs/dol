@@ -1415,6 +1415,9 @@ impl<'a> Emitter<'a> {
             let (id, tag) = variant.map_err(WasmError::new)?;
             return self.emit_variant(id, tag, VariantArgs::Positional(&[]), code);
         }
+        if let Some(sig) = env.sigs.get(&name) {
+            return Ok(self.emit_function_value(sig, code));
+        }
         let Some((base, field)) = name.rsplit_once('.') else {
             return unsupported(format!("variable `{}`", name));
         };
@@ -2269,6 +2272,26 @@ impl<'a> Emitter<'a> {
             ]);
         }
         Ok(Ty::Value(VTy::Closure(sig_index)))
+    }
+
+    /// A top-level function named as a value (ADR-018): a closure with no
+    /// environment whose table slot holds a wrapper that drops the
+    /// environment parameter and calls the function.
+    fn emit_function_value(&mut self, sig: &FuncSig, code: &mut Code) -> Ty {
+        let mut function = Function::new([]);
+        for i in 0..sig.params.len() as u32 {
+            function.instruction(&Instruction::LocalGet(1 + i));
+        }
+        function.instruction(&Instruction::Call(sig.index));
+        function.instruction(&Instruction::End);
+        let sig_index = self.ctx.intern(ClosureSig {
+            params: sig.params.clone(),
+            result: sig.result,
+        });
+        let slot = self.ctx.lifted.len() as u32;
+        self.ctx.lifted.push(Some((sig_index, function)));
+        code.push(Instruction::I64Const(i64::from(slot)));
+        Ty::Value(VTy::Closure(sig_index))
     }
 
     fn emit_block(&mut self, block: &HirBlockExpr, code: &mut Code) -> Result<Ty, WasmError> {

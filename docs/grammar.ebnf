@@ -70,8 +70,7 @@
  *   versioned gen headers (`gen name @1.0.0 { }`), `evo A > B` without `@`,
  *   `added`/`provides` predicates, `subject uses x` (only the bare `uses x` form),
  *   backtick or `~` quasi-quotes, `implies` and `->` as expression operators,
- *   `exists`, `<|`, `...`, block comments (`/* */`), negative literal patterns,
- *   zero-parameter lambdas written `|| e` (`||` lexes as logical or).
+ *   `exists`, `<|`, `...`, block comments (`/* */`), negative literal patterns.
  *   Float exponents are NOT rejected but are mis-lexed: `1e9` is read as `1`
  *   followed by an identifier `e9`.
  *
@@ -433,7 +432,8 @@ literal          = number | string | char | 'true' | 'false' | 'null' ;
 path             = name , { '::' , identifier } ;     (* Map::new, Type::Variant *)
 struct_body      = '{' , [ name , ':' , expression , { ',' , name , ':' , expression } ] , '}' ;
 
-lambda           = '|' , [ identifier , [ ':' , type ] , { ',' , identifier , [ ':' , type ] } ] , '|' ,
+lambda           = ( '|' , [ identifier , [ ':' , type ] , { ',' , identifier , [ ':' , type ] } ] , '|'
+                   | '||' ) ,                          (* `||` only where an operand is expected (ADR-018) *)
                    [ '->' , type ] , expression ;
 if_expr          = 'if' , expression , block_body , [ 'else' , ( if_expr | block_body ) ] ;
 match_expr       = 'match' , expression , '{' , { match_arm } , '}' ;

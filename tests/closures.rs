@@ -114,13 +114,16 @@ fn binding_a_unit_iife_result_is_rejected() {
     assert!(compile(src, true).is_err());
 }
 
-/// `||` lexes as logical-or, so `|| e` does not parse (grammar.ebnf header).
-/// Proposed to change in ADR-018.
+/// ADR-018: `||` where an operand is expected is an empty parameter list, so
+/// `(|| {})()` runs as a statement. After an operand it is still logical or,
+/// so `a || || 1` is an error (the second `||` starts a lambda whose body
+/// `1` is not a bool).
 #[test]
-fn double_bar_is_not_an_empty_parameter_list() {
-    let src = "fun f() -> i64 {\n    return (|| 42)()\n}\n";
-    let err = compile(src, true).unwrap_err();
-    assert!(err.starts_with("parse:"), "{err}");
+fn double_bar_is_an_empty_parameter_list_only_in_operand_position() {
+    let stmt = "fun f() -> i64 {\n    (|| {})()\n    return 7\n}\n";
+    assert_eq!(run(stmt), "i64:7");
+    let src = "fun f() -> i64 {\n    let a = true\n    if a || || 1 {\n        return 1\n    }\n    return 0\n}\n";
+    assert!(compile(src, true).is_err());
 }
 
 #[test]
@@ -129,15 +132,28 @@ fn lambda_parameter_needs_a_type_annotation() {
     assert!(compile(src, true).is_err());
 }
 
-/// A named function is not a value. Proposed to change in ADR-018.
+/// ADR-018: a local with the same name as a function shadows it, as it does
+/// for calls, and a function named twice as a value works both times.
 #[test]
-fn named_function_cannot_be_used_as_a_value() {
-    let bound = "fun inc(x: i64) -> i64 {\n    return x + 1\n}\nfun f() -> i64 {\n    let g = inc\n    return g(1)\n}\n";
-    assert!(compile(bound, true)
-        .unwrap_err()
-        .contains("Unknown identifier: inc"));
-    let passed = "fun inc(x: i64) -> i64 {\n    return x + 1\n}\nfun ap(g: (i64) -> i64, x: i64) -> i64 {\n    return g(x)\n}\nfun f() -> i64 {\n    return ap(inc, 1)\n}\n";
-    assert!(compile(passed, true).is_err());
+fn local_shadows_a_function_used_as_a_value() {
+    let src = "fun inc(x: i64) -> i64 {\n    return x + 1\n}\nfun dbl(x: i64) -> i64 {\n    return x * 2\n}\nfun f() -> i64 {\n    let inc = dbl\n    let g = inc\n    let h = dbl\n    return g(5) + h(1)\n}\n";
+    assert_eq!(run(src), "i64:12");
+}
+
+/// ADR-018: a function used as a value has its function type, so a
+/// mismatched function or a function where a number is expected is a type
+/// error that names both types.
+#[test]
+fn function_value_is_type_checked() {
+    let wrong_param = "fun inc(x: i64) -> i64 {\n    return x + 1\n}\nfun ap(g: (bool) -> i64, x: bool) -> i64 {\n    return g(x)\n}\nfun f() -> i64 {\n    return ap(inc, true)\n}\n";
+    let err = compile(wrong_param, true).unwrap_err();
+    assert!(
+        err.contains("(Int64) -> Int64") && err.contains("(Bool) -> Int64"),
+        "{err}"
+    );
+    let not_a_number = "fun inc(x: i64) -> i64 {\n    return x + 1\n}\nfun f() -> i64 {\n    let g: i64 = inc\n    return g\n}\n";
+    let err = compile(not_a_number, true).unwrap_err();
+    assert!(err.contains("(Int64) -> Int64"), "{err}");
 }
 
 /// The old AST emitter has no lambdas at all. Production code reaches it
@@ -294,7 +310,6 @@ fn guard_record_passed_as_argument_still_works() {
 
 /// ADR-018: `||` is an empty parameter list; `(|| 42)()` returns 42.
 #[test]
-#[ignore = "ADR-018 (Proposed): `||` empty parameter list, named function as a value"]
 fn acceptance_double_bar_empty_parameter_list() {
     assert_eq!(run("fun f() -> i64 {\n    return (|| 42)()\n}\n"), "i64:42");
     assert_eq!(
@@ -310,9 +325,30 @@ fn guard_logical_or_is_unchanged() {
     assert_eq!(run(src), "i64:1");
 }
 
+/// ADR-018: after an operand, `||` is logical or in every precedence
+/// position: next to `&&`, `!`, comparisons, calls, parentheses and fields.
+#[test]
+fn guard_logical_or_in_every_position() {
+    let cases = [
+        ("t || f && f", 1),
+        ("f && t || t", 1),
+        ("!t || f", 0),
+        ("n == 2 || n == 3", 1),
+        ("id(f) || id(t)", 1),
+        ("(f) || (f)", 0),
+        ("f || (|| t)()", 1),
+        ("p.0 || f", 1),
+    ];
+    for (cond, want) in cases {
+        let src = format!(
+            "fun id(b: bool) -> bool {{\n    return b\n}}\nfun f() -> i64 {{\n    let t = true\n    let f = false\n    let n = 3\n    let p = (true, 1)\n    if {cond} {{\n        return 1\n    }}\n    return 0\n}}\n"
+        );
+        assert_eq!(run(&src), format!("i64:{want}"), "{cond}");
+    }
+}
+
 /// ADR-018: a named function is a value of its function type.
 #[test]
-#[ignore = "ADR-018 (Proposed): `||` empty parameter list, named function as a value"]
 fn acceptance_named_function_as_value() {
     let bound = "fun inc(x: i64) -> i64 {\n    return x + 1\n}\nfun f() -> i64 {\n    let g = inc\n    return g(1)\n}\n";
     assert_eq!(run(bound), "i64:2");
