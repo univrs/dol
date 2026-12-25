@@ -448,7 +448,7 @@ fn walk_system_mut<V: MutVisitor + ?Sized>(v: &mut V, sys: &mut System) {
     }
 }
 
-fn walk_stmt_mut<V: MutVisitor + ?Sized>(v: &mut V, stmt: &mut Stmt) {
+pub(crate) fn walk_stmt_mut<V: MutVisitor + ?Sized>(v: &mut V, stmt: &mut Stmt) {
     match stmt {
         Stmt::Let { value, .. } => {
             v.visit_expr(value);
@@ -594,7 +594,7 @@ pub fn walk_expr_mut<V: MutVisitor + ?Sized>(v: &mut V, expr: &mut Expr) {
     }
 }
 
-fn walk_pattern_mut<V: MutVisitor + ?Sized>(v: &mut V, pattern: &mut Pattern) {
+pub(crate) fn walk_pattern_mut<V: MutVisitor + ?Sized>(v: &mut V, pattern: &mut Pattern) {
     match pattern {
         Pattern::Constructor { fields, .. } => {
             for p in fields {

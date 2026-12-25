@@ -31,7 +31,7 @@ From this lock until G8, or until a maintainer revises the mission, the surfaces
 
 | Exception | Owner | State |
 | --- | --- | --- |
-| The WASM compiler resolves `use` (a lowering repair: `use` is in the grammar, the AST, `dol-build` and the Rust generator, but `src/wasm/compiler.rs` only warns) | DOL session | accepted: [ADR-015](../ADRs/ADR-015-wasm-use-resolution.md); implementation next |
+| The WASM compiler resolves `use` (a lowering repair: `use` is in the grammar, the AST, `dol-build` and the Rust generator, but `src/wasm/compiler.rs` only warns) | DOL session | fixed: [ADR-015](../ADRs/ADR-015-wasm-use-resolution.md), accepted and implemented |
 | `dol_action_body_publish` can be called directly, skipping the publish guard (with the other generated internals) | DOL session | fixed: [ADR-014](../ADRs/ADR-014-wasm-export-surface.md), accepted and implemented |
 | A world cannot read a string's bytes (`str_len`, `str_byte`) | DOL session | filed: [ADR-016](../ADRs/ADR-016-wasm-string-bytes.md), proposed |
 
