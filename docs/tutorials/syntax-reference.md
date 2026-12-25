@@ -636,6 +636,67 @@ let both = inc >> dbl
 let out = 5 |> inc |> dbl
 ```
 
+#### Lambdas in the WASM backend
+
+Checked on 2026-12-24 against `tests/closures.rs` and `tests/wasm_execution.rs`
+(`hir_differential`). The test that backs each statement is named in brackets.
+
+**What works** (HIR emitter only):
+
+- A lambda with typed parameters compiles, is a value of function type `(A) -> B`, and can be
+  called, passed to a function and returned from one
+  [`non_capturing_lambda_called_indirectly`, `lambda_passed_to_higher_order_function`,
+  `closure_escapes_its_defining_function`].
+- A lambda can capture locals, including other closures and lists and tuples. A capture is a
+  copy of the value, so assigning a captured scalar after the capture is a compile error
+  [`capturing_closure`, `nested_closures`, `closures_over_collections`,
+  `assigning_a_captured_scalar_is_rejected`].
+- **Immediately-invoked lambda (IIFE).** `(|x: i64| x + 1)(41)` returns `42`; a block body with a
+  declared result type and a captured local work the same way [`iife_expression_body_returns_its_value`,
+  `iife_block_body_with_return_type_returns_its_value`, `iife_can_capture_a_local`].
+- **The unit IIFE.** `(| | {})()` and `(| | ())()` run and yield unit. As a statement this is fine
+  [`iife_with_unit_result_is_a_statement`, `iife_whose_body_is_the_unit_literal`]. You cannot bind
+  the unit result with `let` [`binding_a_unit_iife_result_is_rejected`].
+- A zero-parameter lambda must be written with a space between the bars, `| | 42`
+  [`empty_parameter_list_with_a_space_between_the_bars_works`].
+
+<!-- fragment: checked wrapped in a fun -->
+```dol
+let a = (|x: i64| x + 1)(41)
+let z = | | 42
+let b = z()
+```
+
+DOL has no statement terminator, so a line that starts with `(` continues the previous
+expression: `z()` followed by a line `(| | {})()` parses as the call `z()(| | {})()`, which
+fails to compile [`parenthesised_line_continues_the_previous_expression`]. Put a unit IIFE
+first in its block, or call it through a name.
+
+**What does not work:**
+
+- `||` as an empty parameter list. It lexes as logical or, so `(|| 42)()` is a parse error
+  [`double_bar_is_not_an_empty_parameter_list`]. Proposed in ADR-018.
+- A lambda parameter without a type: `|x| x + 1` is rejected [`lambda_parameter_needs_a_type_annotation`].
+- A named function as a value: `let g = inc` and `apply(inc, 1)` fail with "Unknown identifier"
+  [`named_function_cannot_be_used_as_a_value`]. Wrap it: `|x: i64| inc(x)`. Proposed in ADR-018.
+- The old AST emitter has no lambdas at all [`ast_emitter_rejects_every_lambda`]. The compiler
+  uses it only when the HIR emitter declines a function, so in practice a lambda that the HIR
+  emitter rejects fails to compile.
+
+**Known defects and gaps** (each pinned by a test; the proposed fixes are ADRs, not yet accepted):
+
+- A lambda that captures a **map or record** shares it with the code that created it. Writes on
+  either side are visible on the other, even after the closure has been returned
+  [`today_captured_record_is_shared_with_the_creator`,
+  `today_captured_map_is_shared_with_the_creator`,
+  `today_escaped_closure_observes_owner_writes_to_a_record`]. This is not by-value capture.
+  ADR-017 proposes to reject such captures. Pass the record as an argument instead.
+- A closure type does not record effects. A pure function can receive a closure that calls a
+  `sex` function [`today_pure_function_accepts_a_closure_that_performs_an_effect`]. ADR-019.
+- A closure is a bare `i64` and every function is exported, so a closure value can leave the
+  module and a host can forge one [`today_closure_value_crosses_the_export_boundary_as_a_raw_i64`].
+  ADR-020.
+
 ### `if` and `match`
 
 <!-- fragment: checked wrapped in a fun -->
@@ -683,10 +744,12 @@ let i = [| add a b |]
 let m = #stringify(x)
 ```
 
-These forms parse into the AST. The WASM backend **cannot compile** lambdas, tuples, lists,
-`sex { }` blocks, `?`, quote/eval/reflect, idiom brackets or `this`. It also cannot compile
-casts, or `for` loops over anything other than a range. See
-[`docs/DOL-STATUS-2026-11.md`](../DOL-STATUS-2026-11.md) §5.
+These forms parse into the AST. The WASM backend compiles lambdas (next subsection). It still
+**cannot compile** `sex { }` blocks, quote/eval/reflect, idiom brackets or `this`. It also
+cannot compile `for` loops over anything other than a range or a list. The tuple, list, cast and
+`?` parts of this list were not re-checked when the lambda text was corrected. See
+[`docs/DOL-STATUS-2026-11.md`](../DOL-STATUS-2026-11.md) §5 and the tests in
+`tests/wasm_execution.rs`.
 
 > **No type checking.** `fun f() -> i64 { return "hello" + true }` parses and passes
 > validation in 0.8.2.

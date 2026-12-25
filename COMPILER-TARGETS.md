@@ -45,11 +45,22 @@ output omits typed `has x: T` fields.
 | Trait/rule/system declarations | ✅ compile-time | ignored | ✅ |
 | Field access (`point.x`) | ❌ | ✅ | ✅ |
 | Method calls (`obj.method()`) | ❌ | ❌ | ✅ |
-| Closures / lambdas | ❌ | ❌ | ✅ |
+| Closures / lambdas | ❌ | ⚠️ HIR emitter only; typed parameters; see below | ✅ |
 | Path syntax (`module::item`) | ❌ | ❌ | ✅ |
 | Reference types (`&T`) | ❌ | ❌ | ❌ not parseable |
 | Multiple functions per file | ✅ | ✅ | ✅ |
 | `main()` entry point | ✅ | N/A (exports) | N/A |
+
+**WASM closures (checked 2026-12-24, tests in `tests/closures.rs` and `tests/wasm_execution.rs`):**
+the HIR emitter compiles lambdas with typed parameters. A closure is a packed `i64` (table slot
+plus environment pointer) and each lambda is lifted to a function. Works: calls through a
+function-typed value, closures passed and returned, captured scalars, lists, tuples and other
+closures, and immediately-invoked lambdas such as `(|x: i64| x + 1)(41)`. Does not work: `||` as
+an empty parameter list (write `| |`), untyped lambda parameters, a named function used as a
+value, and any lambda on the old AST emitter. Known defects: a captured map or record is shared
+with its creator, not copied; closure types carry no effects; a closure value can cross an
+export. Details and test names are in
+[`docs/tutorials/syntax-reference.md`](docs/tutorials/syntax-reference.md#lambdas-in-the-wasm-backend).
 
 **Legend:** ✅ working | ⚠️ partial | ❌ not yet implemented | `-` backend not at this phase yet | N/A not applicable
 
@@ -204,7 +215,7 @@ Phases 1–2 live in `dol-abi` and `crates/dol-codegen-wasm/` (walrus, imports o
 - Parser extensions: `var`, `+=`, `::`, `&T`
 
 ### WASM
-- Strings and `u64` fields in gen layouts (currently rejected), lambdas, tuples, lists, `sex { }` blocks
+- Strings and `u64` fields in gen layouts (currently rejected), `sex { }` blocks
 - Typed codegen: use the typechecker instead of `infer_expression_type` (defaults to i64), scoped locals
 - Fix heap base (hardcoded 1024; overlaps string data > 1 KB)
 - Make stubbed collection/Option methods hard errors until runtime support exists
