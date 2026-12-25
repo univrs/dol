@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | Proposed |
+| **Status** | Accepted (2026-12-25); Option 1 implemented |
 | **Date** | 2026-12-24 |
 | **Deciders** | Amir (maintainer approval required: host ABI and export surface, frozen by MISSION64 §2) |
 | **Supersedes** | N/A |
@@ -61,7 +61,11 @@ apply to host imports, not to values passed in.
    per lifted function, a capture serialization (not defined for maps and records, hence ADR-017),
    and an effect/capability check on deserialization (ADR-019). This is the long-term shape.
 
-## Decision (recommended; needs Amir)
+## Decision
+
+Accepted by Amir on 2026-12-25: Option 1, as "not exported, plus a compiler warning naming the function". The export surface stays "every function" for now; `pub`-only exports would be a separate ADR.
+
+### As proposed
 
 Option 1 now; Option 3 as a separate ADR after ADR-017 and ADR-019 are decided. Decision for
 Amir: whether "refuse" means a compile error, or that the function is compiled and callable
@@ -103,3 +107,4 @@ progress, hence the coordination note.
 | Date | Change |
 |------|--------|
 | 2026-12-24 | Proposed |
+| 2026-12-25 | Accepted and implemented (Option 1, not exported plus a warning). The check looks through tuples and generic arguments in parameter and result types. The export-surface work the coordination note mentions (ADR-014) landed first, in #153. |

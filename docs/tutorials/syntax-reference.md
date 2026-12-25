@@ -732,11 +732,14 @@ sex fun apply_fx(g: sex (i64) -> i64, x: i64) -> i64 {
 A pure function that calls a `sex fun` directly by name is still accepted
 [`today_pure_function_calls_a_sex_fun_directly`]; that is the ADR-006 gap, not part of ADR-019.
 
-**Known defects and gaps** (each pinned by a test; the proposed fixes are ADRs, not yet accepted):
-
-- A closure is a bare `i64` and every function is exported, so a closure value can leave the
-  module and a host can forge one [`today_closure_value_crosses_the_export_boundary_as_a_raw_i64`].
-  ADR-020.
+**Closures stay inside the module** (ADR-020). A closure is an instance-local `i64` (table
+slot and environment pointer), so a function whose parameters or result hold a function type
+is compiled and callable inside the module but not exported, and the compiler warns:
+``warning: `mk` is not exported: its signature holds a closure, which has no meaning outside
+the module (ADR-020)``. A host cannot pass a callback in or receive one until closures have a
+portable identity (a later ADR) [`acceptance_closure_signatures_are_not_exported`,
+`closure_signatures_stay_inside_the_module_with_a_warning`,
+`guard_internal_closures_still_work_when_boundary_is_closed`].
 
 ### `if` and `match`
 

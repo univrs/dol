@@ -58,8 +58,7 @@ function-typed value, closures passed and returned, captured scalars, lists, tup
 closures, immediately-invoked lambdas such as `(|x: i64| x + 1)(41)` and `(|| 42)()`, and named
 functions used as values (ADR-018). Does not work: untyped lambda parameters and any lambda on
 the old AST emitter. Capturing a map or record is a compile error
-(ADR-017). Function types carry an effect bit, `sex (A) -> B` (ADR-019). Known defect: a closure value can cross an
-export. Details and test names are in
+(ADR-017). Function types carry an effect bit, `sex (A) -> B` (ADR-019). A function with a closure in its signature is not exported (ADR-020). Details and test names are in
 [`docs/tutorials/syntax-reference.md`](docs/tutorials/syntax-reference.md#lambdas-in-the-wasm-backend).
 
 **Legend:** ✅ working | ⚠️ partial | ❌ not yet implemented | `-` backend not at this phase yet | N/A not applicable

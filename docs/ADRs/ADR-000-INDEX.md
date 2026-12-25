@@ -62,7 +62,7 @@ The Validation checkboxes in these ADRs were not reproduced in the 2026-11 audit
 | [ADR-017](./ADR-017-CLOSURE-CAPTURE-OF-HEAP-VALUES.md) | Capturing a map or record in a closure | Accepted; implemented | 2026-12-24 |
 | [ADR-018](./ADR-018-EMPTY-PARAMS-AND-FUNCTION-VALUES.md) | `\|\|` as an empty parameter list; named functions as values | Accepted | 2026-12-25 |
 | [ADR-019](./ADR-019-EFFECTS-IN-FUNCTION-TYPES.md) | Effects and required capabilities in function types | Accepted | 2026-12-25 |
-| [ADR-020](./ADR-020-CLOSURES-AT-EXPORT-BOUNDARIES.md) | Closure values at exported function boundaries | Proposed | 2026-12-24 |
+| [ADR-020](./ADR-020-CLOSURES-AT-EXPORT-BOUNDARIES.md) | Closure values at exported function boundaries | Accepted | 2026-12-25 |
 
 ### Supporting Documents
 

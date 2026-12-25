@@ -2061,6 +2061,23 @@ impl WasmCompiler {
             if internal.contains(&extracted.func.name) {
                 continue;
             }
+            // A closure is an instance-local i64 (table slot and environment
+            // pointer) with no portable identity, so a function that takes or
+            // returns one stays inside the module (ADR-020).
+            let f = extracted.func;
+            if f.params
+                .iter()
+                .map(|p| &p.type_ann)
+                .chain(&f.return_type)
+                .any(holds_function_type)
+            {
+                self.warnings.push(format!(
+                    "`{}` is not exported: its signature holds a closure, which has no meaning \
+                     outside the module (ADR-020)",
+                    extracted.exported_name
+                ));
+                continue;
+            }
             let func_idx = export_idx
                 .get(&idx)
                 .copied()
@@ -5723,6 +5740,19 @@ const GENERATED_EXPORTS: [&str; 9] = [
     "scratch_ptr",
     "restore",
 ];
+
+/// Whether `t` is or contains a function (closure) type (ADR-020).
+#[cfg(feature = "wasm-compile")]
+fn holds_function_type(t: &crate::ast::TypeExpr) -> bool {
+    use crate::ast::TypeExpr;
+    match t {
+        TypeExpr::Function { .. } => true,
+        TypeExpr::Tuple(ts) | TypeExpr::Generic { args: ts, .. } => {
+            ts.iter().any(holds_function_type)
+        }
+        TypeExpr::Named(_) | TypeExpr::Enum { .. } | TypeExpr::Never => false,
+    }
+}
 
 /// Names of the free functions and actions among `declarations`.
 fn function_names(declarations: &[crate::ast::Declaration]) -> HashSet<String> {
