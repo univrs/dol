@@ -59,6 +59,10 @@ The Validation checkboxes in these ADRs were not reproduced in the 2026-11 audit
 | [ADR-014](./ADR-014-wasm-export-surface.md) | WASM export surface hides generated internals (MISSION64) | Accepted; implemented | 2026-12-24 |
 | [ADR-015](./ADR-015-wasm-use-resolution.md) | The WASM compiler resolves `use` (MISSION64) | Accepted; implemented | 2026-12-24 |
 | [ADR-016](./ADR-016-wasm-string-bytes.md) | `str_len` and `str_byte` in WASM (MISSION64) | Proposed | 2026-12-24 |
+| [ADR-017](./ADR-017-CLOSURE-CAPTURE-OF-HEAP-VALUES.md) | Capturing a map or record in a closure | Proposed | 2026-12-24 |
+| [ADR-018](./ADR-018-EMPTY-PARAMS-AND-FUNCTION-VALUES.md) | `\|\|` as an empty parameter list; named functions as values | Proposed | 2026-12-24 |
+| [ADR-019](./ADR-019-EFFECTS-IN-FUNCTION-TYPES.md) | Effects and required capabilities in function types | Proposed | 2026-12-24 |
+| [ADR-020](./ADR-020-CLOSURES-AT-EXPORT-BOUNDARIES.md) | Closure values at exported function boundaries | Proposed | 2026-12-24 |
 
 ### Supporting Documents
 
