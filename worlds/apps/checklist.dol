@@ -26,8 +26,9 @@ fun schema_version() -> i64 { return 1 }
 fun row_y(i: i64) -> i64 { return 80 + 60 * i }
 fun button_y() -> i64 { return 340 }
 
-rule checklist.unique_ids { holds { item_id(0) != item_id(1) && item_id(1) != item_id(2) && item_id(2) != item_id(3) && item_id(0) > 0 } }
-rule checklist.count { holds { done_count() >= 0 && done_count() <= item_count() } }
+rule checklist.unique_ids { holds { item_id(0) > 0 && item_id(1) - item_id(0) == 1 && item_id(2) - item_id(1) == 1 && item_id(3) - item_id(2) == 1 } }
+// L2 holds by derivation: done_count() sums the DONE bits; this rule bounds it.
+rule checklist.count_in_range { holds { done_count() >= 0 && done_count() <= item_count() } }
 rule checklist.publish_ready { holds { PUBLISHED == 0 || (item_count() > 0 && done_count() == item_count()) } }
 rule checklist.frozen_after_publish { holds { PUBLISHED == 0 || DONE == FROZEN } }
 rule checklist.single_publication { holds { PUBS == PUBLISHED } }
