@@ -1520,6 +1520,29 @@ impl TypeChecker {
                 }
                 return Ok(Type::Bool);
             }
+            // `str_len(s)` and `str_byte(s, i)` (ADR-016): a string's length
+            // and bytes, unless a user binding shadows the name.
+            let want: Option<&[Type]> = match name.as_str() {
+                "str_len" => Some(&[Type::String]),
+                "str_byte" => Some(&[Type::String, Type::Int64]),
+                _ => None,
+            };
+            if let Some(want) = want.filter(|_| self.env.lookup(name).is_none()) {
+                if args.len() != want.len() {
+                    self.error(TypeError::new(format!(
+                        "{name} takes {} argument(s), found {}",
+                        want.len(),
+                        args.len()
+                    )));
+                }
+                for (arg, ty) in args.iter().zip(want) {
+                    let got = self.infer(arg)?;
+                    if got != *ty && !got.is_indeterminate() {
+                        self.error(TypeError::new(format!("{name} requires {ty}, found {got}")));
+                    }
+                }
+                return Ok(Type::Int64);
+            }
         }
         let func_type = self.infer(function)?;
         // Name the callee in argument errors when it is a plain name.
