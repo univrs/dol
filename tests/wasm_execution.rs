@@ -7853,3 +7853,199 @@ pub fun derived() -> i64 {{
         assert_eq!(twin.hash(), parent.hash());
     }
 }
+
+// ============================================
+// Generics: monomorphized before emission
+// ============================================
+
+mod generics {
+    use metadol::parse_dol_file;
+    use metadol::wasm::{WasmCompiler, WasmRuntime};
+
+    const HEAD: &str = "module g @ 0.1.0\n";
+
+    const PAIR: &str = "gen Pair<A, B> {\n  first: A\n  second: B\n}\ndocs { Two values. }\n";
+    const MAYBE: &str =
+        "gen Maybe<T> {\n  type: enum { Nothing, Just(T) }\n}\ndocs { A value or none. }\n";
+
+    fn compile(source: &str) -> Result<Vec<u8>, String> {
+        let file = parse_dol_file(&format!("{HEAD}{source}")).expect("parse");
+        WasmCompiler::new()
+            .compile_file(&file)
+            .map_err(|e| e.message)
+    }
+
+    fn exports(wasm: &[u8]) -> Vec<String> {
+        let mut out = Vec::new();
+        for payload in wasmparser::Parser::new(0).parse_all(wasm) {
+            if let wasmparser::Payload::ExportSection(s) = payload.unwrap() {
+                for e in s {
+                    out.push(e.unwrap().name.to_string());
+                }
+            }
+        }
+        out
+    }
+
+    fn call_i64(source: &str, f: &str) -> i64 {
+        let wasm = compile(source).unwrap_or_else(|e| panic!("compile failed: {e}"));
+        let mut m = WasmRuntime::new()
+            .unwrap()
+            .load(&wasm)
+            .expect("valid module");
+        m.call(f, &[]).unwrap()[0].i64().unwrap()
+    }
+
+    fn call_f64(source: &str, f: &str) -> f64 {
+        let wasm = compile(source).unwrap_or_else(|e| panic!("compile failed: {e}"));
+        let mut m = WasmRuntime::new()
+            .unwrap()
+            .load(&wasm)
+            .expect("valid module");
+        m.call(f, &[]).unwrap()[0].f64().unwrap()
+    }
+
+    fn compile_error(source: &str) -> String {
+        match compile(source) {
+            Ok(_) => panic!("expected a compile error"),
+            Err(e) => e,
+        }
+    }
+
+    #[test]
+    fn generic_function_gets_one_copy_per_type() {
+        let src = "fun id<T>(x: T) -> T {\n  return x\n}\n\
+                   fun main() -> f64 {\n  let a: i64 = id(5)\n  let b: i64 = id(a)\n  return id(2.5) + (b as f64)\n}\n";
+        assert_eq!(call_f64(src, "main"), 7.5);
+        let names = exports(&compile(src).unwrap());
+        assert!(names.contains(&"id<i64>".to_string()), "{names:?}");
+        assert!(names.contains(&"id<f64>".to_string()), "{names:?}");
+        // The generic declaration itself emits nothing.
+        assert!(!names.contains(&"id".to_string()), "{names:?}");
+    }
+
+    #[test]
+    fn unused_generic_function_emits_nothing() {
+        let src = "fun id<T>(x: T) -> T {\n  return x\n}\nfun main() -> i64 {\n  return 1\n}\n";
+        assert_eq!(exports(&compile(src).unwrap()), vec!["main".to_string()]);
+    }
+
+    #[test]
+    fn expected_type_chooses_the_type_argument() {
+        // `T` is u64 from the annotation, so the literal is a u64.
+        let src = "fun id<T>(x: T) -> T {\n  return x\n}\n\
+                   fun main() -> i64 {\n  let a: u64 = id(5)\n  return a as i64\n}\n";
+        assert_eq!(call_i64(src, "main"), 5);
+        // ... and a literal that does not fit the chosen type is an error.
+        let e = compile_error(
+            "fun id<T>(x: T) -> T {\n  return x\n}\nfun main() -> i64 {\n  let a: u8 = id(300)\n  return 0\n}\n",
+        );
+        assert!(e.contains("300"), "{e}");
+    }
+
+    #[test]
+    fn generic_record_and_function() {
+        let src = format!(
+            "{PAIR}fun mk<A, B>(a: A, b: B) -> Pair<A, B> {{\n  return Pair {{ first: a, second: b }}\n}}\n\
+             fun swap<A, B>(p: Pair<A, B>) -> Pair<B, A> {{\n  return Pair {{ first: p.second, second: p.first }}\n}}\n\
+             fun main() -> f64 {{\n  let q = swap(mk(2, 0.5))\n  let r: Pair<bool, i64> = Pair {{ first: true, second: 3 }}\n  \
+             if r.first {{\n    return q.first + (q.second as f64) + (r.second as f64)\n  }}\n  return 0.0\n}}\n"
+        );
+        assert_eq!(call_f64(&src, "main"), 5.5);
+    }
+
+    #[test]
+    fn generic_enum_construct_and_match() {
+        let src = format!(
+            "{MAYBE}fun or_else<T>(m: Maybe<T>, d: T) -> T {{\n  match m {{\n    Maybe.Just(v) => v,\n    Maybe.Nothing => d\n  }}\n}}\n\
+             fun main() -> i64 {{\n  let a: Maybe<i64> = Maybe.Just(3)\n  let b: Maybe<i64> = Maybe.Nothing\n  let c = Maybe.Just(2.5)\n  \
+             return or_else(a, 0) * 10 + or_else(b, 4) + (or_else(c, 0.0) as i64) * 100\n}}\n"
+        );
+        assert_eq!(call_i64(&src, "main"), 234);
+    }
+
+    #[test]
+    fn nested_generics_and_generic_calling_generic() {
+        let src = format!(
+            "{MAYBE}fun id<T>(x: T) -> T {{\n  return x\n}}\nfun twice<T>(x: T) -> T {{\n  return id(id(x))\n}}\n\
+             fun flat<T>(m: Maybe<Maybe<T>>, d: T) -> T {{\n  match m {{\n    Maybe.Just(inner) => match inner {{\n      Maybe.Just(v) => v,\n      Maybe.Nothing => d\n    }},\n    Maybe.Nothing => d\n  }}\n}}\n\
+             fun main() -> i64 {{\n  let inner: Maybe<i64> = Maybe.Just(30)\n  let m: Maybe<Maybe<i64>> = Maybe.Just(inner)\n  \
+             return flat(m, 0) + twice(12)\n}}\n"
+        );
+        assert_eq!(call_i64(&src, "main"), 42);
+    }
+
+    #[test]
+    fn ord_and_eq_bounds_work_on_numbers() {
+        let src = "fun mx<T: Ord>(a: T, b: T) -> T {\n  if a > b {\n    return a\n  }\n  return b\n}\n\
+                   fun same<T: Eq>(a: T, b: T) -> bool {\n  return a == b\n}\n\
+                   fun main() -> f64 {\n  if same(true, true) {\n    return (mx(3, 4) as f64) + mx(1.5, 0.5)\n  }\n  return 0.0\n}\n";
+        assert_eq!(call_f64(src, "main"), 5.5);
+    }
+
+    #[test]
+    fn strict_rejections() {
+        // An operator its bounds do not allow (the type checker, as in Rust)
+        let e = compile_error(
+            "fun mx<T>(a: T, b: T) -> T {\n  if a > b {\n    return a\n  }\n  return b\n}\n",
+        );
+        assert!(e.contains("needs the bound `T: Ord`"), "{e}");
+        // A record type does not meet `Ord`
+        let e = compile_error(&format!(
+            "{PAIR}fun mx<T: Ord>(a: T, b: T) -> T {{\n  if a > b {{\n    return a\n  }}\n  return b\n}}\n\
+             fun main() -> i64 {{\n  let p: Pair<i64, i64> = Pair {{ first: 1, second: 2 }}\n  let q = mx(p, p)\n  return 0\n}}\n"
+        ));
+        assert!(e.contains("does not meet the bound `T: Ord`"), "{e}");
+        // Arguments that disagree about `T`
+        let e = compile_error(&format!(
+            "{PAIR}fun same<T>(a: T, b: T) -> T {{\n  return a\n}}\n\
+             fun main() -> i64 {{\n  let p: Pair<i64, i64> = Pair {{ first: 1, second: 2 }}\n  let q: Pair<i64, bool> = Pair {{ first: 1, second: true }}\n  \
+             let r = same(p, q)\n  return 0\n}}\n"
+        ));
+        assert!(
+            e.contains("argument 1 of `same` has type Pair<i64, bool>"),
+            "{e}"
+        );
+        // Nothing fixes `T`
+        let e = compile_error(&format!(
+            "{MAYBE}fun main() -> i64 {{\n  let b = Maybe.Nothing\n  return 0\n}}\n"
+        ));
+        assert!(
+            e.contains("cannot infer the type arguments of `Maybe.Nothing`"),
+            "{e}"
+        );
+        let e = compile_error(&format!(
+            "{MAYBE}fun none<T>() -> Maybe<T> {{\n  return Maybe.Nothing\n}}\nfun main() -> i64 {{\n  let b = none()\n  return 0\n}}\n"
+        ));
+        assert!(
+            e.contains("cannot infer type parameter `T` of `none`"),
+            "{e}"
+        );
+        // A generic `gen` used without its type arguments, or with too many
+        let e = compile_error(&format!("{PAIR}fun f(p: Pair) -> i64 {{\n  return 0\n}}\n"));
+        assert!(e.contains("`Pair` needs its type arguments"), "{e}");
+        let e = compile_error(&format!(
+            "{MAYBE}fun f(p: Maybe<i64, i64>) -> i64 {{\n  return 0\n}}\n"
+        ));
+        assert!(e.contains("takes 1 type argument(s), found 2"), "{e}");
+    }
+
+    #[test]
+    fn unsupported_forms_are_compile_errors() {
+        let e = compile_error(
+            "gen Box<T> {\n  v: T\n}\ndocs { b }\n\
+             fun deep<T>(x: T, n: i64) -> i64 {\n  if n == 0 {\n    return 0\n  }\n  return deep(Box { v: x }, n - 1)\n}\n\
+             fun main() -> i64 {\n  return deep(1, 3)\n}\n",
+        );
+        assert!(e.contains("generic instantiation does not end"), "{e}");
+        let e = compile_error("fun f<T: Comparable>(a: T) -> T {\n  return a\n}\n");
+        assert!(e.contains("unsupported bound `Comparable`"), "{e}");
+        let e = compile_error(
+            "gen Box<T: Ord> {\n  v: T\n}\ndocs { b }\nfun main() -> i64 {\n  return 0\n}\n",
+        );
+        assert!(
+            e.contains("bounds and defaults on a `gen` are not supported"),
+            "{e}"
+        );
+    }
+}

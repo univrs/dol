@@ -3762,6 +3762,7 @@ impl TypeMapper for RustCodegen {
                 }
             }
             Type::Var(id) => format!("T{}", id),
+            Type::Param { name, .. } => name.clone(),
             Type::Any => "Box<dyn std::any::Any>".to_string(),
             Type::Unknown => "/* unknown */".to_string(),
             Type::Never => "!".to_string(),

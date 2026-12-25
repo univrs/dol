@@ -72,7 +72,8 @@
 //!   untyped float locals, float negation, and float-valued `if`
 //!   expressions produce invalid WASM
 //! - Locals use one flat map per function (no block scoping or shadowing)
-//! - No closures, tuples, generics, or method calls on local variables
+//! - No closures, tuples, or method calls on local variables (generics are
+//!   monomorphized before emission, see `generics.rs`)
 //! - Collection and `Option` methods are stubs
 //! - The heap base is fixed at 1024 and can overlap string data > 1 KB
 //!
@@ -106,6 +107,7 @@ pub mod layout;
 pub(crate) mod props;
 /// World ABI families a `permit spirit to use …` norm may name (RFC 0008 §7).
 pub use deontic::WORLD_FAMILIES;
+pub(crate) mod generics;
 pub(crate) mod rules;
 pub mod runtime;
 pub(crate) mod snapshot;

@@ -91,6 +91,18 @@ pub enum Type {
     /// Type variable (for inference)
     Var(usize),
 
+    /// A type parameter of the generic function being checked (`T` in
+    /// `fun f<T: Ord>(x: T)`). Rigid, as in Rust: it matches only itself, and
+    /// its bounds decide which operators it allows (`Eq`: `==`, `!=`; `Ord`:
+    /// those and `<`, `<=`, `>`, `>=`). At a call it is replaced by the
+    /// type the call gives it.
+    Param {
+        /// Parameter name
+        name: String,
+        /// The strongest bound (`Ord` includes `Eq`)
+        bound: ParamBound,
+    },
+
     /// Unknown type (inference placeholder)
     Unknown,
 
@@ -263,6 +275,95 @@ fn prop_hint(expected: &Type, actual: &Type) -> &'static str {
     }
 }
 
+/// What a type parameter's bounds allow. `Ord` includes `Eq`, so one value
+/// says it all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ParamBound {
+    /// No bound: the value can only be passed, returned, stored and matched
+    None,
+    /// `T: Eq`: also `==` and `!=`
+    Eq,
+    /// `T: Ord`: also `<`, `<=`, `>` and `>=`
+    Ord,
+}
+
+impl ParamBound {
+    /// The strongest of the bounds `type_param_bounds` returned.
+    pub fn of(bounds: &[String]) -> Self {
+        if bounds.iter().any(|b| b == "Ord") {
+            ParamBound::Ord
+        } else if bounds.iter().any(|b| b == "Eq") {
+            ParamBound::Eq
+        } else {
+            ParamBound::None
+        }
+    }
+
+    /// The bound's name, `None` for no bound.
+    pub fn name(self) -> Option<&'static str> {
+        match self {
+            ParamBound::None => None,
+            ParamBound::Eq => Some("Eq"),
+            ParamBound::Ord => Some("Ord"),
+        }
+    }
+}
+
+/// The bounds of a function's type parameter: `Eq`, `Ord`, or none. Any
+/// other bound, or a default type, is an error (generics, 2026-12-24).
+pub fn type_param_bounds(p: &crate::ast::TypeParam) -> Result<Vec<String>, String> {
+    if p.default.is_some() {
+        return Err(format!(
+            "type parameter `{}` of a function cannot have a default type",
+            p.name
+        ));
+    }
+    p.bounds
+        .iter()
+        .map(|b| match b {
+            TypeExpr::Named(n) if n == "Eq" || n == "Ord" => Ok(n.clone()),
+            other => Err(format!(
+                "unsupported bound `{}` on type parameter `{}`: only `Eq` and `Ord` are \
+                 supported",
+                crate::typechecker::type_expr_text(other),
+                p.name
+            )),
+        })
+        .collect()
+}
+
+/// Source-like text of a type expression, for messages.
+pub(crate) fn type_expr_text(t: &TypeExpr) -> String {
+    Type::from_type_expr(t).to_string()
+}
+
+/// Whether `ty` meets `bound` (`Eq` or `Ord`). Numbers meet both; `bool`
+/// and `string` meet `Eq`; a type parameter meets what its bounds give
+/// (`Ord` includes `Eq`). Unknown types are not reported.
+pub(crate) fn meets_bound(ty: &Type, bound: &str) -> bool {
+    match ty {
+        t if t.is_numeric() => true,
+        Type::Bool | Type::String => bound == "Eq",
+        Type::Param { bound: have, .. } => match bound {
+            "Ord" => *have == ParamBound::Ord,
+            _ => *have >= ParamBound::Eq,
+        },
+        t => t.is_indeterminate(),
+    }
+}
+
+/// The symbol of a comparison operator, for messages.
+fn comparison_symbol(op: &BinaryOp) -> &'static str {
+    match op {
+        BinaryOp::Eq => "==",
+        BinaryOp::Ne => "!=",
+        BinaryOp::Lt => "<",
+        BinaryOp::Le => "<=",
+        BinaryOp::Gt => ">",
+        _ => ">=",
+    }
+}
+
 /// Whether a logical operand is a truth value: `Bool`, `Prop`, or not yet known.
 fn is_truth(ty: &Type) -> bool {
     matches!(ty, Type::Bool | Type::Prop) || ty.is_indeterminate()
@@ -332,6 +433,7 @@ impl std::fmt::Display for Type {
                 Ok(())
             }
             Type::Var(id) => write!(f, "?{}", id),
+            Type::Param { name, .. } => write!(f, "{}", name),
             Type::Unknown => write!(f, "?"),
             Type::Any => write!(f, "Any"),
             Type::Never => write!(f, "!"),
@@ -458,6 +560,11 @@ pub struct TypeChecker {
     gradual: bool,
     /// Declared return type of the function body being checked, if any.
     return_type: Option<Type>,
+    /// Type parameters of the function being checked, with their bounds.
+    type_params: HashMap<String, Vec<String>>,
+    /// The type a `let` annotation or `return` expects of the call being
+    /// inferred, so a generic call can take its type arguments from it.
+    call_expected: Option<Type>,
 }
 
 impl Default for TypeChecker {
@@ -477,6 +584,8 @@ impl TypeChecker {
             effect_stack: Vec::new(),
             gradual: false,
             return_type: None,
+            type_params: HashMap::new(),
+            call_expected: None,
         }
     }
 
@@ -500,6 +609,14 @@ impl TypeChecker {
 
     /// Resolves a type annotation (see the `gradual` field).
     fn annotation_type(&self, ty: &TypeExpr) -> Type {
+        if let TypeExpr::Named(name) = ty {
+            if let Some(bounds) = self.type_params.get(name) {
+                return Type::Param {
+                    name: name.clone(),
+                    bound: ParamBound::of(bounds),
+                };
+            }
+        }
         if self.gradual {
             Type::primitive_or_unknown(ty)
         } else {
@@ -512,6 +629,25 @@ impl TypeChecker {
     fn operand_error(&mut self, types: &[&Type], err: TypeError) {
         if !(self.gradual && types.iter().any(|t| t.is_indeterminate())) {
             self.error(err);
+        }
+    }
+
+    /// Makes the type parameters of a generic function (`<T, U: Ord>`) the
+    /// parameters in scope for the next [`check_function`](Self::check_function).
+    /// A bound other than `Eq` or `Ord`, or a default type, is an error.
+    /// `None` clears them.
+    pub fn set_type_params(&mut self, params: Option<&crate::ast::TypeParams>) {
+        self.type_params.clear();
+        for p in params.iter().flat_map(|tp| tp.params.iter()) {
+            match type_param_bounds(p) {
+                Ok(bounds) => {
+                    self.type_params.insert(p.name.clone(), bounds);
+                }
+                Err(e) => {
+                    self.error(TypeError::new(e));
+                    self.type_params.insert(p.name.clone(), Vec::new());
+                }
+            }
         }
     }
 
@@ -669,6 +805,12 @@ impl TypeChecker {
             // Member/Field access
             Expr::Member { object, field } => {
                 let _obj_type = self.infer(object)?;
+                if let Type::Param { name, .. } = &_obj_type {
+                    self.error(TypeError::new(format!(
+                        "no field or method `{field}` on type parameter `{name}`"
+                    )));
+                    return Ok(Type::Error);
+                }
                 // For now, field access returns Unknown (structural typing TBD)
                 let _ = field;
                 Ok(Type::Unknown)
@@ -824,6 +966,11 @@ impl TypeChecker {
             Expr::Cast { expr, target_type } => {
                 // Type-check the expression being cast
                 let _expr_type = self.infer(expr)?;
+                if let Type::Param { name, .. } = &_expr_type {
+                    self.error(TypeError::new(format!(
+                        "cannot cast a value of type parameter `{name}` with `as`"
+                    )));
+                }
                 // The result type is the target type
                 Ok(Type::from_type_expr(target_type))
             }
@@ -958,12 +1105,28 @@ impl TypeChecker {
                         "cannot compare {} with {}",
                         left_type, right_type
                     )));
+                } else if let Type::Param { name, .. } = &left_type {
+                    if !meets_bound(&left_type, "Eq") {
+                        self.error(TypeError::new(format!(
+                            "`{}` on type parameter `{name}` needs the bound `{name}: Eq`",
+                            comparison_symbol(op)
+                        )));
+                    }
                 }
                 Ok(Type::Bool)
             }
 
             BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
-                if !left_type.is_numeric() || !right_type.is_numeric() {
+                if let (Type::Param { name, .. }, true) =
+                    (&left_type, self.types_compatible(&left_type, &right_type))
+                {
+                    if !meets_bound(&left_type, "Ord") {
+                        self.error(TypeError::new(format!(
+                            "`{}` on type parameter `{name}` needs the bound `{name}: Ord`",
+                            comparison_symbol(op)
+                        )));
+                    }
+                } else if !left_type.is_numeric() || !right_type.is_numeric() {
                     let err = TypeError::new(format!(
                         "comparison requires numeric types, found {} and {}",
                         left_type, right_type
@@ -1181,7 +1344,99 @@ impl TypeChecker {
     }
 
     /// Infers type for function calls.
+    /// A call to a generic function. Its type parameters take their types
+    /// from, in order: the type the call is expected to have (a `let`
+    /// annotation or the enclosing `return`), the arguments that are not
+    /// literals, and then the literal arguments (an integer literal takes a
+    /// type already chosen, else `i64`). An argument that disagrees with the
+    /// type chosen, or a type that does not meet a bound, is an error.
+    fn infer_generic_call(
+        &mut self,
+        callee: &str,
+        args: &[Expr],
+        params: &[Type],
+        return_type: &Type,
+        expected: Option<Type>,
+    ) -> Result<Type, TypeError> {
+        if args.len() != params.len() {
+            self.error(TypeError::new(format!(
+                "expected {} arguments{}, found {}",
+                params.len(),
+                callee,
+                args.len()
+            )));
+            return Ok(Type::Unknown);
+        }
+        let mut chosen: HashMap<String, Type> = HashMap::new();
+        if let (Type::Param { name, .. }, Some(exp)) = (return_type, expected) {
+            if !exp.is_indeterminate() {
+                chosen.insert(name.clone(), exp);
+            }
+        }
+        let arg_types = args
+            .iter()
+            .map(|a| self.infer(a))
+            .collect::<Result<Vec<_>, _>>()?;
+        let is_literal = |e: &Expr| int_literal(e).is_some();
+        // Non-literal arguments first, then literals.
+        let order = (0..args.len())
+            .filter(|&i| !is_literal(&args[i]))
+            .chain((0..args.len()).filter(|&i| is_literal(&args[i])));
+        for i in order {
+            let (arg, arg_type, param) = (&args[i], &arg_types[i], &params[i]);
+            let what = format!("argument {i}{callee}");
+            let param = match param {
+                Type::Param { name, .. } => match chosen.get(name) {
+                    Some(t) => t.clone(),
+                    None => {
+                        if !arg_type.is_indeterminate() {
+                            chosen.insert(name.clone(), arg_type.clone());
+                        }
+                        continue;
+                    }
+                },
+                other => other.clone(),
+            };
+            if self.int_meets_declared(arg, arg_type, &param, &what) {
+            } else if !self.types_compatible(arg_type, &param) {
+                let why = match &params[i] {
+                    Type::Param { name, .. } => format!(" (`{name}` is {param} in this call)"),
+                    _ => String::new(),
+                };
+                self.error(TypeError::new(format!(
+                    "argument {i}{callee} has type {arg_type}, expected {param}{why}"
+                )));
+            }
+        }
+        // Bounds hold for the types chosen.
+        let mut checked = Vec::new();
+        for p in params.iter().chain([return_type]) {
+            let Type::Param { name, bound } = p else {
+                continue;
+            };
+            if checked.contains(name) {
+                continue;
+            }
+            checked.push(name.clone());
+            let Some(ty) = chosen.get(name) else { continue };
+            if let Some(bound) = bound.name() {
+                if !meets_bound(ty, bound) {
+                    self.error(TypeError::new(format!(
+                        "{ty} does not meet the bound `{name}: {bound}`{callee}"
+                    )));
+                }
+            }
+        }
+        Ok(match return_type {
+            Type::Param { name, .. } => chosen.get(name).cloned().unwrap_or(Type::Unknown),
+            other => other.clone(),
+        })
+    }
+
     fn infer_call(&mut self, function: &Expr, args: &[Expr]) -> Result<Type, TypeError> {
+        // The expected type belongs to this call, not to calls in its
+        // arguments.
+        let expected = self.call_expected.take();
         // `decide(p)`: the one way from a Prop to a Bool (Lean plan L0.6),
         // unless a user binding shadows the name.
         if let Expr::Identifier(name) = function {
@@ -1212,6 +1467,25 @@ impl TypeChecker {
         };
 
         match func_type {
+            Type::Function {
+                params,
+                return_type,
+            } if params
+                .iter()
+                .chain([&*return_type])
+                .any(|t| matches!(t, Type::Param { .. })) =>
+            {
+                self.infer_generic_call(&callee, args, &params, &return_type, expected)
+            }
+            Type::Param { name, .. } => {
+                for arg in args {
+                    let _ = self.infer(arg)?;
+                }
+                self.error(TypeError::new(format!(
+                    "a value of type parameter `{name}` cannot be called or indexed"
+                )));
+                Ok(Type::Error)
+            }
             Type::Function {
                 params,
                 return_type,
@@ -1469,7 +1743,11 @@ impl TypeChecker {
                 type_ann,
                 value,
             } => {
+                if let (Some(ann), Expr::Call { .. }) = (type_ann, value) {
+                    self.call_expected = Some(self.annotation_type(ann));
+                }
                 let inferred = self.infer(value)?;
+                self.call_expected = None;
                 let ty = match type_ann {
                     Some(ann) => {
                         let declared = self.annotation_type(ann);
@@ -1543,7 +1821,11 @@ impl TypeChecker {
             }
             Stmt::Break | Stmt::Continue => {}
             Stmt::Return(Some(e)) => {
+                if let Expr::Call { .. } = e {
+                    self.call_expected = self.return_type.clone();
+                }
                 let actual = self.infer(e)?;
+                self.call_expected = None;
                 if let Some(expected) = self.return_type.clone() {
                     if self.int_meets_declared(e, &actual, &expected, "return") {
                     } else if !self.types_compatible(&actual, &expected) {

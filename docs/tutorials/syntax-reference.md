@@ -422,7 +422,41 @@ fun noop() {
 }
 ```
 
-The return type is optional. Function generics (`fun id<T>`) are not supported.
+The return type is optional.
+
+#### Generics
+
+A function or `gen` can take type parameters:
+
+```dol
+gen Pair<A, B> {
+    first: A
+    second: B
+}
+
+gen Maybe<T> {
+    type: enum { Nothing, Just(T) }
+}
+
+fun swap<A, B>(p: Pair<A, B>) -> Pair<B, A> {
+    return Pair { first: p.second, second: p.first }
+}
+
+fun max_of<T: Ord>(a: T, b: T) -> T {
+    if a > b {
+        return a
+    }
+    return b
+}
+```
+
+Type parameters are strict, as in Rust:
+
+- A value of type `T` can only be passed, returned, stored and matched. `+`, `as`, field access and calls on it are type errors.
+- A bound adds operators: `T: Eq` allows `==` and `!=`; `T: Ord` adds `<`, `<=`, `>` and `>=`. Numbers meet both bounds; `bool` and `string` meet `Eq`. No other bound is accepted yet. A function's type parameter can't have a default type.
+- A call chooses its type arguments. They come first from the type the call is expected to have (a `let` annotation, a parameter or a `return`), then from the arguments, with literals last. So `let a: u8 = id(5)` makes `T` a `u8`, and `same(2.5, true)` is an error. There is no `f::<T>()` syntax. When nothing fixes a type, compilation asks for an annotation: `let m: Maybe<i64> = Maybe.Nothing`.
+
+The WASM compiler makes one copy per list of type arguments, as Rust does. A generic function that is never called emits nothing. The copies are exported under names like `max_of<i64>`. Still unsupported: methods on a generic `gen`, generic methods, bounds on a `gen`'s parameters, and polymorphic recursion (a function calling itself with an ever larger type). Each of these is a compile error.
 
 ### `const`
 
@@ -745,8 +779,8 @@ These constructs parse in 0.8.2 but have no effect, or are dropped from the AST:
 
 - **Visibility on declarations**: `pub`, `pub(spirit)` and `pub(crate)` are accepted, but the
   AST always records `Private`. Inside a gen body, `pub fun` is the exception: it is kept.
-- **Generic parameters on `gen`, `type`, `trait`, `rule` and `system`** (`gen Box<T> { }`) are
-  skipped.
+- **Generic parameters on `rule` and `system`** are skipped. On `fun`, `gen`, `type` and
+  `trait` they are kept (see [Generics](#generics)).
 - **A `rule name { ... }` nested inside a gen body**: the body is discarded. Only the name is
   kept, as a `requires` statement.
 - **A `law` inside a gen body** is skipped. A `law` inside a `trait` is parsed.

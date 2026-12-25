@@ -1485,6 +1485,11 @@ impl WasmCompiler {
             crate::wasm::snapshot::desugar(&mut declarations, &norms.obligations, rules.prelude)?;
         let memory_pages = memory_pages + snap.extra_pages;
 
+        // Generics: one copy of each generic function and `gen` per list of
+        // type arguments the program uses. Runs after the desugarings above,
+        // so every user expression is in a function by now.
+        crate::wasm::generics::desugar(&mut declarations)?;
+
         // Register gene layouts in dependency order (parents before children)
         self.register_gene_layouts_ordered(&declarations)?;
 
