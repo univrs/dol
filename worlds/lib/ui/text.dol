@@ -1,0 +1,161 @@
+module ui.text
+
+// ui.text: bitmap text in pixels, from the public-domain 5x7 font (ui.font).
+//
+//   draw_bytes(ptr, len, x, y, scale, rgb, layer) -> i64   ASCII bytes at ptr
+//   draw_int(n, x, y, scale, rgb, layer) -> i64            a decimal integer
+//   text_width(len, scale) -> i64                          pixels for len characters
+//
+// (x, y) is the top-left corner. Each character cell is 6 x 8 font pixels
+// (5 x 7 glyph plus one pixel of spacing), drawn scale x scale screen pixels
+// per font pixel; whole-number scales keep the glyphs sharp under the host's
+// linear texture filtering. The draw functions return the x after the text.
+//
+// All glyphs live in one 384 x 192 texture: 16 columns x 6 rows of cells, and
+// 4 x 4 texels per font pixel, so the host's linear filtering rounds only a
+// quarter of a font pixel at each corner. Each glyph is a quad mesh whose
+// texture coordinates select its cell, drawn with an alpha-mask material in
+// the text colour. The atlas needs about 300 KB of static memory: compile
+// worlds that use ui.text with at least 8 memory pages.
+//
+// Strings: a DOL world cannot yet read the bytes of a string literal in WASM
+// (reported for MISSION64 G3). Once it can, draw_text(s, ...) is a wrapper
+// over draw_bytes.
+
+sex fun host_gpu_create_texture(desc_ptr: i32, desc_len: i32, handle_out_ptr: i32) -> i32
+
+const UI_ATLAS_K: i64 = 4
+const UI_ATLAS_W: i64 = 384
+const UI_ATLAS_H: i64 = 192
+
+sex var UI_ATLAS: i64 = 0
+
+// Glyph meshes, one i64 handle per code 32..126.
+fun ui_glyph_meshes() -> i64 {
+    return mem_static("ui_glyph_meshes", 760, 8)
+}
+
+// Build the atlas texture and the 95 glyph meshes, once.
+sex fun ui_text_init() {
+    let d = mem_static("ui_atlas", 294936, 8)
+    let out = mem_static("ui_atlas_out", 8, 8)
+    let code = 32
+    let cell = 0
+    let bits = 0
+    let row = 0
+    let col = 0
+    let on = 0
+    if UI_ATLAS != 0 {
+        return
+    }
+    font_init()
+    mem_store_i32(d, 1)
+    mem_store_i32(d + 4, 24 + UI_ATLAS_W * UI_ATLAS_H * 4)
+    mem_store_i32(d + 8, UI_ATLAS_W)
+    mem_store_i32(d + 12, UI_ATLAS_H)
+    mem_store_i32(d + 16, 1)
+    mem_store_i32(d + 20, 0)
+    while code <= 126 {
+        cell = code - 32
+        bits = font_glyph(code)
+        // Bits come out in order: bit (row * 5 + col) is the lowest left.
+        row = 0
+        while row < 8 {
+            col = 0
+            while col < 6 {
+                on = 0
+                if row < 7 && col < 5 {
+                    on = bits % 2
+                    bits = bits / 2
+                }
+                ui_atlas_block(d + 24, cell, row, col, on)
+                col = col + 1
+            }
+            row = row + 1
+        }
+        mem_store_i64(ui_glyph_meshes() + cell * 8, ui_mesh(0.0, 0.0, 1.0, 1.0, f64_from_i64(cell % 16 * 6) / 96.0, f64_from_i64(cell / 16 * 8) / 48.0, f64_from_i64(cell % 16 * 6 + 6) / 96.0, f64_from_i64(cell / 16 * 8 + 8) / 48.0))
+        code = code + 1
+    }
+    if host_gpu_create_texture(d, (24 + UI_ATLAS_W * UI_ATLAS_H * 4) as i32, out) != 0 {
+        UI_GPU_ERRORS = UI_GPU_ERRORS + 1
+        return
+    }
+    UI_ATLAS = mem_load_i32(out)
+}
+
+// Fill the K x K texels of one font pixel: white, opaque when on; white with
+// alpha 0 when off (so filtering never darkens an edge).
+sex fun ui_atlas_block(pixels: i64, cell: i64, row: i64, col: i64, on: i64) {
+    let y = 0
+    let x = 0
+    let px = 0
+    let v = 16777215
+    if on == 1 {
+        v = 4294967295
+    }
+    while y < UI_ATLAS_K {
+        x = 0
+        px = pixels + (((cell / 16 * 8 + row) * UI_ATLAS_K + y) * UI_ATLAS_W + (cell % 16 * 6 + col) * UI_ATLAS_K) * 4
+        while x < UI_ATLAS_K {
+            mem_store_i32(px + x * 4, v)
+            x = x + 1
+        }
+        y = y + 1
+    }
+}
+
+fun text_width(len: i64, scale: i64) -> i64 {
+    return len * 6 * scale
+}
+
+sex fun draw_bytes(ptr: i64, len: i64, x: i64, y: i64, scale: i64, rgb: i64, layer: i64) -> i64 {
+    let i = 0
+    let code = 0
+    let at = x
+    let s = f64_from_i64(scale)
+    ui_text_init()
+    let mat = ui_material(ui_rgba8(rgb), UI_ATLAS, 1)
+    while i < len {
+        code = mem_load_u8(ptr + i)
+        if code < 32 || code > 126 {
+            code = 63
+        }
+        if code != 32 {
+            ui_item(mem_load_i64(ui_glyph_meshes() + (code - 32) * 8), mat, f64_from_i64(at) + 3.0 * s, f64_from_i64(y) + 4.0 * s, 6.0 * s, 8.0 * s, layer)
+        }
+        at = at + 6 * scale
+        i = i + 1
+    }
+    return at
+}
+
+sex fun draw_int(n: i64, x: i64, y: i64, scale: i64, rgb: i64, layer: i64) -> i64 {
+    let b = mem_static("ui_digits", 24, 8)
+    let len = 0
+    let v = n
+    let i = 0
+    let t = 0
+    if v < 0 {
+        v = 0 - v
+    }
+    if v == 0 {
+        mem_store_u8(b, 48)
+        len = 1
+    }
+    while v > 0 {
+        mem_store_u8(b + len, 48 + v % 10)
+        v = v / 10
+        len = len + 1
+    }
+    if n < 0 {
+        mem_store_u8(b + len, 45)
+        len = len + 1
+    }
+    while i < len / 2 {
+        t = mem_load_u8(b + i)
+        mem_store_u8(b + i, mem_load_u8(b + len - 1 - i))
+        mem_store_u8(b + len - 1 - i, t)
+        i = i + 1
+    }
+    return draw_bytes(b, len, x, y, scale, rgb, layer)
+}

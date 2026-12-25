@@ -1,0 +1,215 @@
+module ui.frame
+
+// ui.frame: one display frame of a 2D interface, in pixels.
+//
+//   begin_frame()    read the canvas size, poll this frame's input, start an
+//                    empty render packet
+//   submit_frame()   add the camera and light, send the packet to the host
+//   frame_ticks()    how many fixed 60 Hz ticks are due this frame, from the
+//                    host clock (at most 4); a live world runs that many
+//
+// Coordinates are physical pixels with (0, 0) at the top left, the same units
+// as pointer events, so a click needs no conversion (see ui.hit). Items carry
+// a layer: higher layers draw over lower ones.
+//
+// Presentation only: nothing here is committed state, and a world never
+// decides anything from these globals except through ui.hit in frame().
+//
+// Built on world.render.v1 and world.input.v1 of the frozen world ABI
+// (worlds/abi/vudo-world-v1.toml); no new host function.
+
+sex fun host_time_monotonic_us() -> i64
+sex fun host_surface_info(out_ptr: i32, out_len: i32) -> i32
+sex fun host_input_poll(buf_ptr: i32, buf_cap: i32, result_ptr: i32, result_len: i32) -> i32
+sex fun host_gpu_submit(packet_ptr: i32, packet_len: i32) -> i32
+
+const UI_MAX_ITEMS: i64 = 2048
+const UI_MAX_CLICKS: i64 = 16
+const UI_MAX_EVENTS: i64 = 256
+
+sex var UI_W: i64 = 1280
+sex var UI_H: i64 = 720
+sex var UI_ITEMS: i64 = 0
+sex var UI_CLICKS: i64 = 0
+sex var UI_FRAME_ID: i64 = 0
+sex var UI_SUBMIT_STATUS: i64 = 0
+sex var UI_POLL_STATUS: i64 = 0
+sex var UI_CLOCK_STARTED: i64 = 0
+sex var UI_LAST_US: i64 = 0
+sex var UI_ACC: i64 = 0
+
+// Render packet: 184-byte header, then RenderItems (48 bytes), then one light.
+fun ui_packet() -> i64 {
+    return mem_static("ui_packet", 98520, 8)
+}
+
+// Clicks this frame: (x, y) pairs of i64.
+fun ui_clicks() -> i64 {
+    return mem_static("ui_clicks", 256, 8)
+}
+
+// 0xRRGGBB, as authors write colours, to the ABI's rgba8 (bytes R, G, B, A).
+fun ui_rgba8(rgb: i64) -> i64 {
+    let r = rgb / 65536 % 256
+    let g = rgb / 256 % 256
+    let b = rgb % 256
+    return 4278190080 + b * 65536 + g * 256 + r
+}
+
+sex fun ui_read_surface() {
+    let s = mem_static("ui_surface", 24, 8)
+    mem_store_i32(s, 1)
+    mem_store_i32(s + 4, 24)
+    if host_surface_info(s, 24) == 0 {
+        if mem_load_i32(s + 8) > 0 && mem_load_i32(s + 12) > 0 {
+            UI_W = mem_load_i32(s + 8)
+            UI_H = mem_load_i32(s + 12)
+        }
+    }
+}
+
+// Poll every queued event; keep the primary button's presses as clicks.
+// InputSnapshot v1: 16-byte header (event_count at 8), then 32-byte events
+// (kind u16 at 0, code u32 at 4, x i32 at 24, y i32 at 28).
+sex fun ui_poll() {
+    let cap = 16 + UI_MAX_EVENTS * 32
+    let buf = mem_static("ui_input", 8208, 8)
+    let res = mem_static("ui_input_result", 24, 8)
+    let n = 0
+    let i = 0
+    let e = 0
+    UI_CLICKS = 0
+    mem_store_i32(res, 1)
+    mem_store_i32(res + 4, 24)
+    UI_POLL_STATUS = host_input_poll(buf, cap as i32, res, 24) as i64
+    if UI_POLL_STATUS != 0 {
+        return
+    }
+    n = mem_load_i32(buf + 8)
+    if n > UI_MAX_EVENTS {
+        n = UI_MAX_EVENTS
+    }
+    while i < n {
+        e = buf + 16 + i * 32
+        if mem_load_i32(e) % 65536 == 4 && mem_load_i32(e + 4) == 0 && UI_CLICKS < UI_MAX_CLICKS {
+            mem_store_i64(ui_clicks() + UI_CLICKS * 16, mem_load_i32(e + 24))
+            mem_store_i64(ui_clicks() + UI_CLICKS * 16 + 8, mem_load_i32(e + 28))
+            UI_CLICKS = UI_CLICKS + 1
+        }
+        i = i + 1
+    }
+}
+
+sex fun begin_frame() {
+    ui_read_surface()
+    ui_poll()
+    UI_ITEMS = 0
+}
+
+// One item: a mesh with a material, its centre at (cx, cy) pixels, scaled to
+// w x h pixels, on a layer (0 at the back). Items past the cap are dropped.
+sex fun ui_item(mesh: i64, mat: i64, cx: f64, cy: f64, w: f64, h: f64, layer: i64) {
+    let p = ui_packet() + 184 + UI_ITEMS * 48
+    if UI_ITEMS >= UI_MAX_ITEMS {
+        return
+    }
+    mem_store_i32(p, mesh)
+    mem_store_i32(p + 4, mat)
+    mem_store_f32(p + 8, cx)
+    mem_store_f32(p + 12, cy)
+    mem_store_f32(p + 16, f64_from_i64(layer) * 0.01)
+    mem_store_f32(p + 20, 0.0)
+    mem_store_f32(p + 24, 0.0)
+    mem_store_f32(p + 28, 0.0)
+    mem_store_f32(p + 32, 1.0)
+    mem_store_f32(p + 36, w)
+    mem_store_f32(p + 40, h)
+    mem_store_f32(p + 44, 1.0)
+    UI_ITEMS = UI_ITEMS + 1
+}
+
+// Camera: identity view moved 12 units back; orthographic projection mapping
+// x in [0, W] and y in [0, H] (y down) onto the screen. Column-major matrices.
+sex fun ui_camera(p: i64) {
+    let k = 48
+    while k < 176 {
+        mem_store_f32(p + k, 0.0)
+        k = k + 4
+    }
+    mem_store_f32(p + 48, 1.0)
+    mem_store_f32(p + 68, 1.0)
+    mem_store_f32(p + 88, 1.0)
+    mem_store_f32(p + 104, -12.0)
+    mem_store_f32(p + 108, 1.0)
+    mem_store_f32(p + 112, 2.0 / f64_from_i64(UI_W))
+    mem_store_f32(p + 132, -2.0 / f64_from_i64(UI_H))
+    mem_store_f32(p + 152, 0.0 - 1.0 / 24.0)
+    mem_store_f32(p + 160, -1.0)
+    mem_store_f32(p + 164, 1.0)
+    mem_store_f32(p + 168, 0.0 - 1.0 / 24.0)
+    mem_store_f32(p + 172, 1.0)
+    mem_store_f32(p + 176, 1.0)
+    mem_store_i32(p + 180, 0)
+}
+
+// The headlight: white, straight into the screen, so every flat item is lit
+// the same (the host adds a fixed ambient; see DOL-064-g0-runtime.md §2).
+sex fun ui_headlight(at: i64) {
+    mem_store_i32(at, 1)
+    mem_store_i32(at + 4, 4294967295)
+    mem_store_f32(at + 8, 0.0)
+    mem_store_f32(at + 12, 0.0)
+    mem_store_f32(at + 16, -1.0)
+    mem_store_f32(at + 20, 1.0)
+    mem_store_f32(at + 24, 0.0)
+    mem_store_i32(at + 28, 0)
+}
+
+sex fun submit_frame() {
+    let p = ui_packet()
+    let size = 184 + UI_ITEMS * 48 + 32
+    UI_FRAME_ID = UI_FRAME_ID + 1
+    mem_store_i32(p, 1)
+    mem_store_i32(p + 4, size)
+    mem_store_i32(p + 8, UI_ITEMS)
+    mem_store_i32(p + 12, 1)
+    mem_store_i64(p + 16, UI_FRAME_ID)
+    mem_store_i64(p + 24, 0)
+    mem_store_i64(p + 32, 0)
+    mem_store_i64(p + 40, 0)
+    ui_camera(p)
+    ui_headlight(p + 184 + UI_ITEMS * 48)
+    UI_SUBMIT_STATUS = host_gpu_submit(p as i32, size as i32) as i64
+}
+
+// Ticks due this frame at a fixed 60 Hz, from host_time_monotonic_us. The
+// first frame starts the clock and runs none; a stall of more than 250 ms
+// counts as 250 ms, and at most 4 ticks run in one frame, so a slow host
+// slows the world down instead of freezing it. The clock is presentation:
+// which tick an action lands on is decided by when it is applied, and a
+// replay drives tick() directly.
+sex fun frame_ticks() -> i64 {
+    let now = host_time_monotonic_us()
+    let dt = 0
+    let n = 0
+    if now < 0 {
+        return 0
+    }
+    if UI_CLOCK_STARTED == 1 {
+        dt = now - UI_LAST_US
+    }
+    UI_CLOCK_STARTED = 1
+    UI_LAST_US = now
+    if dt > 250000 {
+        dt = 250000
+    }
+    UI_ACC = UI_ACC + dt * 60
+    while UI_ACC >= 1000000 {
+        UI_ACC = UI_ACC - 1000000
+        n = n + 1
+    }
+    if n > 4 {
+        n = 4
+    }
+    return n
+}

@@ -1,0 +1,26 @@
+module ui.hit
+
+// ui.hit: did a click this frame land in a rectangle?
+//
+//   hit_rect(x, y, w, h) -> i64    1 if a primary-button press this frame lies
+//                                  in [x, x + w) x [y, y + h), else 0
+//
+// Clicks are the presses begin_frame (ui.frame) polled, in the same physical
+// pixels as layout. A hit only asks for an action: the world turns it into a
+// request that its next tick applies through its norms, so the guard is at the
+// transition, never at the button (MISSION64 §3).
+
+fun hit_rect(x: i64, y: i64, w: i64, h: i64) -> i64 {
+    let i = 0
+    let cx = 0
+    let cy = 0
+    while i < UI_CLICKS {
+        cx = mem_load_i64(ui_clicks() + i * 16)
+        cy = mem_load_i64(ui_clicks() + i * 16 + 8)
+        if cx >= x && cx < x + w && cy >= y && cy < y + h {
+            return 1
+        }
+        i = i + 1
+    }
+    return 0
+}
