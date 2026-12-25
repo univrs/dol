@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | Proposed (MISSION64 freeze exception; needs maintainer approval) |
+| **Status** | Accepted 2026-12-24 (Amir); implemented in the export-surface PR |
 | **Date** | 2026-12-24 |
 | **Deciders** | Amir (maintainer) |
 | **Supersedes** | N/A |

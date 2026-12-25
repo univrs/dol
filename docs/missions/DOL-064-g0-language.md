@@ -20,9 +20,9 @@ cargo test --features cli,serde,wasm,vudo --test mission64_g0
 | Labels | string literals, passed to host imports | Yes as a pointer; reading their bytes in DOL is not (ADR-016) | `string_length_and_bytes` (ignored) |
 | Completed count, eligibility | `fun` over the flags; `for` over a local `Vec<bool>` or a range | Yes | `loops_over_a_local_vec_and_a_range` |
 | Toggle and Publish events | `action` + `role` + `norm` (RFC 0008) | Yes; refusals are VCIL events | `wasm_execution::deontic_norms`, commons world |
-| Publication guard at the transition boundary (L3–L5) | a `prohibit` norm on `publish` | The wrapper enforces it, but the unguarded body is exported (ADR-014) | `baseline_exports_the_unguarded_action_body` |
+| Publication guard at the transition boundary (L3–L5) | a `prohibit` norm on `publish` | Yes: the wrapper enforces it, and since ADR-014 the body is not exported | `generated_internals_are_not_exported` |
 | Laws L1–L6 as executable checks | `rule … holds { }` (RFC 0007), checked after each committed tick | Yes | `rules_run` |
-| No duplicate publication (L6) | a `bool` set once inside the guarded action | Yes, once ADR-014 lands | — |
+| No duplicate publication (L6) | a `bool` set once inside the guarded action | Yes | `generated_internals_are_not_exported` |
 | Durable state (G4) | `restored()` hook → snapshot/restore (RFC 0009) | Yes | `wasm_execution::world_snapshot` |
 | Drawing and input (G3) | bodiless `sex fun host_gpu_*`, `host_input_poll` (world ABI v1) | Yes | `wasm_host_abi`, `worlds_abi_source` |
 | Reusable `ui` library | `use ui.text.{ … }` | Not resolved (ADR-015) | `use_imports_resolve_from_the_entry_directory` (ignored) |
@@ -40,7 +40,7 @@ Each has a minimal reproduction, alternatives, a compatibility assessment, a bou
 
 | ADR | Exception | Blocks | Kind |
 | --- | --- | --- | --- |
-| [ADR-014](../ADRs/ADR-014-wasm-export-surface.md) | Generated internals (`dol_action_body_*`, sanctions, obligation and snapshot helpers) are exported; a direct call skips the publish guard | G1 L4/L5 | export surface: contract change, needs approval |
+| [ADR-014](../ADRs/ADR-014-wasm-export-surface.md) | Generated internals (`dol_action_body_*`, sanctions, obligation and snapshot helpers) are exported; a direct call skips the publish guard | G1 L4/L5 | export surface: accepted and implemented |
 | [ADR-015](../ADRs/ADR-015-wasm-use-resolution.md) | `use` is not resolved in the WASM path | G3 (the `ui` library) | lowering repair |
 | [ADR-016](../ADRs/ADR-016-wasm-string-bytes.md) | A string's bytes cannot be read (`str_len`, `str_byte`) | G3 labels (a workaround exists) | additive built-ins, needs approval |
 
