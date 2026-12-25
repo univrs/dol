@@ -1,0 +1,53 @@
+// Plays worlds/apps/checklist.dol in the VUDO browser player and reads the
+// world's own queries after each click. Test-only instrumentation: the page's
+// WebAssembly.instantiate is wrapped to keep the instance; the world is not changed.
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)('playwright');
+const [port, out] = process.argv.slice(2);
+const b = await chromium.launch({ args: ['--disable-features=WebGPU', '--enable-unsafe-swiftshader'] });
+const p = await b.newPage({ viewport: { width: 1000, height: 900 }, deviceScaleFactor: 1 });
+const logs = [];
+p.on('console', m => logs.push(m.type() + ': ' + m.text()));
+p.on('pageerror', e => logs.push('pageerror: ' + e.message));
+await p.addInitScript(() => {
+  const keep = r => { const i = r.instance || r; if (i.exports && i.exports.toggle) window.__w = i; return r; };
+  const a = WebAssembly.instantiate, s = WebAssembly.instantiateStreaming;
+  WebAssembly.instantiate = (...x) => a.apply(WebAssembly, x).then(keep);
+  if (s) WebAssembly.instantiateStreaming = (...x) => s.apply(WebAssembly, x).then(keep);
+});
+await p.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'load' });
+await p.waitForTimeout(5000);
+const read = () => p.evaluate(() => {
+  const e = window.__w.exports, n = v => Number(v);
+  const log = new DataView(e.memory.buffer, e.input_log_ptr(), e.input_log_len());
+  const recs = log.getUint32(8, true), kinds = {};
+  for (let i = 0; i < recs; i++) { const k = log.getUint16(48 + 32 * i + 8, true); if (k & 0x8000) kinds['0x' + k.toString(16)] = (kinds['0x' + k.toString(16)] || 0) + 1; }
+  const rules = Object.keys(e).filter(k => k.startsWith('dol_rule.')).filter(k => e[k]() !== 1);
+  return { tick: n(e.world_tick()), done: [0, 1, 2, 3].map(i => n(e.item_done(BigInt(i)))), done_count: n(e.done_count()),
+           published: n(e.published()), publications: n(e.publication_count()), events: kinds, rules_failing: rules };
+});
+const v = await p.$('#view'); const r = await v.boundingBox();
+const dims = await v.evaluate(c => [c.width, c.height]);
+const sx = r.width / dims[0], sy = r.height / dims[1];
+const click = async (x, y, label) => {
+  await p.mouse.click(r.x + x * sx, r.y + y * sy);
+  await p.waitForTimeout(600);
+  const s = await read(); steps.push({ click: label, ...s }); return s;
+};
+const steps = [{ click: 'none (loaded)', ...(await read()) }];
+await v.screenshot({ path: out + '-0-start.png' });
+const row = i => [240, 80 + 60 * i + 24], pub = [140, 368];
+await click(...pub, 'Publish while empty');
+for (let i = 0; i < 4; i++) await click(...row(i), `row ${i}`);
+await click(...row(1), 'row 1 again (uncheck)');
+await v.screenshot({ path: out + '-1-three-done.png' });
+await click(...pub, 'Publish with 3 of 4');
+await click(...row(1), 'row 1 (recheck)');
+await click(...pub, 'Publish with 4 of 4');
+await v.screenshot({ path: out + '-2-published.png' });
+await click(...row(0), 'row 0 after publication');
+await click(...pub, 'Publish again');
+await v.screenshot({ path: out + '-3-final.png' });
+console.log(JSON.stringify({ canvas: { css: [r.width, r.height], px: dims }, steps }, null, 1));
+console.log(logs.filter(l => !/favicon/.test(l)).slice(0, 15).join('\n'));
+await b.close();
