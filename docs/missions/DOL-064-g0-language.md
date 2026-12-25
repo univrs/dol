@@ -17,7 +17,7 @@ cargo test --features cli,serde,wasm,vudo --test mission64_g0
 | --- | --- | --- | --- |
 | Item completion flags, publication status, schema version | `sex var` of `bool` / `i64` | Yes | `wasm_execution::static_region`, commons world |
 | Four items with stable identities | four scalar `sex var`s, or an `i64` bitmask | Yes; a global `Vec` with an initializer is not supported | `gaps_at_the_baseline_are_compile_errors` |
-| Labels | string literals, passed to host imports | Yes as a pointer; reading their bytes in DOL is not (ADR-016) | `string_length_and_bytes` (ignored) |
+| Labels | string literals, passed to host imports | Yes: `str_len` and `str_byte` read their bytes (ADR-016) | `string_length_and_bytes`, `wasm_execution::string_bytes` |
 | Completed count, eligibility | `fun` over the flags; `for` over a local `Vec<bool>` or a range | Yes | `loops_over_a_local_vec_and_a_range` |
 | Toggle and Publish events | `action` + `role` + `norm` (RFC 0008) | Yes; refusals are VCIL events | `wasm_execution::deontic_norms`, commons world |
 | Publication guard at the transition boundary (L3–L5) | a `prohibit` norm on `publish` | Yes: the wrapper enforces it, and since ADR-014 the body is not exported | `generated_internals_are_not_exported` |
@@ -42,7 +42,7 @@ Each has a minimal reproduction, alternatives, a compatibility assessment, a bou
 | --- | --- | --- | --- |
 | [ADR-014](../ADRs/ADR-014-wasm-export-surface.md) | Generated internals (`dol_action_body_*`, sanctions, obligation and snapshot helpers) are exported; a direct call skips the publish guard | G1 L4/L5 | export surface: accepted and implemented |
 | [ADR-015](../ADRs/ADR-015-wasm-use-resolution.md) | `use` is not resolved in the WASM path | G3 (the `ui` library) | lowering repair: accepted and implemented |
-| [ADR-016](../ADRs/ADR-016-wasm-string-bytes.md) | A string's bytes cannot be read (`str_len`, `str_byte`) | G3 labels (a workaround exists) | additive built-ins, needs approval |
+| [ADR-016](../ADRs/ADR-016-wasm-string-bytes.md) | A string's bytes cannot be read (`str_len`, `str_byte`) | G3 labels (a workaround exists) | additive built-ins: accepted and implemented |
 
 ## 5. G0 status (language half)
 
