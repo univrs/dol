@@ -1,0 +1,476 @@
+//! MISSION64 (DOL-064) G3: the reusable `ui` library in `worlds/lib/ui/`
+//! (ui.frame, ui.box, ui.text, ui.hit, and the generated ui.font).
+//!
+//! Each test compiles a small world together with the library and runs it in
+//! a stub host that records every world.render.v1 call. Until the WASM
+//! compiler resolves `use` (DOL-064 G0, language side), the library files are
+//! joined in front of the world here, without their `module` lines.
+
+#![cfg(feature = "wasm")]
+
+use metadol::parse_dol_file;
+use metadol::wasm::WasmCompiler;
+use wasmtime::{Caller, Config, Engine, Instance, Linker, Module, Store};
+
+const LIB: [&str; 5] = [
+    include_str!("../worlds/lib/ui/font.dol"),
+    include_str!("../worlds/lib/ui/frame.dol"),
+    include_str!("../worlds/lib/ui/box.dol"),
+    include_str!("../worlds/lib/ui/text.dol"),
+    include_str!("../worlds/lib/ui/hit.dol"),
+];
+
+/// The frozen ABI functions the library may import, and nothing else.
+const ALLOWED: [&str; 7] = [
+    "host_time_monotonic_us",
+    "host_surface_info",
+    "host_input_poll",
+    "host_gpu_create_mesh",
+    "host_gpu_create_texture",
+    "host_gpu_create_material",
+    "host_gpu_submit",
+];
+
+/// A world whose frame() runs `body` between begin_frame and submit_frame.
+fn world(body: &str) -> String {
+    let lib: String = LIB
+        .iter()
+        .flat_map(|f| f.lines())
+        .filter(|l| !l.starts_with("module "))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    format!(
+        "{lib}\nsex var TICK: i64 = 0\nsex fun init() -> i32 {{\n    return 0\n}}\n\
+         sex fun tick() -> i32 {{\n    TICK = TICK + 1\n    return 0\n}}\n\
+         sex fun frame() -> i32 {{\n    begin_frame()\n{body}\n    submit_frame()\n    return 0\n}}\n\
+         sex fun world_tick() -> i64 {{\n    return TICK\n}}\n"
+    )
+}
+
+fn compile(src: &str) -> Vec<u8> {
+    let file = parse_dol_file(src).expect("parses");
+    let mut c = WasmCompiler::new().with_memory_pages(8);
+    let wasm = c.compile_file(&file).expect("compiles");
+    assert!(c.ast_fallbacks().is_empty(), "{:?}", c.ast_fallbacks());
+    wasm
+}
+
+#[derive(Default)]
+struct Host {
+    /// Signed screen-space area of each mesh's triangles after the y-down
+    /// projection; positive = counter-clockwise, the hosts' front face.
+    windings: Vec<f32>,
+    /// Microseconds host_time_monotonic_us returns next; each call adds step_us.
+    now_us: i64,
+    step_us: i64,
+    /// (kind, button code, x, y) events handed out on the next poll.
+    events: Vec<(u16, u32, i32, i32)>,
+    meshes: usize,
+    textures: Vec<Vec<u8>>,
+    /// (texture, rgba8, alpha mode) of each created material.
+    materials: Vec<(u32, u32, u8)>,
+    packets: Vec<Vec<u8>>,
+    next: u32,
+}
+
+fn bytes(c: &mut Caller<'_, Host>, ptr: i32, len: i32) -> Vec<u8> {
+    let mem = c.get_export("memory").unwrap().into_memory().unwrap();
+    mem.data(&*c)[ptr as usize..(ptr + len) as usize].to_vec()
+}
+
+fn put_u32(c: &mut Caller<'_, Host>, at: i32, v: u32) {
+    let mem = c.get_export("memory").unwrap().into_memory().unwrap();
+    mem.data_mut(&mut *c)[at as usize..at as usize + 4].copy_from_slice(&v.to_le_bytes());
+}
+
+fn handle(c: &mut Caller<'_, Host>, out: i32) -> i32 {
+    c.data_mut().next += 1;
+    let h = c.data().next;
+    put_u32(c, out, h);
+    0
+}
+
+fn run(src: &str, events: Vec<(u16, u32, i32, i32)>, frames: usize) -> Host {
+    run_clocked(src, events, frames, 0)
+}
+
+fn run_clocked(src: &str, events: Vec<(u16, u32, i32, i32)>, frames: usize, step_us: i64) -> Host {
+    run_metered(src, events, frames, step_us).0
+}
+
+/// Also returns the fuel each frame() call used.
+fn run_metered(
+    src: &str,
+    events: Vec<(u16, u32, i32, i32)>,
+    frames: usize,
+    step_us: i64,
+) -> (Host, Vec<u64>) {
+    let mut config = Config::new();
+    config.consume_fuel(true);
+    let engine = Engine::new(&config).unwrap();
+    let module = Module::new(&engine, compile(src)).expect("valid module");
+    for i in module.imports() {
+        assert_eq!(i.module(), "vudo_world_v1");
+        assert!(ALLOWED.contains(&i.name()), "imports {}", i.name());
+    }
+    let mut linker = Linker::new(&engine);
+    let w = "vudo_world_v1";
+    linker
+        .func_wrap(
+            w,
+            "host_surface_info",
+            |mut c: Caller<'_, Host>, p: i32, _l: i32| {
+                put_u32(&mut c, p + 8, 800);
+                put_u32(&mut c, p + 12, 600);
+                0
+            },
+        )
+        .unwrap();
+    linker
+        .func_wrap(
+            w,
+            "host_time_monotonic_us",
+            |mut c: Caller<'_, Host>| -> i64 {
+                let now = c.data().now_us;
+                c.data_mut().now_us += c.data().step_us;
+                now
+            },
+        )
+        .unwrap();
+    linker
+        .func_wrap(
+            w,
+            "host_input_poll",
+            |mut c: Caller<'_, Host>, bp: i32, _bc: i32, _rp: i32, _rl: i32| {
+                let ev = std::mem::take(&mut c.data_mut().events);
+                put_u32(&mut c, bp + 8, ev.len() as u32);
+                for (i, (kind, code, x, y)) in ev.iter().enumerate() {
+                    let e = bp + 16 + 32 * i as i32;
+                    put_u32(&mut c, e, u32::from(*kind));
+                    put_u32(&mut c, e + 4, *code);
+                    put_u32(&mut c, e + 24, *x as u32);
+                    put_u32(&mut c, e + 28, *y as u32);
+                }
+                0
+            },
+        )
+        .unwrap();
+    linker
+        .func_wrap(
+            w,
+            "host_gpu_create_mesh",
+            |mut c: Caller<'_, Host>, p: i32, l: i32, o: i32| {
+                let b = bytes(&mut c, p, l);
+                let (nv, ni) = (u32_at(&b, 12) as usize, u32_at(&b, 16) as usize);
+                let at = |v: usize| (f32_at(&b, 24 + 32 * v), -f32_at(&b, 28 + 32 * v));
+                for t in 0..ni / 3 {
+                    let ix: Vec<usize> = (0..3)
+                        .map(|k| u32_at(&b, 24 + 32 * nv + 4 * (3 * t + k)) as usize)
+                        .collect();
+                    let (a, b2, c2) = (at(ix[0]), at(ix[1]), at(ix[2]));
+                    let area = (b2.0 - a.0) * (c2.1 - a.1) - (c2.0 - a.0) * (b2.1 - a.1);
+                    c.data_mut().windings.push(area);
+                }
+                c.data_mut().meshes += 1;
+                handle(&mut c, o)
+            },
+        )
+        .unwrap();
+    linker
+        .func_wrap(
+            w,
+            "host_gpu_create_texture",
+            |mut c: Caller<'_, Host>, p: i32, l: i32, o: i32| {
+                let b = bytes(&mut c, p, l);
+                c.data_mut().textures.push(b);
+                handle(&mut c, o)
+            },
+        )
+        .unwrap();
+    linker
+        .func_wrap(
+            w,
+            "host_gpu_create_material",
+            |mut c: Caller<'_, Host>, p: i32, l: i32, o: i32| {
+                let b = bytes(&mut c, p, l);
+                let tex = u32::from_le_bytes(b[8..12].try_into().unwrap());
+                let rgba = u32::from_le_bytes(b[12..16].try_into().unwrap());
+                c.data_mut().materials.push((tex, rgba, b[18]));
+                handle(&mut c, o)
+            },
+        )
+        .unwrap();
+    linker
+        .func_wrap(
+            w,
+            "host_gpu_submit",
+            |mut c: Caller<'_, Host>, p: i32, l: i32| {
+                let b = bytes(&mut c, p, l);
+                c.data_mut().packets.push(b);
+                0
+            },
+        )
+        .unwrap();
+    let mut store = Store::new(
+        &engine,
+        Host {
+            events,
+            step_us,
+            ..Host::default()
+        },
+    );
+    store.set_fuel(u64::MAX).unwrap();
+    let inst: Instance = linker.instantiate(&mut store, &module).expect("links");
+    let init = inst.get_typed_func::<(), i32>(&mut store, "init").unwrap();
+    assert_eq!(init.call(&mut store, ()).unwrap(), 0);
+    let frame = inst.get_typed_func::<(), i32>(&mut store, "frame").unwrap();
+    let mut used = vec![];
+    for _ in 0..frames {
+        let before = store.get_fuel().unwrap();
+        assert_eq!(frame.call(&mut store, ()).unwrap(), 0);
+        used.push(before - store.get_fuel().unwrap());
+    }
+    (store.into_data(), used)
+}
+
+fn u32_at(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
+}
+
+fn f32_at(b: &[u8], at: usize) -> f32 {
+    f32::from_le_bytes(b[at..at + 4].try_into().unwrap())
+}
+
+/// (mesh, material, centre x, centre y, layer z, width, height) of each item.
+fn items(packet: &[u8]) -> Vec<(u32, u32, f32, f32, f32, f32, f32)> {
+    (0..u32_at(packet, 8) as usize)
+        .map(|i| {
+            let o = 184 + 48 * i;
+            (
+                u32_at(packet, o),
+                u32_at(packet, o + 4),
+                f32_at(packet, o + 8),
+                f32_at(packet, o + 12),
+                f32_at(packet, o + 16),
+                f32_at(packet, o + 36),
+                f32_at(packet, o + 40),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn an_empty_frame_is_one_well_formed_packet_with_the_pixel_camera_and_headlight() {
+    let h = run(&world(""), vec![], 1);
+    assert_eq!(h.packets.len(), 1);
+    let p = &h.packets[0];
+    assert_eq!(p.len(), 184 + 32, "header and one light, no items");
+    assert_eq!(
+        u32_at(p, 4) as usize,
+        p.len(),
+        "Header.size is the packet length"
+    );
+    assert_eq!((u32_at(p, 8), u32_at(p, 12)), (0, 1), "no items, one light");
+    // x in [0, 800] and y in [0, 600] (down) map onto [-1, 1] x [1, -1]
+    assert_eq!(
+        (f32_at(p, 112), f32_at(p, 132)),
+        (2.0 / 800.0, -2.0 / 600.0)
+    );
+    assert_eq!((f32_at(p, 160), f32_at(p, 164)), (-1.0, 1.0));
+    // the headlight: directional, white, straight into the screen
+    assert_eq!((u32_at(p, 184), u32_at(p, 188)), (1, 0xffff_ffff));
+    assert_eq!(
+        (f32_at(p, 192), f32_at(p, 196), f32_at(p, 200)),
+        (0.0, 0.0, -1.0)
+    );
+}
+
+#[test]
+fn a_panel_is_four_edges_and_a_fill_at_pixel_positions_in_rgba8() {
+    let h = run(
+        &world("    panel(20, 20, 300, 120, 0x20242c, 0xc9b37e, 2, 0)"),
+        vec![],
+        1,
+    );
+    let it = items(&h.packets[0]);
+    assert_eq!(it.len(), 5);
+    let geo: Vec<_> = it.iter().map(|i| (i.2, i.3, i.5, i.6)).collect();
+    assert_eq!(
+        geo,
+        vec![
+            (170.0, 21.0, 300.0, 2.0),
+            (170.0, 139.0, 300.0, 2.0),
+            (21.0, 80.0, 2.0, 116.0),
+            (319.0, 80.0, 2.0, 116.0),
+            (170.0, 80.0, 296.0, 116.0),
+        ]
+    );
+    // colours are bytes R, G, B, A: 0xRRGGBB 0xc9b37e is rgba8 0xff7eb3c9
+    assert_eq!(h.materials, vec![(0, 0xff7e_b3c9, 0), (0, 0xff2c_2420, 0)]);
+    assert_eq!(h.meshes, 1, "every box is the one unit quad");
+}
+
+#[test]
+fn text_is_one_masked_glyph_per_character_on_one_atlas() {
+    let h = run(
+        &world("    let x = draw_int(-305, 40, 40, 3, 0xf3ecd8, 1)"),
+        vec![],
+        1,
+    );
+    let it = items(&h.packets[0]);
+    assert_eq!(it.len(), 4, "-305 is four glyphs");
+    for (k, i) in it.iter().enumerate() {
+        assert_eq!((i.2, i.3), (40.0 + 18.0 * k as f32 + 9.0, 52.0), "cell {k}");
+        assert_eq!((i.5, i.6), (18.0, 24.0), "6 x 8 cell at scale 3");
+        assert!(i.4 > 0.0, "layer 1 is in front of layer 0");
+    }
+    assert_eq!(h.textures.len(), 1, "one atlas");
+    assert_eq!(h.meshes, 95, "a mesh per printable ASCII glyph");
+    let atlas_handle = h.meshes as u32 + 1;
+    assert_eq!(
+        h.materials,
+        vec![(atlas_handle, 0xffd8_ecf3, 1)],
+        "alpha mask in the text colour"
+    );
+}
+
+#[test]
+fn the_atlas_holds_the_public_domain_5x7_glyphs() {
+    let h = run(
+        &world("    let x = draw_int(4, 0, 0, 1, 0xffffff, 1)"),
+        vec![],
+        1,
+    );
+    let t = &h.textures[0];
+    // 4 x 4 texels per font pixel, so the host's linear filtering only rounds
+    // a quarter of a font pixel at each corner.
+    assert_eq!((u32_at(t, 8), u32_at(t, 12), u32_at(t, 16)), (384, 192, 1));
+    assert_eq!(t.len(), 24 + 384 * 192 * 4);
+    let cell = (b'4' - 32) as usize;
+    let on = |r: usize, c: usize| {
+        t[24 + (((cell / 16) * 32 + r) * 384 + (cell % 16) * 24 + c) * 4 + 3] == 255
+    };
+    let rows: Vec<String> = (0..8)
+        .map(|r| {
+            (0..6)
+                .map(|c| if on(r * 4, c * 4) { '#' } else { '.' })
+                .collect()
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        ["..#...", ".##...", "#.#...", "####..", "..#...", "..#...", "......", "......"]
+    );
+    // every texel of a font pixel agrees
+    for r in 0..32 {
+        for c in 0..24 {
+            assert_eq!(on(r, c), on(r / 4 * 4, c / 4 * 4), "texel ({r}, {c})");
+        }
+    }
+}
+
+const BUTTON: &str =
+    "    if hit_rect(20, 20, 300, 120) == 1 {\n        quad(0, 0, 1, 1, 0xffffff, 0)\n    }";
+
+#[test]
+fn a_primary_press_inside_the_rectangle_is_a_hit() {
+    let h = run(&world(BUTTON), vec![(4, 0, 100, 60)], 1);
+    assert_eq!(items(&h.packets[0]).len(), 1);
+}
+
+#[test]
+fn other_events_and_presses_outside_or_on_the_far_edge_are_not_hits() {
+    for ev in [
+        vec![],
+        vec![(4, 2, 100, 60)],                  // secondary button
+        vec![(3, 0, 100, 60), (5, 0, 100, 60)], // move, release
+        vec![(4, 0, 320, 60)],                  // x == x + w: outside, the rectangle is [x, x + w)
+        vec![(4, 0, 100, 140)],                 // y == y + h
+        vec![(4, 0, 19, 60)],
+    ] {
+        let h = run(&world(BUTTON), ev.clone(), 1);
+        assert_eq!(items(&h.packets[0]).len(), 0, "{ev:?}");
+    }
+}
+
+#[test]
+fn a_click_counts_in_its_own_frame_only() {
+    let h = run(&world(BUTTON), vec![(4, 0, 100, 60)], 2);
+    assert_eq!(items(&h.packets[0]).len(), 1);
+    assert_eq!(items(&h.packets[1]).len(), 0);
+}
+
+#[test]
+fn later_frames_create_no_gpu_resources() {
+    let body = "    panel(20, 20, 300, 120, 0x20242c, 0xc9b37e, 2, 0)\n    let x = draw_int(42, 40, 40, 3, 0xf3ecd8, 1)";
+    let one = run(&world(body), vec![], 1);
+    let three = run(&world(body), vec![], 3);
+    assert_eq!(three.packets.len(), 3);
+    assert_eq!(
+        (three.meshes, three.textures.len(), three.materials.len()),
+        (one.meshes, one.textures.len(), one.materials.len())
+    );
+    assert_eq!(
+        items(&three.packets[2]),
+        items(&one.packets[0]),
+        "the same frame draws the same items"
+    );
+}
+
+#[test]
+fn the_font_module_is_generated_and_complete() {
+    let font = LIB[0];
+    assert!(font.contains("GENERATED by worlds/lib/ui/gen-font.mjs"));
+    assert!(font.contains("Public domain"));
+    assert_eq!(font.matches("    mem_store_i64(t + ").count(), 95);
+}
+
+#[test]
+fn every_triangle_faces_the_camera_after_the_y_down_projection() {
+    // The hosts cull back faces (counter-clockwise is front), and the pixel
+    // projection flips y, so the meshes are wound clockwise in y-down space.
+    let h = run(&world("    panel(20, 20, 300, 120, 0x20242c, 0xc9b37e, 2, 0)\n    let x = draw_int(42, 40, 40, 3, 0xf3ecd8, 1)"), vec![], 1);
+    assert_eq!(h.windings.len(), 2 * 96, "two triangles per mesh");
+    assert!(
+        h.windings.iter().all(|a| *a > 0.0),
+        "{:?}",
+        h.windings.iter().filter(|a| **a <= 0.0).count()
+    );
+}
+
+/// A world that runs frame_ticks() ticks per frame and draws its tick count.
+const CLOCKED: &str = "    let n = frame_ticks()\n    let i = 0\n    while i < n {\n        TICK = TICK + 1\n        i = i + 1\n    }\n    let x = draw_int(TICK, 0, 0, 1, 0xffffff, 1)";
+
+fn ticks_drawn(h: &Host) -> Vec<usize> {
+    h.packets.iter().map(|p| items(p).len()).collect()
+}
+
+#[test]
+fn frame_ticks_runs_60_ticks_per_second_of_host_clock() {
+    // 50 ms per frame: 3 ticks a frame at 60 Hz, none on the first frame
+    // (it only starts the clock). TICK is drawn, so its digit count shows it.
+    let h = run_clocked(&world(CLOCKED), vec![], 5, 50_000);
+    assert_eq!(ticks_drawn(&h), vec![1, 1, 1, 1, 2], "0, 3, 6, 9, 12");
+}
+
+#[test]
+fn frame_ticks_never_runs_more_than_four_ticks_in_one_frame() {
+    // A one-second stall must not run 60 ticks at once.
+    let h = run_clocked(&world(CLOCKED), vec![], 3, 1_000_000);
+    assert_eq!(
+        ticks_drawn(&h),
+        vec![1, 1, 1],
+        "0, 4, 8: at most four per frame"
+    );
+}
+
+#[test]
+fn building_the_atlas_and_drawing_stay_well_inside_the_fuel_budget() {
+    // Spirits run with fuel 50_000_000 (manifest [resources]); the first
+    // frame builds the atlas and 96 meshes, later frames only draw.
+    let body = "    panel(20, 20, 300, 120, 0x20242c, 0xc9b37e, 2, 0)\n    let x = draw_int(1234567890, 40, 40, 3, 0xf3ecd8, 1)";
+    let (_, used) = run_metered(&world(body), vec![], 2, 0);
+    eprintln!("fuel per frame: {used:?}");
+    assert!(used[0] < 5_000_000, "first frame {}", used[0]);
+    assert!(used[1] < 200_000, "later frame {}", used[1]);
+}
