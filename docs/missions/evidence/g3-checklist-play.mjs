@@ -1,6 +1,7 @@
 // MISSION64 G3: plays worlds/apps/checklist.dol in the VUDO browser player and reads the
 // world's own queries after each click. Test-only instrumentation: the page's
-// WebAssembly.instantiate is wrapped to keep the instance; the world is not changed.
+// WebAssembly.instantiate is wrapped to keep the instance and the log records the
+// player drains (RFC 0010 §3.2); the world is not changed.
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const [port, out] = process.argv.slice(2);
@@ -10,7 +11,21 @@ const logs = [];
 p.on('console', m => logs.push(m.type() + ': ' + m.text()));
 p.on('pageerror', e => logs.push('pageerror: ' + e.message));
 await p.addInitScript(() => {
-  const keep = r => { const i = r.instance || r; if (i.exports && i.exports.toggle) window.__w = i; return r; };
+  // The player drains the world's log after every call, so the window alone holds
+  // only the latest records: keep each drained batch, and read drained + window.
+  window.__drained = [];
+  const wrap = i => {
+    const e = i.exports;
+    if (!e || !e.toggle) return i;
+    const x = Object.assign({}, e);
+    if (e.input_log_drain) x.input_log_drain = n => {
+      window.__drained.push(new Uint8Array(e.memory.buffer, e.input_log_ptr() + 48, 32 * n).slice());
+      return e.input_log_drain(n);
+    };
+    window.__w = { exports: x };
+    return window.__w;
+  };
+  const keep = r => r.instance ? { module: r.module, instance: wrap(r.instance) } : wrap(r);
   const a = WebAssembly.instantiate, s = WebAssembly.instantiateStreaming;
   WebAssembly.instantiate = (...x) => a.apply(WebAssembly, x).then(keep);
   if (s) WebAssembly.instantiateStreaming = (...x) => s.apply(WebAssembly, x).then(keep);
@@ -19,9 +34,12 @@ await p.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'load' });
 await p.waitForTimeout(5000);
 const read = () => p.evaluate(() => {
   const e = window.__w.exports, n = v => Number(v);
-  const log = new DataView(e.memory.buffer, e.input_log_ptr(), e.input_log_len());
-  const recs = log.getUint32(8, true), kinds = {};
-  for (let i = 0; i < recs; i++) { const k = log.getUint16(48 + 32 * i + 8, true); if (k & 0x8000) kinds['0x' + k.toString(16)] = (kinds['0x' + k.toString(16)] || 0) + 1; }
+  const win = new Uint8Array(e.memory.buffer, e.input_log_ptr() + 48, e.input_log_len() - 48);
+  const all = [...window.__drained, win.slice()], kinds = {};
+  for (const b of all) {
+    const d = new DataView(b.buffer, b.byteOffset, b.length);
+    for (let i = 0; i < b.length / 32; i++) { const k = d.getUint16(32 * i + 8, true); if (k & 0x8000) kinds['0x' + k.toString(16)] = (kinds['0x' + k.toString(16)] || 0) + 1; }
+  }
   const rules = Object.keys(e).filter(k => k.startsWith('dol_rule.')).filter(k => e[k]() !== 1);
   return { tick: n(e.world_tick()), done: [0, 1, 2, 3].map(i => n(e.item_done(BigInt(i)))), done_count: n(e.done_count()),
            published: n(e.published()), publications: n(e.publication_count()), events: kinds, rules_failing: rules };
@@ -35,9 +53,12 @@ const click = async (x, y, label) => {
   const s = await read(); steps.push({ click: label, ...s }); return s;
 };
 const steps = [{ click: 'none (loaded)', ...(await read()) }];
-// Direct calls, as a host or page script could make them: each must return false.
+// Direct calls, as a host or page script could make them (RFC 0010 §3.5): each
+// returns 2 (queued), never a verdict; the player's next tick applies or refuses
+// it, and a refusal is one 0x8006 logged at that tick.
 const direct = async (label, fn, args) => {
   const ret = await p.evaluate(([f, a]) => window.__w.exports[f](...a.map(BigInt)), [fn, args]);
+  await p.waitForTimeout(600);
   steps.push({ click: label + ' -> ' + ret, ...(await read()) });
 };
 const hidden = await p.evaluate(() => Object.keys(window.__w.exports).filter(k => /^dol_(action_body|when|sanction|ob|discharge|refuse|vcil|snap)/.test(k)));

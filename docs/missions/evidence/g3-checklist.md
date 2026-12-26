@@ -86,6 +86,20 @@ The screenshots:
 
 To repeat: `vudo serve --path <dir> --wasm checklist.wasm --port <p>`, then `node g3-checklist-play.mjs <p> <out-prefix>` with Playwright on `NODE_PATH`.
 
+## Rerun with recorded commands (RFC 0010 §3.5), 2026-12-25
+
+RFC 0010 0.2.0 (dol#177) changed what a direct call returns. Since then, a host or page call to `toggle` or `publish` returns `2` (queued) or `−2` (an argument out of wire range). It never returns a verdict. The next tick applies or refuses the queued action, and a refusal is one `ACTION_REFUSED` logged at that tick. Since vudo#63, the browser player also drains the world's log after every call (RFC 0010 §3.2). So `g3-checklist-play.mjs` now keeps each drained batch, reads the drained records plus the window, and waits for the player's next ticks after a direct call. Without that, the old script counts 0 events on today's player.
+
+| | |
+| --- | --- |
+| dol | dol#182, `feat/rfc-0010-replay` at `3702a418` (the replay build plus the migrated `checklist_laws`) |
+| `worlds/apps/checklist.dol` | 64 lines, ending in a newline, sha256 `4eab97258fafb96d…` (`step()` uses `tick_command`) |
+| WASM | `dol compile --memory-pages 8 --deny-fallback`: 22,203 bytes, sha256 `85c159d89dbe35f2…` |
+| vudo (browser player) | `vudo serve` at vudo main `0f28e1ae` (drain, sound) |
+| Tests | `checklist_laws` 12/12, `checklist_world` 5/5, `replay` 12/12 |
+
+Every step gave the same items, count, publication state and refusal total as the table above. Every direct call returned `2` and was refused at the next tick (refusals 1–4, then 9 and 10). One publication was recorded (0x8005), and no rule failed at any step. `g1-checklist-play.mjs` got the same drain change, and its run also matches: 4 refusals, 1 publication.
+
 ## Not run
 
 - A WebGPU run on a real GPU; the headless runs here use the WebGL2 backend.
