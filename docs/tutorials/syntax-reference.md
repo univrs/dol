@@ -860,7 +860,7 @@ fun main() -> i32 {
 
 ### `use` when compiling to WASM
 
-`dol compile app.dol` resolves `use` (ADR-015); the library function `metadol::wasm::modules::resolve_file` does the same. Only one form is accepted, a brace list:
+`dol compile app.dol` resolves `use` (ADR-015); the library function `metadol::wasm::modules::resolve_file` does the same, and `resolve_source` does it from a bundle of sources in memory (keys like `ui/frame.dol`), for the browser compiler. Only one form is accepted, a brace list:
 
 ```dol
 module app
