@@ -5,9 +5,13 @@
 //! bend a law to fit its own code. Expected values come from MISSION64 §3
 //! and the interface agreed on 2026-12-24, never from the compiler:
 //!
-//! * actions `toggle(by, item) -> bool` and `publish(by) -> bool`; actor 1 is
-//!   the editor (`checklist.editor`), any other actor is an outsider and is
-//!   refused by a norm;
+//! * actions `toggle(by, item)` and `publish(by)`; actor 1 is the editor
+//!   (`checklist.editor`), any other actor is an outsider and is refused by a
+//!   norm. Since RFC 0010 0.2.0 (§3.5, dol#177) a host call never returns a
+//!   verdict: it returns 2 when the action is queued as a command, or −2 when
+//!   an argument is out of wire range (the actor a u32, the rest i32), and the
+//!   next `tick()` applies or refuses it. So these tests call, tick, and read
+//!   the verdict from the log at the applying tick;
 //! * queries `item_id(i)` (101..=104 for i in 0..4, else 0), `item_count()`,
 //!   `item_done(i)`, `done_count()`, `published()`, `publication_count()`,
 //!   `schema_version()`;
@@ -33,6 +37,22 @@ const ACTION_REFUSED: u16 = 0x8006;
 const PUBLICATION: u32 = 1;
 
 const EDITOR: i64 = 1;
+
+/// A host call queued the action (RFC 0010 §3.5).
+const QUEUED: i64 = 2;
+/// A host call's argument is out of wire range: nothing is queued or logged.
+const OUT_OF_RANGE: i64 = -2;
+
+/// What a host call to an action came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    /// Queued, then applied by the next tick.
+    Applied,
+    /// Queued, then refused by the next tick with one ACTION_REFUSED.
+    Refused,
+    /// Out of wire range: never queued, no tick, nothing logged.
+    NotQueued,
+}
 const IDS: [i64; 4] = [101, 102, 103, 104];
 
 /// What the world may import: the frozen world ABI it renders and checks
@@ -124,6 +144,8 @@ fn handle(c: &mut Caller<'_, Host>, out: i32) -> i32 {
 struct World {
     store: Store<Host>,
     inst: Instance,
+    /// Every action call and bare tick so far, so a twin can be rebuilt.
+    history: Vec<(&'static str, Vec<i64>)>,
 }
 
 impl World {
@@ -228,7 +250,11 @@ impl World {
             },
         );
         let inst = linker.instantiate(&mut store, &module).expect("links");
-        let mut world = World { store, inst };
+        let mut world = World {
+            store,
+            inst,
+            history: Vec::new(),
+        };
         assert_eq!(world.call("init", &[]), 0);
         world
     }
@@ -261,12 +287,62 @@ impl World {
         }
     }
 
+    /// Calls an action from the host, then runs the tick that applies it,
+    /// and reads the verdict from the log at that tick.
+    fn act(&mut self, name: &'static str, args: &[i64]) -> Verdict {
+        self.history.push((name, args.to_vec()));
+        let before = self.count(ACTION_REFUSED);
+        match self.call(name, args) {
+            OUT_OF_RANGE => return Verdict::NotQueued,
+            QUEUED => {}
+            r => {
+                panic!("{name}{args:?} returned {r}: a host call returns 2 or -2, never a verdict")
+            }
+        }
+        assert_eq!(self.call("tick", &[]), 0, "{name}{args:?}: tick");
+        let tick = self.call("world_tick", &[]) as u64;
+        let refusals: Vec<Rec> = self
+            .log()
+            .into_iter()
+            .filter(|r| r.1 == ACTION_REFUSED)
+            .collect();
+        match refusals.len() - before {
+            0 => Verdict::Applied,
+            1 => {
+                let at = refusals.last().unwrap().0;
+                assert_eq!(at, tick, "{name}{args:?}: refused at the applying tick");
+                Verdict::Refused
+            }
+            n => panic!("{name}{args:?}: {n} refusals for one call"),
+        }
+    }
+
+    /// A tick with no command.
+    fn tick(&mut self) {
+        self.history.push(("tick", Vec::new()));
+        assert_eq!(self.call("tick", &[]), 0);
+    }
+
+    /// A fresh world given the same history.
+    fn twin(&self) -> World {
+        let mut t = World::new();
+        for (name, args) in &self.history {
+            match *name {
+                "tick" => t.tick(),
+                _ => {
+                    t.act(name, args);
+                }
+            }
+        }
+        t
+    }
+
     fn toggle(&mut self, by: i64, item: i64) -> bool {
-        self.call("toggle", &[by, item]) != 0
+        self.act("toggle", &[by, item]) == Verdict::Applied
     }
 
     fn publish(&mut self, by: i64) -> bool {
-        self.call("publish", &[by]) != 0
+        self.act("publish", &[by]) == Verdict::Applied
     }
 
     fn state(&mut self) -> State {
@@ -352,15 +428,28 @@ impl World {
     }
 }
 
-/// Runs `f`, which must be refused: it returns false, changes neither the
-/// state nor the hash, records one ACTION_REFUSED and no publication (L5).
-fn assert_refused(w: &mut World, what: &str, f: impl FnOnce(&mut World) -> bool) {
-    let (state, hash) = (w.state(), w.hash());
+/// Runs `f`, which must be rejected with the verdict `want` (L5): the world
+/// ends exactly as a twin with the same history that got a bare tick instead
+/// (or nothing, when the call was never queued): same state, same hash. A
+/// refusal records one ACTION_REFUSED; a call never queued records nothing;
+/// neither records a publication.
+fn assert_refused(w: &mut World, what: &str, want: Verdict, f: impl FnOnce(&mut World) -> Verdict) {
+    assert_ne!(want, Verdict::Applied);
+    let mut twin = w.twin();
+    let state = w.state();
     let (refused, published) = (w.count(ACTION_REFUSED), w.publications_logged().len());
-    assert!(!f(w), "{what}: should be refused");
+    assert_eq!(f(w), want, "{what}: verdict");
+    if want == Verdict::Refused {
+        twin.tick();
+    }
     assert_eq!(w.state(), state, "{what}: state changed");
-    assert_eq!(w.hash(), hash, "{what}: hash changed");
-    assert_eq!(w.count(ACTION_REFUSED), refused + 1, "{what}: one refusal");
+    assert_eq!(
+        w.hash(),
+        twin.hash(),
+        "{what}: hash differs from a bare tick"
+    );
+    let more = usize::from(want == Verdict::Refused);
+    assert_eq!(w.count(ACTION_REFUSED), refused + more, "{what}: refusals");
     assert_eq!(
         w.publications_logged().len(),
         published,
@@ -481,9 +570,12 @@ fn l3_publication_needs_every_item_complete() {
                 assert!(w.toggle(EDITOR, i));
             }
         }
-        assert_refused(&mut w, &format!("publish with mask {mask:04b}"), |w| {
-            w.publish(EDITOR)
-        });
+        assert_refused(
+            &mut w,
+            &format!("publish with mask {mask:04b}"),
+            Verdict::Refused,
+            |w| w.act("publish", &[EDITOR]),
+        );
         assert_eq!(w.state().published, 0);
     }
     let mut w = World::new();
@@ -503,9 +595,12 @@ fn l4_a_published_checklist_refuses_every_toggle() {
     w.complete();
     assert!(w.publish(EDITOR));
     for i in 0..4 {
-        assert_refused(&mut w, &format!("toggle {i} after publication"), |w| {
-            w.toggle(EDITOR, i)
-        });
+        assert_refused(
+            &mut w,
+            &format!("toggle {i} after publication"),
+            Verdict::Refused,
+            |w| w.act("toggle", &[EDITOR, i]),
+        );
     }
     assert_eq!(w.state().done, [1; 4]);
 }
@@ -515,25 +610,42 @@ fn l5_rejected_events_change_nothing() {
     let mut w = World::new();
     w.toggle(EDITOR, 0);
     w.toggle(EDITOR, 2);
-    let cases: [(&str, i64, i64); 9] = [
-        ("outsider 0 toggles", 0, 1),
-        ("outsider 2 toggles", 2, 1),
-        ("outsider -1 toggles", -1, 0),
-        ("outsider i64::MIN toggles", i64::MIN, 3),
-        ("unknown item -1", EDITOR, -1),
-        ("unknown item 4", EDITOR, 4),
-        ("unknown item 104 (an id, not an index)", EDITOR, 104),
-        ("unknown item i64::MAX", EDITOR, i64::MAX),
-        ("unknown item i64::MIN", EDITOR, i64::MIN),
+    // An actor outside u32, or an item outside i32, cannot be a command
+    // (RFC 0010 §3.5): the call is rejected and nothing is queued.
+    use Verdict::{NotQueued, Refused};
+    let cases: [(&str, i64, i64, Verdict); 11] = [
+        ("outsider 0 toggles", 0, 1, Refused),
+        ("outsider 2 toggles", 2, 1, Refused),
+        ("outsider u32::MAX toggles", u32::MAX as i64, 1, Refused),
+        ("outsider -1 toggles", -1, 0, NotQueued),
+        ("outsider i64::MIN toggles", i64::MIN, 3, NotQueued),
+        ("unknown item -1", EDITOR, -1, Refused),
+        ("unknown item 4", EDITOR, 4, Refused),
+        (
+            "unknown item 104 (an id, not an index)",
+            EDITOR,
+            104,
+            Refused,
+        ),
+        ("unknown item i32::MIN", EDITOR, i32::MIN as i64, Refused),
+        ("unknown item i64::MAX", EDITOR, i64::MAX, NotQueued),
+        ("unknown item i64::MIN", EDITOR, i64::MIN, NotQueued),
     ];
-    for (what, by, item) in cases {
-        assert_refused(&mut w, what, |w| w.toggle(by, item));
+    for (what, by, item, want) in cases {
+        assert_refused(&mut w, what, want, |w| w.act("toggle", &[by, item]));
     }
-    assert_refused(&mut w, "incomplete publish", |w| w.publish(EDITOR));
+    assert_refused(&mut w, "incomplete publish", Refused, |w| {
+        w.act("publish", &[EDITOR])
+    });
     w.complete_rest();
-    for by in [0, 2, -1, i64::MAX] {
-        assert_refused(&mut w, &format!("outsider {by} publishes"), |w| {
-            w.publish(by)
+    for (by, want) in [
+        (0, Refused),
+        (2, Refused),
+        (-1, NotQueued),
+        (i64::MAX, NotQueued),
+    ] {
+        assert_refused(&mut w, &format!("outsider {by} publishes"), want, |w| {
+            w.act("publish", &[by])
         });
     }
     assert_eq!(w.state().published, 0);
@@ -556,11 +668,10 @@ fn l6_repeated_publish_creates_one_publication() {
     let mut w = World::new();
     w.complete();
     assert!(w.publish(EDITOR));
-    let (state, hash) = (w.state(), w.hash());
     for n in 2..=5 {
-        assert!(!w.publish(EDITOR), "publish #{n} is refused");
-        assert_eq!(w.state(), state, "publish #{n}: state");
-        assert_eq!(w.hash(), hash, "publish #{n}: hash");
+        assert_refused(&mut w, &format!("publish #{n}"), Verdict::Refused, |w| {
+            w.act("publish", &[EDITOR])
+        });
     }
     assert_eq!(w.state().publications, 1);
     assert_eq!(w.publications_logged().len(), 1);
@@ -569,14 +680,14 @@ fn l6_repeated_publish_creates_one_publication() {
 #[test]
 fn rules_are_checked_each_tick_and_never_broken() {
     let mut w = World::new();
-    for t in 0..3 {
-        assert_eq!(w.call("tick", &[]), 0, "tick {t}");
+    for _ in 0..3 {
+        w.tick();
     }
     w.complete();
-    assert_eq!(w.call("tick", &[]), 0);
+    w.tick();
     assert!(w.publish(EDITOR));
     for _ in 0..3 {
-        assert_eq!(w.call("tick", &[]), 0);
+        w.tick();
     }
     assert_eq!(w.count(RULE_BROKEN), 0, "{:?}", w.log());
     assert_eq!(w.rules_hold(), Vec::<String>::new());
@@ -595,9 +706,14 @@ fn the_same_events_give_the_same_hash() {
     assert_ne!(run(&[0, 2]), run(&[0, 3]), "the hash sees the items");
     let mut a = World::new();
     a.complete();
-    let before = a.hash();
+    let mut idle = a.twin();
+    idle.tick();
     assert!(a.publish(EDITOR));
-    assert_ne!(a.hash(), before, "the hash sees publication");
+    assert_ne!(
+        a.hash(),
+        idle.hash(),
+        "the hash sees publication, not just the tick"
+    );
 }
 
 /// The press of the primary button at the centre of a rectangle.
