@@ -10,7 +10,9 @@
 //!   the entry file that has a `worlds/lib` directory). The file must start
 //!   with `module a.b`.
 //! * Only brace lists are accepted; an imported item must be `pub`, as in
-//!   Rust. A module's `sex var`s are never importable: its state is reached
+//!   Rust. A library may hold `trait`s: their `fun`s are module items,
+//!   importable when the trait is `pub`, and their `law`s stay in the library
+//!   for `dol-check --verify`. A module's `sex var`s are never importable: its state is reached
 //!   through its functions.
 //! * Only what is used is merged: each imported item, and what it needs from
 //!   its own module, transitively. A library declaration is renamed to its
@@ -92,6 +94,58 @@ pub fn resolve_file(entry: &Path) -> Result<DolFile, WasmError> {
     file.declarations = merged;
     file.uses.clear();
     Ok(file)
+}
+
+/// The items of a library module. A `trait`'s `fun`s become module items,
+/// importable when the trait is `pub`, and its `law`s stay in the library
+/// for `dol-check --verify` (ADR-015 amendment, 2026-12-25). Anything other
+/// than functions, constants, `gen`s, `sex var`s and such traits is an
+/// error, as is a name defined twice.
+fn library_items(shown: &str, decls: Vec<Declaration>) -> Result<Vec<Declaration>, WasmError> {
+    let mut out = Vec::new();
+    for d in decls {
+        match d {
+            Declaration::Function(_)
+            | Declaration::Const(_)
+            | Declaration::Gene(_)
+            | Declaration::SexVar(_) => out.push(d),
+            Declaration::Trait(t) => {
+                if t.type_params.is_some() {
+                    return Err(WasmError::new(format!(
+                        "{shown}: trait `{}`: a generic trait cannot be imported yet",
+                        t.name
+                    )));
+                }
+                for st in t.statements {
+                    let Statement::Function(mut f) = st else {
+                        return Err(WasmError::new(format!(
+                            "{shown}: trait `{}`: a library trait holds `fun`s and `law`s only",
+                            t.name
+                        )));
+                    };
+                    f.visibility = t.visibility;
+                    out.push(Declaration::Function(f));
+                }
+            }
+            other => {
+                return Err(WasmError::new(format!(
+                    "{shown}: `{}`: a library module holds functions, constants, `gen`s, \
+                     `sex var`s and traits only",
+                    other.name()
+                )));
+            }
+        }
+    }
+    let mut seen = HashSet::new();
+    for d in &out {
+        if !seen.insert(d.name().to_string()) {
+            return Err(WasmError::new(format!(
+                "{shown}: `{}` is defined twice in the module",
+                d.name()
+            )));
+        }
+    }
+    Ok(out)
 }
 
 /// `<ancestor>/worlds/lib` for the nearest ancestor of `dir` that has one.
@@ -246,21 +300,8 @@ impl Resolver {
                 )));
             }
         }
-        for d in &file.declarations {
-            if !matches!(
-                d,
-                Declaration::Function(_)
-                    | Declaration::Const(_)
-                    | Declaration::Gene(_)
-                    | Declaration::SexVar(_)
-            ) {
-                return Err(WasmError::new(format!(
-                    "{shown}: `{}`: a library module holds functions, constants, `gen`s and \
-                     `sex var`s only",
-                    d.name()
-                )));
-            }
-        }
+        let mut file = file;
+        file.declarations = library_items(&shown, std::mem::take(&mut file.declarations))?;
         let own: HashSet<String> = file
             .declarations
             .iter()

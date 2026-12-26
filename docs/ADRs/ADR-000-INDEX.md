@@ -57,7 +57,7 @@ The Validation checkboxes in these ADRs were not reproduced in the 2026-11 audit
 | [ADR-012](./ADR-012-identity-system.md) | Identity System Design | Accepted | 2026-02-05 |
 | [ADR-013](./ADR-013-wasm-compilation.md) | WASM Compilation Strategy | Accepted; not the implemented path | 2026-02-05 |
 | [ADR-014](./ADR-014-wasm-export-surface.md) | WASM export surface hides generated internals (MISSION64) | Accepted; implemented | 2026-12-24 |
-| [ADR-015](./ADR-015-wasm-use-resolution.md) | The WASM compiler resolves `use` (MISSION64) | Accepted; implemented | 2026-12-24 |
+| [ADR-015](./ADR-015-wasm-use-resolution.md) | The WASM compiler resolves `use` (MISSION64); amended 2026-12-25: traits in libraries | Accepted; implemented | 2026-12-25 |
 | [ADR-016](./ADR-016-wasm-string-bytes.md) | `str_len` and `str_byte` in WASM (MISSION64) | Accepted; implemented | 2026-12-24 |
 | [ADR-017](./ADR-017-CLOSURE-CAPTURE-OF-HEAP-VALUES.md) | Capturing a map or record in a closure | Accepted; implemented | 2026-12-24 |
 | [ADR-018](./ADR-018-EMPTY-PARAMS-AND-FUNCTION-VALUES.md) | `\|\|` as an empty parameter list; named functions as values | Accepted | 2026-12-25 |
