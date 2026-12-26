@@ -248,7 +248,7 @@ In code, `music.emotion` is one pure function from `(arousal, valence)` (each an
 
 ## 7. VUDO: sound as events in the narrative (`world.sound.v1`)
 
-The world ABI is owned by univrs/dol (`worlds/abi/vudo-world-v1.toml`). univrs/vudo vendors it and implements the hosts. A new deniable family, **`world.sound.v1`**, maps to a new `CapabilityType::WorldSound`. It is appended at the end of **both** enums, in `vudo_vm` `capability.rs` and `sandbox.rs`. WorldSound gates only whether a host **plays** sound. It never changes what the world does or records.
+The world ABI is owned by univrs/dol (`worlds/abi/vudo-world-v1.toml`). univrs/vudo vendors it and implements the hosts. A new deniable family, **`world.sound.v1`**, maps to a new `CapabilityType::WorldSound`. It is appended to `CapabilityType` in `vudo_vm/src/capability.rs`. (`sandbox.rs` has no world variants: world families map only through `capability.rs`.) WorldSound gates only whether a host **plays** sound. It never changes what the world does or records.
 
 ### The shape: VCIL v3 event kinds, not imports
 
@@ -317,7 +317,7 @@ The binding limit was the DOL world's own 16,384-record log buffer, not 2^20. RF
 3. **VUDO session: implement `world.sound.v1`.**
    - native host: sound events in replay and goldens, and the granted-versus-denied negative oracle
    - browser host: Web Audio scheduling from the log with lookahead, starting on the first Act
-   - the capability grant (`WorldSound`, in both enums)
+   - the capability grant (`WorldSound`, appended to `CapabilityType` in `vudo_vm/src/capability.rs`; `sandbox.rs` has no world variants)
    - re-sync the pinned browser host on vudo.univrs.io/play
    - with the Nexus Univrs session, in one network PR at the vm-pin bump after VUDO's segment record design lands:
      - the node filters the whole `0x8100–0x81FF` block, reserved kinds included, and adds the `WorldSound` grant arm
