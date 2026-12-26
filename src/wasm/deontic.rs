@@ -38,7 +38,7 @@ pub const CAPABILITIES_SECTION: &str = "dol.capabilities.v1";
 
 /// World ABI families, in `worlds/abi/vudo-world-v1.toml` order
 /// (`tests/l5_norms.rs` pins this list to the file).
-pub const WORLD_FAMILIES: [&str; 9] = [
+pub const WORLD_FAMILIES: [&str; 10] = [
     "world.core.v1",
     "world.time.v1",
     "world.input.v1",
@@ -48,6 +48,7 @@ pub const WORLD_FAMILIES: [&str; 9] = [
     "world.storage.v1",
     "world.identity.v1",
     "world.network.v1",
+    "world.sound.v1",
 ];
 
 /// VCIL v3 event kinds the world writes (RFC 0008 §8).

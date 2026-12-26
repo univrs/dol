@@ -29,15 +29,31 @@ pub const RULE_LOG_RECORDS: u32 = 16_384;
 /// the 512 KiB log plus string data and heap).
 pub const RULE_LOG_PAGES: u32 = 16;
 
+/// Events (bit-15 kinds) one tick may record (RFC 0010 §5).
+pub const EVENTS_PER_TICK: u32 = 1_024;
+/// Sound notes (`0x8103`) one tick may record (RFC 0010 §5).
+pub const SOUND_NOTES_PER_TICK: u32 = 64;
+/// Envelope and voice definitions (`0x8101`, `0x8102`) one tick may record.
+pub const SOUND_DEFS_PER_TICK: u32 = 32;
+/// Ticks one `frame()` may run (RFC 0003 §3.5 default).
+pub const MAX_CATCH_UP: u32 = 4;
+
+// RFC 0010 §3.3: a host that drains after every call never finds the log
+// full, because one frame writes at most this many records.
+const _: () = assert!(MAX_CATCH_UP * (1 + EVENTS_PER_TICK) <= RULE_LOG_RECORDS);
+
 /// Names the prelude defines; a world that calls `check_rules` may not.
-const PRELUDE_NAMES: [&str; 7] = [
+const PRELUDE_NAMES: [&str; 10] = [
     "check_rules",
     "begin_tick",
     "input_log_ptr",
     "input_log_len",
+    "input_log_drain",
     "vcil_record_event",
+    "world_tick_us",
     "dol_vcil_base",
     "dol_vcil_push",
+    "dol_vcil_room",
 ];
 
 /// What [`desugar`] added.
@@ -134,6 +150,21 @@ pub(crate) fn desugar(decls: &mut Vec<Declaration>) -> Result<Desugared, WasmErr
             "{vis}fun dol_rule_{i}() -> i32 {{\n    if true {{\n        return 1\n    }}\n    return 0\n}}\n\n"
         ));
     }
+    let tick_us = world_tick_us(decls)?;
+    if tick_us.is_none() && records_sound(decls) {
+        return Err(WasmError::new(
+            "this world records sound (`vcil_record_event` with a kind in 0x8101..0x81FF) but \
+             does not declare `const WORLD_TICK_US: i64 = …`, its tick length in microseconds \
+             (RFC 0010)",
+        ));
+    }
+    if tick_us.is_some() && !calls_check_rules {
+        out.warnings.push(
+            "`WORLD_TICK_US` has no effect: only a world that calls `check_rules(tick)` has a log \
+             to record sound in (RFC 0010)"
+                .to_string(),
+        );
+    }
     if calls_check_rules {
         out.prelude = true;
         let scan = funcs.contains_key("dol_ob_scan");
@@ -143,6 +174,7 @@ pub(crate) fn desugar(decls: &mut Vec<Declaration>) -> Result<Desugared, WasmErr
             !funcs_has_import(decls),
             calls_begin_tick,
             scan,
+            tick_us,
         ));
     }
     let generated = crate::parse_file_all(&src)
@@ -172,6 +204,40 @@ pub(crate) fn desugar(decls: &mut Vec<Declaration>) -> Result<Desugared, WasmErr
     Ok(out)
 }
 
+/// The world's declared tick length, `const WORLD_TICK_US: i64 = N`, with
+/// N in 1 … 1,000,000 (RFC 0010 §4).
+fn world_tick_us(decls: &[Declaration]) -> Result<Option<i64>, WasmError> {
+    for d in decls {
+        if let Declaration::Const(c) = d {
+            if c.name != "WORLD_TICK_US" {
+                continue;
+            }
+            return match &c.value {
+                Expr::Literal(crate::ast::Literal::Int(n)) if (1..=1_000_000).contains(n) => {
+                    Ok(Some(*n))
+                }
+                _ => Err(WasmError::new(
+                    "`WORLD_TICK_US` must be an integer literal from 1 to 1,000,000 \
+                     (microseconds per tick, RFC 0010)",
+                )),
+            };
+        }
+    }
+    Ok(None)
+}
+
+/// Whether a function calls `vcil_record_event` with a literal sound kind.
+fn records_sound(decls: &[Declaration]) -> bool {
+    let sound = |callee: &str, args: &[Expr]| {
+        callee == "vcil_record_event"
+            && matches!(args.first(), Some(Expr::Literal(crate::ast::Literal::Int(k))) if (0x8101..=0x81FF).contains(k))
+    };
+    decls.iter().any(|d| match d {
+        Declaration::Function(f) => f.body.iter().any(|s| stmt_has_call(s, &sound)),
+        _ => false,
+    })
+}
+
 /// Whether the file already declares `host_rule_check`.
 fn funcs_has_import(decls: &[Declaration]) -> bool {
     decls
@@ -187,9 +253,53 @@ fn funcs_has_import(decls: &[Declaration]) -> bool {
 /// tick starts and `check_rules` writes it only if `begin_tick` did not;
 /// `scan` makes `check_rules` find missed obligations (RFC 0008 §5) before
 /// it runs the rule checks, so the checks see the sanctions' effects.
-fn prelude(vis: &str, n: usize, import: bool, begin_tick: bool, scan: bool) -> String {
+fn prelude(
+    vis: &str,
+    n: usize,
+    import: bool,
+    begin_tick: bool,
+    scan: bool,
+    tick_us: Option<i64>,
+) -> String {
     let bytes = 48 + 32 * RULE_LOG_RECORDS;
     let cap = RULE_LOG_RECORDS;
+    let (events, notes, defs) = (EVENTS_PER_TICK, SOUND_NOTES_PER_TICK, SOUND_DEFS_PER_TICK);
+    // Sound (RFC 0010 §4) needs the tick length: without `WORLD_TICK_US`
+    // every sound kind is INVALID_ARGUMENT.
+    let sound = match tick_us {
+        Some(us) => format!(
+            r#"{vis}fun world_tick_us() -> i32 {{
+    return {us}
+}}
+
+fun dol_vcil_sound(kind: i32, aux: i32, subject: i32, v0: i32, v1: i32, v2: i32) -> i32 {{
+    if subject < 0 || subject > 255 {{
+        return -2
+    }}
+    if kind == 33025 {{
+        if aux < 0 || aux > 1000 || v0 < 0 || v1 < 0 || v2 < 0 {{
+            return -2
+        }}
+        return dol_vcil_room(16, {defs})
+    }}
+    if kind == 33026 {{
+        if aux != 0 || v0 < 0 || v0 > 4 || v1 < 0 || v1 > 255 || v2 != 0 {{
+            return -2
+        }}
+        return dol_vcil_room(16, {defs})
+    }}
+    if kind == 33027 {{
+        if aux < 0 || aux > 1000 || v0 < 1 || v1 < 0 || v1 > {us} || v2 < 1 {{
+            return -2
+        }}
+        return dol_vcil_room(12, {notes})
+    }}
+    return -2
+}}
+"#
+        ),
+        None => "fun dol_vcil_sound(kind: i32, aux: i32, subject: i32, v0: i32, v1: i32, v2: i32) -> i32 {\n    return -2\n}\n".to_string(),
+    };
     let mut checks = String::new();
     for i in 0..n {
         checks.push_str(&format!(
@@ -239,9 +349,34 @@ sex fun check_rules(tick: i64) {{
     return log
 }}
 
+// Per-tick counters (RFC 0010 §5): the tick they count, then events at
+// +8, notes at +12 and definitions at +16. 0 if `slot` is below `limit`
+// (and counts one), else RESOURCE_LIMIT (-4).
+fun dol_vcil_room(slot: i64, limit: i64) -> i32 {{
+    let c = mem_static("dol_vcil_caps", 24, 8)
+    let tick = mem_load_i64(mem_static("dol_vcil_tick", 8, 8))
+    if mem_load_i64(c) != tick {{
+        mem_store_i64(c, tick)
+        mem_store_i32(c + 8, 0)
+        mem_store_i32(c + 12, 0)
+        mem_store_i32(c + 16, 0)
+    }}
+    let used = mem_load_i32(c + slot)
+    if used >= limit {{
+        return -4
+    }}
+    mem_store_i32(c + slot, used + 1)
+    return 0
+}}
+
 fun dol_vcil_push(tick: i64, kind: i64, aux: i64, subject: i64, v0: i64, v1: i64, v2: i64) -> i64 {{
     let log = dol_vcil_base()
     let count = mem_load_i32(log + 8)
+    if kind != 0 && count < {cap} {{
+        if dol_vcil_room(8, {events}) != 0 {{
+            return -4
+        }}
+    }}
     if count >= {cap} {{
         let dropped = mem_load_i32(log + 12)
         if dropped != -1 {{
@@ -271,7 +406,35 @@ fun dol_vcil_push(tick: i64, kind: i64, aux: i64, subject: i64, v0: i64, v1: i64
     return 48 + mem_load_i32(log + 8) * 32
 }}
 
+{vis}sex fun input_log_drain(count: i32) -> i32 {{
+    let log = dol_vcil_base()
+    let n = mem_load_i32(log + 8)
+    let k = count as i64
+    if k < 0 || k > n {{
+        return -2
+    }}
+    let words = (n - k) * 4
+    let src = log + 48 + k * 32
+    let dst = log + 48
+    let i = 0
+    while i < words {{
+        mem_store_i64(dst + i * 8, mem_load_i64(src + i * 8))
+        i = i + 1
+    }}
+    mem_store_i32(log + 8, n - k)
+    return 0
+}}
+
+{sound}
 {vis}sex fun vcil_record_event(kind: i32, aux: i32, subject: i32, v0: i32, v1: i32, v2: i32) -> i32 {{
+    if kind >= 33024 && kind <= 33279 {{
+        let ok = dol_vcil_sound(kind, aux, subject, v0, v1, v2)
+        if ok != 0 {{
+            return ok
+        }}
+        let tick = mem_load_i64(mem_static("dol_vcil_tick", 8, 8))
+        return dol_vcil_push(tick, kind, aux, subject, v0, v1, v2) as i32
+    }}
     if kind < 32769 || kind > 32773 {{
         return -2
     }}
@@ -304,53 +467,55 @@ fun dol_vcil_push(tick: i64, kind: i64, aux: i64, subject: i64, v0: i64, v1: i64
 
 /// Whether a statement calls `name` anywhere.
 pub(super) fn stmt_calls(s: &Stmt, name: &str) -> bool {
+    stmt_has_call(s, &|callee, _| callee == name)
+}
+
+/// Whether a statement holds a call `f(args)` for which `pred(f, args)`.
+fn stmt_has_call(s: &Stmt, pred: &dyn Fn(&str, &[Expr]) -> bool) -> bool {
+    let e = |x: &Expr| expr_has_call(x, pred);
     match s {
-        Stmt::Let { value, .. } => expr_calls(value, name),
-        Stmt::Assign { target, value } => expr_calls(target, name) || expr_calls(value, name),
+        Stmt::Let { value, .. } => e(value),
+        Stmt::Assign { target, value } => e(target) || e(value),
         Stmt::For { iterable, body, .. } => {
-            expr_calls(iterable, name) || body.iter().any(|s| stmt_calls(s, name))
+            e(iterable) || body.iter().any(|s| stmt_has_call(s, pred))
         }
         Stmt::While { condition, body } => {
-            expr_calls(condition, name) || body.iter().any(|s| stmt_calls(s, name))
+            e(condition) || body.iter().any(|s| stmt_has_call(s, pred))
         }
-        Stmt::Loop { body } => body.iter().any(|s| stmt_calls(s, name)),
-        Stmt::Return(Some(e)) | Stmt::Expr(e) => expr_calls(e, name),
+        Stmt::Loop { body } => body.iter().any(|s| stmt_has_call(s, pred)),
+        Stmt::Return(Some(x)) | Stmt::Expr(x) => e(x),
         _ => false,
     }
 }
 
-fn expr_calls(e: &Expr, name: &str) -> bool {
+fn expr_has_call(e: &Expr, pred: &dyn Fn(&str, &[Expr]) -> bool) -> bool {
+    let rec = |x: &Expr| expr_has_call(x, pred);
     match e {
         Expr::Call { callee, args } => {
-            matches!(callee.as_ref(), Expr::Identifier(n) if n == name)
-                || expr_calls(callee, name)
-                || args.iter().any(|a| expr_calls(a, name))
+            matches!(callee.as_ref(), Expr::Identifier(n) if pred(n, args))
+                || rec(callee)
+                || args.iter().any(rec)
         }
-        Expr::Binary { left, right, .. } => expr_calls(left, name) || expr_calls(right, name),
-        Expr::Unary { operand, .. } => expr_calls(operand, name),
-        Expr::Member { object, .. } => expr_calls(object, name),
-        Expr::Cast { expr, .. } => expr_calls(expr, name),
+        Expr::Binary { left, right, .. } => rec(left) || rec(right),
+        Expr::Unary { operand, .. } => rec(operand),
+        Expr::Member { object, .. } => rec(object),
+        Expr::Cast { expr, .. } => rec(expr),
         Expr::If {
             condition,
             then_branch,
             else_branch,
-        } => {
-            expr_calls(condition, name)
-                || expr_calls(then_branch, name)
-                || else_branch.as_ref().is_some_and(|e| expr_calls(e, name))
-        }
+        } => rec(condition) || rec(then_branch) || else_branch.as_ref().is_some_and(|e| rec(e)),
         Expr::Block(b) | Expr::SexBlock(b) => {
-            b.statements.iter().any(|s| stmt_calls(s, name))
-                || b.final_expr.as_ref().is_some_and(|e| expr_calls(e, name))
+            b.statements.iter().any(|s| stmt_has_call(s, pred))
+                || b.final_expr.as_ref().is_some_and(|e| rec(e))
         }
         Expr::Match { scrutinee, arms } => {
-            expr_calls(scrutinee, name)
-                || arms.iter().any(|a| {
-                    expr_calls(&a.body, name)
-                        || a.guard.as_ref().is_some_and(|g| expr_calls(g, name))
-                })
+            rec(scrutinee)
+                || arms
+                    .iter()
+                    .any(|a| rec(&a.body) || a.guard.as_ref().is_some_and(|g| rec(g)))
         }
-        Expr::List(xs) | Expr::Tuple(xs) => xs.iter().any(|x| expr_calls(x, name)),
+        Expr::List(xs) | Expr::Tuple(xs) => xs.iter().any(rec),
         _ => false,
     }
 }

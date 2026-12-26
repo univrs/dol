@@ -311,6 +311,7 @@ fn world_v1_follows_abi_conventions() {
         "world.storage.v1",
         "world.identity.v1",
         "world.network.v1",
+        "world.sound.v1",
     ]
     .into_iter()
     .collect();
