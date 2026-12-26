@@ -8,7 +8,9 @@
 //! * `use a.b.{ x, y as z }` loads `a/b.dol`, looked up first in the entry
 //!   file's directory, then in `<repo>/worlds/lib` (the nearest ancestor of
 //!   the entry file that has a `worlds/lib` directory). The file must start
-//!   with `module a.b`.
+//!   with `module a.b`. [`resolve_source`] does the same without a file
+//!   system, for the browser compiler: modules come from a bundle of sources
+//!   keyed by path (`a/b.dol`).
 //! * Only brace lists are accepted; an imported item must be `pub`, as in
 //!   Rust. A library may hold `trait`s: their `fun`s are module items,
 //!   importable when the trait is `pub`, and their `law`s stay in the library
@@ -40,32 +42,52 @@ use std::path::{Path, PathBuf};
 pub fn resolve_file(entry: &Path) -> Result<DolFile, WasmError> {
     let source = std::fs::read_to_string(entry)
         .map_err(|e| WasmError::new(format!("{}: {e}", entry.display())))?;
-    let mut file = crate::parse_dol_file(&source)
-        .map_err(|e| WasmError::new(format!("{}: parse error: {e:?}", entry.display())))?;
-    if file.uses.is_empty() {
-        return Ok(file);
-    }
     let dir = entry
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."))
         .to_path_buf();
-    let mut r = Resolver {
+    let lookup = Lookup::Disk {
         lib_root: lib_root(&dir),
         entry_dir: dir,
+    };
+    resolve(&entry.display().to_string(), &source, lookup)
+}
+
+/// [`resolve_file`] without a file system, for the browser compiler. `name`
+/// is the entry file's name in messages; `modules` holds every module the
+/// entry may load, by path with `/` (`ui/frame.dol` for `use ui.frame.{…}`),
+/// as `worlds/lib` and the entry's directory would hold them. The result is
+/// the same as resolving the same files on disk.
+pub fn resolve_source<S: std::hash::BuildHasher>(
+    name: &str,
+    source: &str,
+    modules: &HashMap<String, String, S>,
+) -> Result<DolFile, WasmError> {
+    let find = |key: &str| modules.get(key).map(String::as_str);
+    resolve(name, source, Lookup::Memory(&find))
+}
+
+fn resolve(shown: &str, source: &str, lookup: Lookup<'_>) -> Result<DolFile, WasmError> {
+    let mut file = crate::parse_dol_file(source)
+        .map_err(|e| WasmError::new(format!("{shown}: parse error: {e:?}")))?;
+    if file.uses.is_empty() {
+        return Ok(file);
+    }
+    let mut r = Resolver {
+        lookup,
         modules: HashMap::new(),
         loading: Vec::new(),
         emitted: HashSet::new(),
         out: Vec::new(),
         host: HashMap::new(),
     };
-    let shown = entry.display().to_string();
     let own: HashSet<String> = file
         .declarations
         .iter()
         .map(|d| d.name().to_string())
         .collect();
-    let imports = r.imports_of(&shown, &file.uses, &own)?;
+    let imports = r.imports_of(shown, &file.uses, &own)?;
     let mut decls = std::mem::take(&mut file.declarations);
     for d in &mut decls {
         let mut used = Vec::new();
@@ -175,9 +197,61 @@ struct Module {
     names: HashMap<String, String>,
 }
 
-struct Resolver {
-    lib_root: Option<PathBuf>,
-    entry_dir: PathBuf,
+/// Where modules come from.
+enum Lookup<'a> {
+    /// The entry file's directory, then `worlds/lib`.
+    Disk {
+        lib_root: Option<PathBuf>,
+        entry_dir: PathBuf,
+    },
+    /// A bundle of sources by path (`ui/frame.dol`).
+    Memory(&'a dyn Fn(&str) -> Option<&'a str>),
+}
+
+impl Lookup<'_> {
+    /// The source of module `path`, and the name to show for it.
+    fn find(&self, path: &[String]) -> Result<(String, String), WasmError> {
+        let dotted = path.join(".");
+        match self {
+            Lookup::Disk {
+                lib_root,
+                entry_dir,
+            } => {
+                let rel: PathBuf = path.iter().collect::<PathBuf>().with_extension("dol");
+                let mut looked = vec![entry_dir.join(&rel)];
+                if let Some(lib) = lib_root {
+                    looked.push(lib.join(&rel));
+                }
+                let Some(file_path) = looked.iter().find(|p| p.is_file()) else {
+                    return Err(WasmError::new(format!(
+                        "unknown module `{dotted}` (looked for {})",
+                        looked
+                            .iter()
+                            .map(|p| p.display().to_string())
+                            .collect::<Vec<_>>()
+                            .join(" and ")
+                    )));
+                };
+                let shown = file_path.display().to_string();
+                let source = std::fs::read_to_string(file_path)
+                    .map_err(|e| WasmError::new(format!("{shown}: {e}")))?;
+                Ok((shown, source))
+            }
+            Lookup::Memory(find) => {
+                let key = format!("{}.dol", path.join("/"));
+                match find(&key) {
+                    Some(source) => Ok((key, source.to_string())),
+                    None => Err(WasmError::new(format!(
+                        "unknown module `{dotted}` (no `{key}` among the bundled sources)"
+                    ))),
+                }
+            }
+        }
+    }
+}
+
+struct Resolver<'a> {
+    lookup: Lookup<'a>,
     /// Loaded modules by dotted path
     modules: HashMap<String, Module>,
     /// Modules being loaded (cycle detection)
@@ -190,7 +264,7 @@ struct Resolver {
     host: HashMap<String, FunctionDecl>,
 }
 
-impl Resolver {
+impl Resolver<'_> {
     /// Resolve the `use` declarations of a file whose own names are `own`:
     /// each imported local name to its merged name. Merges the items.
     fn imports_of(
@@ -266,24 +340,7 @@ impl Resolver {
                 cycle.join(" -> ")
             )));
         }
-        let rel: PathBuf = path.iter().collect::<PathBuf>().with_extension("dol");
-        let mut looked = vec![self.entry_dir.join(&rel)];
-        if let Some(lib) = &self.lib_root {
-            looked.push(lib.join(&rel));
-        }
-        let Some(file_path) = looked.iter().find(|p| p.is_file()).cloned() else {
-            return Err(WasmError::new(format!(
-                "unknown module `{dotted}` (looked for {})",
-                looked
-                    .iter()
-                    .map(|p| p.display().to_string())
-                    .collect::<Vec<_>>()
-                    .join(" and ")
-            )));
-        };
-        let shown = file_path.display().to_string();
-        let source = std::fs::read_to_string(&file_path)
-            .map_err(|e| WasmError::new(format!("{shown}: {e}")))?;
+        let (shown, source) = self.lookup.find(path)?;
         let file = crate::parse_dol_file(&source)
             .map_err(|e| WasmError::new(format!("{shown}: parse error: {e:?}")))?;
         match &file.module {

@@ -1,8 +1,9 @@
 //! `use` resolution for the WASM path (ADR-015).
 #![cfg(feature = "wasm")]
 
-use metadol::wasm::modules::resolve_file;
+use metadol::wasm::modules::{resolve_file, resolve_source};
 use metadol::wasm::{WasmCompiler, WasmRuntime};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -334,4 +335,77 @@ fn library_trait_errors() {
         ],
         "holds functions, constants, `gen`s, `sex var`s and traits only",
     );
+}
+
+/// Every `.dol` file under `worlds/lib`, by path relative to it.
+fn lib_bundle() -> HashMap<String, String> {
+    fn walk(root: &Path, dir: &Path, out: &mut HashMap<String, String>) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                walk(root, &p, out);
+            } else if p.extension().is_some_and(|x| x == "dol") {
+                let rel = p.strip_prefix(root).unwrap();
+                let key = rel
+                    .iter()
+                    .map(|c| c.to_str().unwrap())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                out.insert(key, std::fs::read_to_string(&p).unwrap());
+            }
+        }
+    }
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("worlds/lib");
+    let mut out = HashMap::new();
+    walk(&root, &root, &mut out);
+    out
+}
+
+/// For the browser compiler: `use` resolves against a bundle of sources
+/// held in memory, keyed by path (`ui/frame.dol`), and gives exactly what
+/// resolving the same files on disk gives.
+#[test]
+fn resolves_from_memory_like_from_disk() {
+    let entry = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("worlds/apps/checklist.dol");
+    let from_disk = compile(&entry).unwrap();
+    let source = std::fs::read_to_string(&entry).unwrap();
+    let file = resolve_source("checklist.dol", &source, &lib_bundle()).unwrap();
+    let from_memory = WasmCompiler::new().compile_file(&file).unwrap();
+    assert_eq!(from_memory, from_disk);
+}
+
+#[test]
+fn memory_bundle_errors() {
+    let bundle = |files: &[(&str, &str)]| -> HashMap<String, String> {
+        files
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    };
+    let err = |files: &[(&str, &str)], app: &str| -> String {
+        resolve_source("app.dol", app, &bundle(files))
+            .unwrap_err()
+            .message
+    };
+    let e = err(&[], "module app\nuse ui.num.{ twice }\n");
+    assert!(
+        e.contains("app.dol:2") && e.contains("unknown module `ui.num`"),
+        "{e}"
+    );
+    assert!(e.contains("ui/num.dol"), "names the key it looked for: {e}");
+    let e = err(
+        &[("ui/num.dol", "module ui.other\n")],
+        "module app\nuse ui.num.{ twice }\n",
+    );
+    assert!(e.contains("ui/num.dol declares `module ui.other`"), "{e}");
+    // a bundled module works like one on disk
+    let file = resolve_source(
+        "app.dol",
+        "module app\nuse ui.num.{ twice }\npub fun main() -> i64 {\n    return twice(21)\n}\n",
+        &bundle(&[("ui/num.dol", NUM)]),
+    )
+    .unwrap();
+    let wasm = WasmCompiler::new().compile_file(&file).unwrap();
+    let mut m = WasmRuntime::new().unwrap().load(&wasm).unwrap();
+    assert_eq!(m.call("main", &[]).unwrap()[0].i64().unwrap(), 42);
 }
