@@ -63,6 +63,7 @@ The Validation checkboxes in these ADRs were not reproduced in the 2026-11 audit
 | [ADR-018](./ADR-018-EMPTY-PARAMS-AND-FUNCTION-VALUES.md) | `\|\|` as an empty parameter list; named functions as values | Accepted | 2026-12-25 |
 | [ADR-019](./ADR-019-EFFECTS-IN-FUNCTION-TYPES.md) | Effects and required capabilities in function types | Accepted | 2026-12-25 |
 | [ADR-020](./ADR-020-CLOSURES-AT-EXPORT-BOUNDARIES.md) | Closure values at exported function boundaries | Accepted | 2026-12-25 |
+| [ADR-021](./ADR-021-VALUE-RECORDS.md) | Value records: Rust `Copy` semantics for scalar records | Accepted | 2026-12-25 |
 
 ### Supporting Documents
 
