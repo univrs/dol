@@ -104,6 +104,28 @@ impl World {
             .unwrap();
         set.call(&mut self.store, seg.len() as i32).unwrap()
     }
+    fn snapshot(&mut self) -> Vec<u8> {
+        let n = self.i32_of("snapshot");
+        assert!(n >= 32, "snapshot length {n}");
+        let p = self.i32_of("snapshot_ptr") as usize;
+        let mem = self.inst.get_memory(&mut self.store, "memory").unwrap();
+        mem.data(&self.store)[p..p + n as usize].to_vec()
+    }
+    fn restore(&mut self, snap: &[u8]) -> i32 {
+        let scratch = self
+            .inst
+            .get_typed_func::<i32, i32>(&mut self.store, "scratch_ptr")
+            .unwrap();
+        let at = scratch.call(&mut self.store, snap.len() as i32).unwrap() as usize;
+        assert_ne!(at, 0);
+        let mem = self.inst.get_memory(&mut self.store, "memory").unwrap();
+        mem.data_mut(&mut self.store)[at..at + snap.len()].copy_from_slice(snap);
+        let f = self
+            .inst
+            .get_typed_func::<i32, i32>(&mut self.store, "restore")
+            .unwrap();
+        f.call(&mut self.store, snap.len() as i32).unwrap()
+    }
     fn pitch(&mut self, light: i64) -> i64 {
         let f = self
             .inst
@@ -195,4 +217,61 @@ fn a_live_narrative_replays_to_the_same_hashes_and_log() {
         assert_eq!(&replay.hash(), want, "state hash at tick {}", t + 1);
     }
     assert_eq!(replay.log(), log, "the same log, sound included");
+}
+
+/// RFC 0009: a world restored at tick T in a fresh instance runs on like the
+/// run that was never cut: the same state hash at every later tick and the
+/// same log after T, sound included. The init tables are scratch memory a
+/// snapshot does not keep, so `restored()` must rebuild them.
+#[test]
+fn a_restored_world_runs_on_like_the_whole_run() {
+    let wasm = build();
+    let acts: &[(usize, i64, i64)] = &[
+        (40, DRIFT, 2),
+        (120, VALENCE, 0),
+        (130, VALENCE, 0),
+        (140, VALENCE, 0),
+        (200, AROUSE, 1),
+        (260, DRIFT, 2),
+        (300, RETUNE, 3),
+    ];
+    let cut = 150;
+    let run = |w: &mut World, from: usize, to: usize, hashes: &mut Vec<Vec<u8>>| {
+        for t in from..to {
+            for &(at, code, subject) in acts {
+                if at == t {
+                    w.ask(code, subject);
+                }
+            }
+            w.tick();
+            hashes.push(w.hash());
+        }
+    };
+    let mut whole = World::from(&wasm);
+    let mut want = Vec::new();
+    run(&mut whole, 0, cut, &mut want);
+    let snap = whole.snapshot();
+    run(&mut whole, cut, 400, &mut want);
+    let whole_log: Vec<_> = records(&whole.log())
+        .into_iter()
+        .filter(|r| r.0 > cut as u64)
+        .collect();
+
+    let mut child = World::from(&wasm);
+    assert_eq!(child.restore(&snap), 0);
+    assert_eq!(child.i64_of("world_tick"), cut as i64);
+    assert_eq!(child.hash(), want[cut - 1], "the hash right after restore");
+    // the tables are back: troubled (minor) third and the drifted fifth
+    assert_eq!(child.pitch(1), 264000);
+    assert_eq!(child.pitch(2), 334125);
+    let mut got = Vec::new();
+    run(&mut child, cut, 400, &mut got);
+    for (i, h) in got.iter().enumerate() {
+        assert_eq!(h, &want[cut + i], "state hash at tick {}", cut + i + 1);
+    }
+    assert_eq!(
+        records(&child.log()),
+        whole_log,
+        "the same log after the cut, sound included"
+    );
 }

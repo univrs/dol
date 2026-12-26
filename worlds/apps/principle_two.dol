@@ -372,6 +372,14 @@ sex fun init() -> i32 {
     learn()
     return commit()
 }
+
+// Snapshots (RFC 0009): every sex var is saved, but the init tables are
+// scratch memory a snapshot does not keep, so a restored world learns them
+// again and recommits its state hash.
+sex fun restored() {
+    learn()
+    let s = commit()
+}
 sex fun tick() -> i32 { return step() }
 
 // ---- drawing ----
