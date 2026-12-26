@@ -5729,11 +5729,13 @@ mod tests {
 /// Generated functions that stay exported (ADR-014): the world ABI's
 /// names, which hosts and tools call. Every other generated function is
 /// internal.
-const GENERATED_EXPORTS: [&str; 9] = [
+const GENERATED_EXPORTS: [&str; 11] = [
     "check_rules",
     "begin_tick",
     "input_log_ptr",
     "input_log_len",
+    "input_log_drain",
+    "world_tick_us",
     "vcil_record_event",
     "snapshot",
     "snapshot_ptr",

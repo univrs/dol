@@ -25,11 +25,14 @@ pub enum Family {
     Identity,
     /// `world.network.v1`.
     Network,
+    /// `world.sound.v1` (RFC 0010): playback of the sound events a world
+    /// records. No imports.
+    Sound,
 }
 
 impl Family {
     /// All families, in ABI TOML order.
-    pub const ALL: [Family; 9] = [
+    pub const ALL: [Family; 10] = [
         Family::Core,
         Family::Time,
         Family::Input,
@@ -39,6 +42,7 @@ impl Family {
         Family::Storage,
         Family::Identity,
         Family::Network,
+        Family::Sound,
     ];
 
     /// The name passed to `host_capability_query` (no version suffix).
@@ -53,6 +57,7 @@ impl Family {
             Family::Storage => "world.storage",
             Family::Identity => "world.identity",
             Family::Network => "world.network",
+            Family::Sound => "world.sound",
         }
     }
 
@@ -70,9 +75,12 @@ impl Family {
     /// Whether this native reference host implements the family.
     ///
     /// Physics and identity are registered but not implemented; storage has
-    /// no v1 functions yet.
+    /// no v1 functions yet; this host plays no sound.
     pub fn native_implements(self) -> bool {
-        !matches!(self, Family::Physics | Family::Storage | Family::Identity)
+        !matches!(
+            self,
+            Family::Physics | Family::Storage | Family::Identity | Family::Sound
+        )
     }
 }
 

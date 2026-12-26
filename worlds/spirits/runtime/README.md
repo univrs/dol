@@ -111,15 +111,22 @@ Record (32 bytes at 48 + 32·i)
   0  u64     tick           the committed tick it belongs to
   8  u16     kind           0x8001 rule_violation, 0x8002 rule_failure,
                             0x8003 norm_refusal, 0x8004 obligation_missed,
-                            0x8005 observable
+                            0x8005 observable; 0x8101 envelope, 0x8102
+                            voice, 0x8103 note (RFC 0010)
  10  u16     aux            rule_failure: 1 trap, 2 out of fuel, 3 bad return
-                            value; norm_refusal: status code; else 0
+                            value; norm_refusal: status code; envelope:
+                            sustain ‰; note: loudness ‰; else 0
  12  u32     subject        rule_*: index among the module's `dol_rule.`
                             exports in byte order; norm_*: world ABI function
-                            index; observable: an id the Spirit chooses
+                            index; observable: an id the Spirit chooses;
+                            envelope, voice: its id; note: voice id (0–255)
  16  u32     reserved = 0
- 20  i32[3]  value          observable payload; else 0
+ 20  i32[3]  value          observable payload; envelope: attack, decay,
+                            release µs; voice: timbre, envelope id, 0;
+                            note: pitch mHz, offset µs, length µs; else 0
 ```
+
+**Streaming** (RFC 0010). A DOL world that calls `check_rules` also exports `input_log_drain(count)`, which removes the first `count` records once the host has stored them; hosts drain after `init()`, every `frame()` and every `tick()`, so a narrative has no length limit while the window stays 16,384 records. Per tick a world records at most 1,024 events, 64 notes and 32 envelope and voice definitions; past a cap the call returns RESOURCE_LIMIT (−4), records nothing and does not count in `dropped`. A world that records sound declares `const WORLD_TICK_US: i64 = …` (1–1,000,000), exported as `world_tick_us()`.
 
 Spirits record their own observables with `Runtime::record_event`; the VM records rule results and refusals through `vcil_record_event`. The orrery writes v3; the cube stays on v1, so it refuses events (−3). A replay driver compares the events of the original and regenerated logs, in order, and fails on the first difference.
 
