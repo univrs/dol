@@ -1,6 +1,6 @@
 # RFC 0010: Sound events and the streaming log (`world.sound.v1`)
 
-Version 0.1.1 · Draft · 2026-12-25 · Builds on RFC 0003 (0.2.2) §3.5, RFC 0007 (0.1.1), RFC 0008 (0.1.2), RFC 0009 (0.1.0) · Design input: `worlds/lib/music/music_specs.md` §7 (revision 4)
+Version 0.1.2 · Accepted (Amir, 2026-12-25) · 2026-12-25 · Builds on RFC 0003 (0.2.2) §3.5, RFC 0007 (0.1.1), RFC 0008 (0.1.2), RFC 0009 (0.1.0) · Design input: `worlds/lib/music/music_specs.md` §7 (revision 4)
 
 ## 1. Summary
 
@@ -147,8 +147,13 @@ Kinds in this range are sound. A host can therefore tell them apart from rule, n
 |---|---|
 | 0.1.0 | Draft |
 | 0.1.1 | After the VUDO host review (2026-12-25): every host drains (§3.2); DOL worlds gain `set_replay` and `world_tick` so segments replay (§3.4); segments fit the scratch buffer, 2^16 records; run records hold segments (VUDO); the `0x8100` clock event is replaced by the `world_tick_us()` export (§4). |
+| 0.1.2 | Accepted by Amir (2026-12-25): all four §9 decisions. |
 
-## 9. Decisions for Amir
+## 9. Decisions (accepted)
+
+Amir accepted all four on 2026-12-25 (18:45 CST, confirmed directly): the streaming log, so a narrative has no length limit; the caps in §5 as written; the kinds and field ranges in §4; and the tick length through `world_tick_us()`.
+
+### As proposed
 
 1. Accept the streaming log (§3), or prefer a fixed, larger buffer.
 2. The cap values in §5, including the new overall `EVENTS_PER_TICK`.

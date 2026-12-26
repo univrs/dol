@@ -8,7 +8,7 @@ Files use stable sequential numbers (`NNNN-slug.md`). The version lives in each 
 | [0002](0002-world-kernel-rebased-dol-0.8.3.md) | World Kernel & Multiverse Architecture, rebased on DOL 0.8.3 | 0.2.1 | Superseded by 0003 |
 | [0003](0003-correctness-execution-contract.md) | Correctness and Execution Contract | 0.2.2 | **Normative baseline** |
 | [0004](0004-spirit-developer-path.md) | Spirit Developer Path: .dol → vudo → local/browser → marketplace → nexus | 0.1.0 | Accepted (living; steps tracked in §3) |
-| [0005](0005-principal-identity.md) | Principal Identity, Credentials & Delegated Authority | 0.1.1 | Draft |
+| [0005](0005-principal-identity.md) | Principal Identity, Credentials & Delegated Authority | 0.1.2 | Accepted |
 | [0006](0006-contracts-on-fun.md) | Contracts on `fun` (`requires`, `ensures`, `old`, `result`) | 0.1.1 | Draft |
 | [0007](0007-executable-rules.md) | Executable rules (`holds`, `check_rules`, `host_rule_check`) | 0.1.1 | Draft (implemented in dol) |
 | [0008](0008-deontic-norms.md) | Deontic norms (`role`, `action`, `norm`: permit, prohibit, oblige) | 0.1.2 | Accepted |
