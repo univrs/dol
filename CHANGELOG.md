@@ -12,6 +12,11 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 ## [Unreleased]
 
 ### Added
+- **Replay for DOL worlds (RFC 0010 §3.5, accepted 0.2.1).** A world that calls `tick_command(tick, code, subject, a0, a1, a2)` writes each tick's command to the log as input kind `4 command`. A segment of that log replays in a fresh instance (or after `restore`) to the same state and the same events:
+  - **Generated exports:** `set_replay(len)` decodes a segment from the scratch buffer, which now holds 2^16 records. `world_tick()` is the committed-tick counter. `command_subject()` and `command_arg(i)` read the applied command.
+  - **Host action calls are queued:** an action the host calls outside a tick returns `2` (queued), or `-4` when its 64 slots are full, never a verdict. The command runs at the next tick, before the world's own command (`tick_command` then returns `-1`), and its refusal is logged at that tick. Inside a tick, an action still runs at once.
+  - **Compile-time checks:** a world that defines `world_tick`, calls `tick_command` without `check_rules`, or has a host-callable action with more than four arguments does not compile.
+  - **Other changes:** the checklist moved onto `tick_command` (still 64 lines). The Rust runtime reserves `KIND_COMMAND = 4`. `tests/replay.rs` and the checklist's replay test are the oracle: same state hash at every tick, same log.
 - The Narrative Design primitives, step 1 of `worlds/lib/music/music_specs.md` §8, as `worlds/lib` libraries whose laws are proved in Lean by `dol-check --verify` (19 laws, with hand-written proofs in `lean/DolLean/Proofs/{Play,Principle,Music}`):
   - `play.frame`: `Actor`, `Act` and `Narrative`; the narrative only grows, time runs forward, and an Act from the past changes nothing.
   - `principle.change` (Principle 0, Being): a change counts once, rest changes nothing, the past is kept.

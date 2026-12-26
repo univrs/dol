@@ -81,6 +81,9 @@ pub(crate) struct Desugared {
     pub warnings: Vec<String>,
     /// The obliging norms, for the snapshot export (RFC 0009).
     pub obligations: Vec<crate::wasm::snapshot::Obligation>,
+    /// Functions the world declares that are not exported: in a world that
+    /// replays, an action's export is its queueing entry (RFC 0010 §3.5).
+    pub hidden: Vec<String>,
 }
 
 /// Replaces roles, actions and norms with the DOL that enforces them.
@@ -472,6 +475,48 @@ pub(crate) fn desugar(decls: &mut Vec<Declaration>) -> Result<Desugared, WasmErr
             }
             _ => {}
         }
+    }
+    // RFC 0010 §3.5: in a world that calls `tick_command`, the host calls an
+    // action through `dol_host_<action>`, exported under the action's name:
+    // inside a tick it runs at once (1 or 0), outside it is queued as
+    // command 0xFF00 + its index (2, or -4 when the queue is full).
+    let replay = decls.iter().any(|d| match d {
+        Declaration::Function(f) => f.body.iter().any(|s| stmt_calls(s, "tick_command")),
+        _ => false,
+    });
+    if replay && !actions.is_empty() {
+        let mut dispatch = String::new();
+        for (k, (name, f)) in actions.iter().enumerate() {
+            if f.params.len() > 4 {
+                return Err(err(format!(
+                    "action `{name}` takes {} arguments; in a world that calls `tick_command`, \
+                     the host can call an action with at most four (RFC 0010 §3.5)",
+                    f.params.len()
+                )));
+            }
+            let code = crate::wasm::rules::ACTION_CODES + k as u64;
+            let params: Vec<String> = f.params.iter().map(|p| p.name.clone()).collect();
+            let args = params.join(", ");
+            let mut queued: Vec<&str> = params.iter().map(String::as_str).collect();
+            queued.resize(4, "0");
+            let run = &["subject", "a0", "a1", "a2"][..params.len()];
+            src.push_str(&format!(
+                "sex fun dol_host_{name}({}) -> i32 {{\n    if mem_load_i64(mem_static(\"dol_in_tick\", 8, 8)) != 0 {{\n        if {name}({args}) {{\n            return 1\n        }}\n        return 0\n    }}\n    return dol_cmd_queue({code}, {})\n}}\n\n",
+                typed(&params),
+                queued.join(", ")
+            ));
+            splice.push(Splice::None);
+            out.exports.insert(format!("dol_host_{name}"), name.clone());
+            out.hidden.push(name.clone());
+            dispatch.push_str(&format!(
+                "    if code == {code} {{\n        let r = {name}({})\n        return\n    }}\n",
+                run.join(", ")
+            ));
+        }
+        src.push_str(&format!(
+            "sex fun dol_run_action(code: i64, subject: i64, a0: i64, a1: i64, a2: i64) {{\n{dispatch}}}\n\n"
+        ));
+        splice.push(Splice::None);
     }
     for (k, (name, f)) in actions.iter().enumerate() {
         let vis = match f.visibility {

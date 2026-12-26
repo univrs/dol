@@ -103,6 +103,10 @@ pub const KIND_SET_VELOCITY: u16 = 2;
 /// v2: `Command::Move { entity, heading: aux, intent: vector[0], speed:
 /// vector[1] }`.
 pub const KIND_MOVE: u16 = 3;
+/// Reserved: a DOL world's recorded `command` (RFC 0010 §3.5). Spirits
+/// never use it and their decoder rejects it, so no later Rust kind can
+/// take this number.
+pub const KIND_COMMAND: u16 = 4;
 /// Player key of the single local player (PlayerKeyBytes) of every Spirit.
 pub const PLAYER: [u8; 32] = [0xC0; 32];
 
