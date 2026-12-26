@@ -98,6 +98,7 @@ Header (48 bytes)
 Record (32 bytes at 48 + 32·i)
   0  u64     tick           consecutive
   8  u16     kind           0 none, 1 spawn, 2 set_velocity, 3 move (v2 only)
+                            4 reserved: DOL `command` (RFC 0010 §3.5)
  10  u16     aux            move: heading (2^16 per turn); else 0
  12  u32     entity_index       set_velocity / move target, else 0
  16  u32     entity_generation  set_velocity / move target, else 0

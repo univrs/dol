@@ -79,7 +79,7 @@ Sharing segments over nexus and choosing what a node keeps is for VUDO and Nexus
 
 The checklist already has this shape: the UI writes an intent (`ASK`) in `frame()`, and `step()` applies it inside the tick. The amendment makes the intent pass through the log.
 
-**The command record.** A new VCIL v3 input kind, `4 command`, for DOL worlds. It is input, not an event (bit 15 clear), so replay consumes it and it counts as the tick's record:
+**The command record.** A new VCIL v3 input kind, `4 command`, for DOL worlds. It is input, not an event (bit 15 clear), so replay consumes it and it counts as the tick's record. Hosts never decode input kinds (VUDO's driver and browser player treat every record without bit 15 as input), and the Rust runtime uses 0–3, so kind 4 is reserved in `worlds/spirits/runtime/README.md` and the runtime's `log.rs` so that no later Rust kind reuses it:
 
 ```text
   0  u64     tick        the tick that applies it
@@ -120,14 +120,15 @@ sex fun step() -> i32 {
 
 **The generated replay exports**, with the Rust runtime's meanings:
 
-- `world_tick() -> i64`: the tick of the last input record (0 after `init`). A world that defines `world_tick` itself (the checklist does) must drop it: it becomes a reserved prelude name.
+- `world_tick() -> i64`: the **committed** tick, as in the Rust runtime, kept by a counter in the prelude: 0 after `init`, T after `restore` to T, and one more for each committed tick. It must not be derived from the log: after a drain the window holds no input record, and after `restore` the restarted log holds none either. VUDO's replay loop calls `tick()` until `world_tick()` reaches the segment's last tick, and stops on a stall. A world that defines `world_tick` itself (the checklist does) must drop it: it becomes a reserved prelude name.
 - `set_replay(len) -> i32`: decodes the VCIL v3 log in `scratch[..len]`. It returns −2, with no change, for a wrong magic, version or record size, `dropped ≠ 0`, an unknown input kind, a gap between input ticks, or a nonzero reserved field. Events are skipped (a replay regenerates them). Input records at or before `world_tick()` are skipped, and the next one must be for `world_tick() + 1`.
 - `scratch_ptr` (RFC 0009): a world with `set_replay` gets a scratch buffer of at least 48 + 32 × 2^16 bytes, so a §3.4 segment fits.
 
 **What makes replay exact.**
 
 - Frame reads that reach state only through the command are covered by the log. The number of ticks a frame runs depends on the clock, but each tick writes its own record, so replay runs the same ticks.
-- A world that changes state on the frame path (assigns a committed variable outside a tick) breaks replay. The oracle is a replay test: a live run's segment, replayed in a fresh instance, reaches the same state hash at every tick and regenerates the same events. Every committed DOL world gets this test. A compile-time check is possible later (§9, question 7).
+- **Actions called outside a tick.** A host may call an action entry point directly (G3's page calls to `publish` and `toggle`). Today a refused call records `0x8006 ACTION_REFUSED` on the frame path, which replay never runs, so the regenerated events would differ at the first one. The proposed rule (§9, question 8): an action called outside a tick is **queued as a command** for the next ticks. The compiler gives each action a code, and its arguments become the command's subject and args, so an action with more than four integer arguments cannot be called from the host (compile error). The call returns 1 for queued, or RESOURCE_LIMIT when the queue (64 commands) is full. Each tick applies at most one queued command, oldest first. If the world also issues its own command through `tick_command` in a tick that has a queued one, the queued command waits for the next tick. The tick then runs the action, its norms and its refusal events, and replay regenerates them, so G3's "direct calls are refused and logged" still holds. The alternative is that an out-of-tick call returns false and records nothing. That is simpler, but G3's evidence would become "refused, not logged".
+- A world that changes state on the frame path (assigns a committed variable outside a tick), or a tick that reads `host_input_poll` or the clock itself instead of through the command, breaks replay. The oracle is a replay test: a live run's segment, replayed in a fresh instance, reaches the same state hash at every tick and regenerates the same events. Every committed DOL world gets this test. A compile-time check is possible later (§9, question 7).
 
 ## 4. Sound event kinds (`0x8100–0x81FF`)
 
@@ -182,7 +183,7 @@ Kinds in this range are sound. A host can therefore tell them apart from rule, n
 
 **DOL (this session):**
 - the prelude: the drain export, sound kinds, caps, `world_tick_us()` from `WORLD_TICK_US`, and the compile-time bound check;
-- replay for DOL worlds (§3.5): the `4 command` input kind, `tick_command` with `command_subject`/`command_arg`, the generated `set_replay` and `world_tick`, a scratch buffer that holds a segment of 2^16 records, the checklist moved onto `tick_command`, and a replay test for every committed DOL world;
+- replay for DOL worlds (§3.5): the `4 command` input kind, `tick_command` with `command_subject`/`command_arg`, the generated `set_replay` and the committed-tick counter behind `world_tick`, the out-of-tick action queue (question 8), kind 4 reserved in the Rust runtime's `log.rs`, a scratch buffer that holds a segment of 2^16 records, the checklist moved onto `tick_command`, and a replay test for every committed DOL world;
 - `worlds/abi/vudo-world-v1.toml`: the `world.core.v1` notes, the `world.sound.v1` family and the status rows;
 - conformance fixtures;
 - tests: a live frame-script run and a `tick()` run produce the same events, and so do granted and denied runs.
@@ -206,7 +207,7 @@ Kinds in this range are sound. A host can therefore tell them apart from rule, n
 | 0.1.0 | Draft |
 | 0.1.1 | After the VUDO host review (2026-12-25): every host drains (§3.2); DOL worlds gain `set_replay` and `world_tick` so segments replay (§3.4); segments fit the scratch buffer, 2^16 records; run records hold segments (VUDO); the `0x8100` clock event is replaced by the `world_tick_us()` export (§4). |
 | 0.1.2 | Accepted by Amir (2026-12-25): all four §9 decisions. |
-| 0.2.0 | Amendment (Draft): recorded commands, so DOL worlds replay (§3.5); §8's replay item expanded; §9 questions 5–7. The DOL half of 0.1.2 (drain, sound, caps, `world_tick_us`) is built (dol#176). |
+| 0.2.0 | Amendment (Draft): recorded commands, so DOL worlds replay (§3.5); §8's replay item expanded; §9 questions 5–8. The DOL half of 0.1.2 (drain, sound, caps, `world_tick_us`) is built (dol#176). After the VUDO driver review (2026-12-25): `world_tick` is the committed-tick counter, not derived from the log; kind 4 is reserved in the Rust runtime; host calls to actions outside a tick are queued as commands (question 8). |
 
 ## 9. Decisions (accepted)
 
@@ -223,4 +224,5 @@ Amir accepted all four on 2026-12-25 (18:45 CST, confirmed directly): the stream
 
 5. The command record: input kind `4 command` with a 16-bit code, a `u32` subject and three `i32` arguments, written by `tick_command` (§3.5).
 6. `world_tick` becomes a generated, reserved name, so the checklist drops its own (its G3 count goes from 64 to 63 lines).
-7. Replay exactness checked by a replay test for every committed world (proposed), or also by a compile-time check that no committed variable is assigned on the frame path (later, if the tests show a need).
+7. Replay exactness checked by a replay test for every committed world (proposed), or also by a compile-time check that no committed variable is assigned on the frame path and that no tick reads input or the clock directly (later, if the tests show a need).
+8. Actions called outside a tick: queued as commands, so refusals stay logged and replay regenerates them (proposed); or refused with false and nothing recorded, which changes G3's evidence to "refused, not logged".
