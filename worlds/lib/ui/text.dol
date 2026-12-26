@@ -48,10 +48,13 @@ sex fun ui_text_init() {
     let bits = 0
     let row = 0
     let col = 0
-    let on = 0
+    let v = 0
+    let px = 0
+    let stride = 0
     if UI_ATLAS != 0 {
         return
     }
+    stride = UI_ATLAS_W * 4
     font_init()
     mem_store_i32(d, 1)
     mem_store_i32(d + 4, 24 + UI_ATLAS_W * UI_ATLAS_H * 4)
@@ -63,18 +66,34 @@ sex fun ui_text_init() {
         cell = code - 32
         bits = font_glyph(code)
         // Bits come out in order: bit (row * 5 + col) is the lowest left.
+        // Each font pixel is K x K = 4 x 4 texels, white: opaque when on,
+        // alpha 0 when off (so filtering never darkens an edge). A texel row
+        // of the block is two 8-byte stores of two texels.
+        px = d + 24 + (cell / 16 * 8 * UI_ATLAS_K * UI_ATLAS_W + cell % 16 * 6 * UI_ATLAS_K) * 4
         row = 0
         while row < 8 {
             col = 0
             while col < 6 {
-                on = 0
+                // 0x00ffffff twice (off), or every bit set (on).
+                v = 72057589759737855
                 if row < 7 && col < 5 {
-                    on = bits % 2
+                    if bits % 2 == 1 {
+                        v = -1
+                    }
                     bits = bits / 2
                 }
-                ui_atlas_block(d + 24, cell, row, col, on)
+                mem_store_i64(px, v)
+                mem_store_i64(px + 8, v)
+                mem_store_i64(px + stride, v)
+                mem_store_i64(px + stride + 8, v)
+                mem_store_i64(px + 2 * stride, v)
+                mem_store_i64(px + 2 * stride + 8, v)
+                mem_store_i64(px + 3 * stride, v)
+                mem_store_i64(px + 3 * stride + 8, v)
+                px = px + 16
                 col = col + 1
             }
+            px = px - 96 + 4 * stride
             row = row + 1
         }
         mem_store_i64(ui_glyph_meshes() + cell * 8, ui_mesh(0.0, 0.0, 1.0, 1.0, f64_from_i64(cell % 16 * 6) / 96.0, f64_from_i64(cell / 16 * 8) / 48.0, f64_from_i64(cell % 16 * 6 + 6) / 96.0, f64_from_i64(cell / 16 * 8 + 8) / 48.0))
@@ -85,27 +104,6 @@ sex fun ui_text_init() {
         return
     }
     UI_ATLAS = mem_load_i32(out)
-}
-
-// Fill the K x K texels of one font pixel: white, opaque when on; white with
-// alpha 0 when off (so filtering never darkens an edge).
-sex fun ui_atlas_block(pixels: i64, cell: i64, row: i64, col: i64, on: i64) {
-    let y = 0
-    let x = 0
-    let px = 0
-    let v = 16777215
-    if on == 1 {
-        v = 4294967295
-    }
-    while y < UI_ATLAS_K {
-        x = 0
-        px = pixels + (((cell / 16 * 8 + row) * UI_ATLAS_K + y) * UI_ATLAS_W + (cell % 16 * 6 + col) * UI_ATLAS_K) * 4
-        while x < UI_ATLAS_K {
-            mem_store_i32(px + x * 4, v)
-            x = x + 1
-        }
-        y = y + 1
-    }
 }
 
 pub fun text_width(len: i64, scale: i64) -> i64 {
