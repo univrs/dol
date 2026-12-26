@@ -12,6 +12,7 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 ## [Unreleased]
 
 ### Added
+- `principle_two` takes its acts through `tick_command` (RFC 0010 §3.5): each act is the tick's command record, so a live narrative replays exactly from its log. `tests/principle_two_world.rs` replays a 900-tick narrative with nine acts to the same state hash at every tick and the same log, sound included.
 - **Replay for DOL worlds (RFC 0010 §3.5, accepted 0.2.1).** A world that calls `tick_command(tick, code, subject, a0, a1, a2)` writes each tick's command to the log as input kind `4 command`. A segment of that log replays in a fresh instance (or after `restore`) to the same state and the same events:
   - **Generated exports:** `set_replay(len)` decodes a segment from the scratch buffer, which now holds 2^16 records. `world_tick()` is the committed-tick counter. `command_subject()` and `command_arg(i)` read the applied command.
   - **Host action calls are queued:** an action the host calls outside a tick returns `2` (queued), or `-4` when its 64 slots are full, never a verdict. The command runs at the next tick, before the world's own command (`tick_command` then returns `-1`), and its refusal is logged at that tick. Inside a tick, an action still runs at once.
