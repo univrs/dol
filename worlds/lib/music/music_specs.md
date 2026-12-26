@@ -319,7 +319,12 @@ The binding limit was the DOL world's own 16,384-record log buffer, not 2^20. RF
    - browser host: Web Audio scheduling from the log with lookahead, starting on the first Act
    - the capability grant (`WorldSound`, in both enums)
    - re-sync the pinned browser host on vudo.univrs.io/play
-   - with the Nexus Univrs session: the node's sound-range filter and `WorldSound` grant arm, in one network PR at the vm-pin bump
+   - with the Nexus Univrs session, in one network PR at the vm-pin bump after VUDO's segment record design lands:
+     - the node filters the whole `0x8100–0x81FF` block, reserved kinds included, and adds the `WorldSound` grant arm
+     - it stores segments as one `run_records` row each, plus an index table, added by a new table and never by `ALTER`
+     - it caps stored events per instance, keeping the last N and counting the rest
+     - it raises the `/api/records` body limit, for example to 8 MiB
+   - VUDO's segment design keeps segments shared over the network at 2^16 records or fewer, unless it tells nexus otherwise. A 2^16-record segment is about 4 MiB as hex JSON, which fits libp2p's 10 MiB response cap with room to spare.
    - nexus and vudo.univrs.io/play can then run worlds that sing
 4. **Elixir: the Principle 2 playground, "Orbits that sing"**, built on the libraries and the family. Lights orbit a centre.
    - **Pitch:** each orbit's rate is its pitch, and actors drag a light to retune it.
