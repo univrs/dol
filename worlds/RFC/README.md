@@ -13,5 +13,6 @@ Files use stable sequential numbers (`NNNN-slug.md`). The version lives in each 
 | [0007](0007-executable-rules.md) | Executable rules (`holds`, `check_rules`, `host_rule_check`) | 0.1.1 | Draft (implemented in dol) |
 | [0008](0008-deontic-norms.md) | Deontic norms (`role`, `action`, `norm`: permit, prohibit, oblige) | 0.1.2 | Accepted |
 | [0009](0009-world-snapshot.md) | Snapshot and restore for DOL worlds (`restored()`, named state) | 0.1.0 | Draft (implemented in dol) |
+| [0010](0010-sound-and-streaming-log.md) | Sound events and the streaming log (`world.sound.v1`, `input_log_drain`, segments) | 0.1.0 | Draft |
 
 Note: RFC 0003 §20 sketches `0001-world-kernel.md` / `0002-correctness-execution-contract.md`. All three historical documents are kept, so the contract is 0003. §20's example list is illustrative and is not edited.
