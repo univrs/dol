@@ -187,7 +187,21 @@ fn verify(args: &Args) -> bool {
                 return false;
             }
         };
-        let module = LeanCodegen::generate(&file, &label);
+        // `use a.b.{…}` reads `a/b.dol` from the file's directory, then from
+        // the nearest `worlds/lib`, as the WASM resolver does (ADR-015).
+        let dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+        let lib = dir.canonicalize().ok().and_then(|d| {
+            d.ancestors()
+                .map(|a| a.join("worlds").join("lib"))
+                .find(|p| p.is_dir())
+        });
+        let lookup = move |module: &[String]| {
+            let rel: PathBuf = module.iter().collect::<PathBuf>().with_extension("dol");
+            std::iter::once(dir.join(&rel))
+                .chain(lib.iter().map(|l| l.join(&rel)))
+                .find_map(|p| std::fs::read_to_string(p).ok())
+        };
+        let module = LeanCodegen::generate_with(&file, &label, &lookup);
         for note in &module.notes {
             eprintln!("{} {label}: {note}", "✗".red());
             refused = true;
