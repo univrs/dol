@@ -195,7 +195,8 @@ fn verify(args: &Args) -> bool {
         if !module.notes.is_empty() {
             continue;
         }
-        let out = args.lean_dir.join(LeanCodegen::module_path(&label));
+        let named = LeanCodegen::naming_label(&file, &label);
+        let out = args.lean_dir.join(LeanCodegen::module_path(&named));
         if let Some(dir) = out.parent() {
             if let Err(e) = std::fs::create_dir_all(dir) {
                 eprintln!("{}: {e}", dir.display());
@@ -207,7 +208,7 @@ fn verify(args: &Args) -> bool {
             return false;
         }
         println!("wrote {}", out.display());
-        modules.push(LeanCodegen::module_name(&label));
+        modules.push(LeanCodegen::module_name(&named));
     }
     if refused {
         eprintln!("not verified: parts of the files above cannot be translated to Lean");

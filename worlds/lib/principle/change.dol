@@ -1,0 +1,42 @@
+module principle.change
+
+pub gen Thing {
+    state: u64
+    changes: u64
+}
+
+docs {
+    A thing and the count of its changes: what it is, and how much past it keeps.
+}
+
+pub trait principle.change {
+    fun change(t: Thing, to: u64) -> Thing {
+        if to == t.state {
+            return t
+        }
+        return Thing { state: to, changes: t.changes + 1 }
+    }
+
+    fun fits(t: Thing) -> bool {
+        return t.changes + 1 > t.changes
+    }
+
+    law the_past_is_kept(t: Thing, to: u64) {
+        fits(t) implies change(t, to).changes >= t.changes
+    }
+
+    law rest_changes_nothing(t: Thing) {
+        change(t, t.state).state == t.state && change(t, t.state).changes == t.changes
+    }
+
+    law a_change_is_counted(t: Thing, to: u64) {
+        to != t.state implies change(t, to).changes == t.changes + 1
+    }
+}
+
+docs {
+    Being (Principle 0): a change moves a thing to a new state and counts
+    once; rest, changing to the state it already has, changes nothing; and
+    the past is kept: a thing's count of changes never goes down while it
+    fits in 64 bits.
+}

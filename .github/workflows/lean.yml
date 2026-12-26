@@ -10,6 +10,8 @@ on:
       - 'src/bin/dol-check.rs'
       - 'tests/lean_*.rs'
       - 'examples/traits/credit.escrow.dol'
+      # Libraries whose laws are proved in DolLean (music_specs §8).
+      - 'worlds/lib/**/*.dol'
   pull_request:
     paths:
       - 'lean/**'
@@ -19,6 +21,8 @@ on:
       - 'src/bin/dol-check.rs'
       - 'tests/lean_*.rs'
       - 'examples/traits/credit.escrow.dol'
+      # Libraries whose laws are proved in DolLean (music_specs §8).
+      - 'worlds/lib/**/*.dol'
 
 jobs:
   lean:

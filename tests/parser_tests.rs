@@ -1678,3 +1678,12 @@ fn test_bit_builtins_evaluate_with_operator_precedence() {
     assert_eq!(eval_int("shr_s(0 - 16, 2) + shr_u32(0 - 16, 28)"), -4 + 15);
     assert_eq!(eval_int("wrap32(0xFFFFFFFF + 2)"), 1);
 }
+
+/// A field named like a keyword (`state`, `law` …) is read after any
+/// expression, not only after a name: `f(x).state` as well as `x.state`.
+#[test]
+fn test_member_access_after_a_call_takes_keyword_field_names() {
+    let src = "fun f(t: Thing) -> u64 {\n    return change(t, t.state).state + g(t).law\n}\n";
+    let decls = metadol::parse_file_all(src).expect("member access after a call parses");
+    assert_eq!(decls.len(), 1);
+}

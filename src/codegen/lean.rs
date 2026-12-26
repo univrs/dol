@@ -70,6 +70,19 @@ impl LeanCodegen {
         }
     }
 
+    /// The name a file's Lean module is derived from: its `module` header
+    /// when it has one (`module principle.change` in
+    /// `worlds/lib/principle/change.dol` gives `principle.change.dol`, so
+    /// library modules don't collide by file name), else `label`. Pass the
+    /// result to [`module_name`](Self::module_name) and
+    /// [`module_path`](Self::module_path).
+    pub fn naming_label(file: &DolFile, label: &str) -> String {
+        match &file.module {
+            Some(m) => format!("{}.dol", m.path.join(".")),
+            None => label.to_string(),
+        }
+    }
+
     /// The Lean module name for a DOL file: `credit.escrow.dol` is
     /// `DolLean.Gen.Credit.Escrow`.
     pub fn module_name(label: &str) -> String {
@@ -191,6 +204,9 @@ struct Scope {
     current_fn: Option<String>,
     /// The namespace being written, to shorten names in it.
     namespace: String,
+    /// Expressions an enclosing `if` proves nonzero, so dividing by them
+    /// cannot trap in WASM (pure code never reassigns them).
+    nonzero: Vec<Expr>,
 }
 
 struct Gen {
@@ -390,6 +406,7 @@ impl Gen {
             state: false,
             current_fn: None,
             namespace: String::new(),
+            nonzero: Vec::new(),
         };
         for s in &g.statements {
             match s {
@@ -485,6 +502,7 @@ impl Gen {
             state: false,
             current_fn: None,
             namespace: String::new(),
+            nonzero: Vec::new(),
         };
         let ty = match &c.type_ann {
             Some(t) => self.ty(t),
@@ -549,6 +567,7 @@ impl Gen {
             state: false,
             current_fn: Some(f.name.clone()),
             namespace: namespace.to_string(),
+            nonzero: Vec::new(),
         };
         let mut params = Vec::new();
         let mut sig = String::new();
@@ -642,6 +661,7 @@ impl Gen {
             state: false,
             current_fn: None,
             namespace: ns.to_string(),
+            nonzero: Vec::new(),
         };
         let mut binders = String::new();
         for p in &law.params {
@@ -676,6 +696,7 @@ impl Gen {
             state: true,
             current_fn: None,
             namespace: String::new(),
+            nonzero: Vec::new(),
         };
         let mut parts = Vec::new();
         for c in &r.checks {
@@ -762,8 +783,9 @@ impl Gen {
                     return Err("a final `if` without `else` has no value".into());
                 };
                 let cond = self.expr(condition, Mode::Prop, scope)?;
-                let then_code = self.block(&branch_stmts(then_branch)?, scope, depth + 1)?;
-                let else_code = self.block(&branch_stmts(else_branch)?, scope, depth + 1)?;
+                let (then_scope, else_scope) = guarded(condition, scope);
+                let then_code = self.block(&branch_stmts(then_branch)?, &then_scope, depth + 1)?;
+                let else_code = self.block(&branch_stmts(else_branch)?, &else_scope, depth + 1)?;
                 Ok(format!(
                     "{pad}if {} then\n{then_code}{pad}else\n{else_code}",
                     cond.text
@@ -782,16 +804,17 @@ impl Gen {
                     );
                 }
                 let cond = self.expr(condition, Mode::Prop, scope)?;
-                let then_code = self.block(&then_stmts, scope, depth + 1)?;
+                let (then_scope, else_scope) = guarded(condition, scope);
+                let then_code = self.block(&then_stmts, &then_scope, depth + 1)?;
                 let else_code = match else_branch {
                     Some(e) => {
                         let mut else_stmts = branch_stmts(e)?;
                         if !always_returns(&else_stmts) {
                             else_stmts.extend_from_slice(rest);
                         }
-                        self.block(&else_stmts, scope, depth + 1)?
+                        self.block(&else_stmts, &else_scope, depth + 1)?
                     }
-                    None => self.block(rest, scope, depth + 1)?,
+                    None => self.block(rest, &else_scope, depth + 1)?,
                 };
                 Ok(format!(
                     "{pad}if {} then\n{then_code}{pad}else\n{else_code}",
@@ -1182,10 +1205,27 @@ impl Gen {
             BinaryOp::Add => arith("+", prec::ADD),
             BinaryOp::Sub => arith("-", prec::ADD),
             BinaryOp::Mul => arith("*", prec::MUL),
-            BinaryOp::Div | BinaryOp::Mod => Err(
-                "division: WASM traps on division by zero, but Lean defines `x / 0 = 0`, so the two would disagree"
-                    .into(),
-            ),
+            BinaryOp::Div | BinaryOp::Mod => {
+                let unsigned = matches!(
+                    self.infer(left, scope).or_else(|| self.infer(right, scope)),
+                    Some(Ty::Int { signed: false, .. })
+                );
+                let nonzero = matches!(right, Expr::Literal(Literal::Int(n)) if *n != 0)
+                    || scope.nonzero.contains(right);
+                if !unsigned {
+                    return Err(
+                        "division: only unsigned division is translated (signed `MIN / -1` traps in WASM)"
+                            .into(),
+                    );
+                }
+                if !nonzero {
+                    return Err(
+                        "division: WASM traps on division by zero, but Lean defines `x / 0 = 0`, so the two would disagree; divide by a nonzero constant, or guard the divisor (`if d == 0 { return … }`)"
+                            .into(),
+                    );
+                }
+                arith(if op == BinaryOp::Div { "/" } else { "%" }, prec::MUL)
+            }
             BinaryOp::Pow => Err("`^` is not translated yet".into()),
             BinaryOp::Eq => compare("="),
             BinaryOp::Ne => compare("≠"),
@@ -1196,12 +1236,14 @@ impl Gen {
             BinaryOp::And => logic("∧", prec::AND),
             BinaryOp::Or => logic("∨", prec::OR),
             BinaryOp::Implies => logic("→", prec::IMPLIES),
-            BinaryOp::BitAnd => match self.infer(left, scope).or_else(|| self.infer(right, scope)) {
-                // On bools `&` evaluates both sides; in pure Lean that is `∧`.
-                Some(Ty::Bool) => logic("∧", prec::AND),
-                Some(Ty::Int { .. }) | None => arith("&&&", prec::BITAND),
-                _ => Err("`&` needs two integers or two bools".into()),
-            },
+            BinaryOp::BitAnd => {
+                match self.infer(left, scope).or_else(|| self.infer(right, scope)) {
+                    // On bools `&` evaluates both sides; in pure Lean that is `∧`.
+                    Some(Ty::Bool) => logic("∧", prec::AND),
+                    Some(Ty::Int { .. }) | None => arith("&&&", prec::BITAND),
+                    _ => Err("`&` needs two integers or two bools".into()),
+                }
+            }
             _ => Err(format!("operator `{op:?}` is not translated")),
         }
     }
@@ -1240,6 +1282,33 @@ fn branch_value(e: &Expr) -> Result<&Expr, String> {
         Expr::Block(_) => Err("a branch with statements is not translated as an expression".into()),
         other => Ok(other),
     }
+}
+
+/// The scopes of an `if`'s two branches, with what its condition proves
+/// nonzero: `d != 0` and `d > 0` in the then branch, `d == 0` in the else
+/// branch (and after an early return).
+fn guarded(condition: &Expr, scope: &Scope) -> (Scope, Scope) {
+    let (mut then_scope, mut else_scope) = (scope.clone(), scope.clone());
+    if let Expr::Binary { left, op, right } = condition {
+        let zero = |e: &Expr| matches!(e, Expr::Literal(Literal::Int(0)));
+        let other = if zero(right) {
+            Some((left.as_ref(), false))
+        } else if zero(left) {
+            Some((right.as_ref(), true))
+        } else {
+            None
+        };
+        if let Some((d, flipped)) = other {
+            match (op, flipped) {
+                (BinaryOp::Eq, _) => else_scope.nonzero.push(d.clone()),
+                (BinaryOp::Ne, _) | (BinaryOp::Gt, false) | (BinaryOp::Lt, true) => {
+                    then_scope.nonzero.push(d.clone())
+                }
+                _ => {}
+            }
+        }
+    }
+    (then_scope, else_scope)
 }
 
 /// Whether every path through `stmts` ends in `return`.

@@ -2752,7 +2752,9 @@ impl<'a> Parser<'a> {
             // Special case: member access (.) should only consume an identifier
             if self.current.kind == TokenKind::Dot {
                 self.advance();
-                let field = self.expect_identifier()?;
+                // Any name a field can have, keywords like `state` included
+                // (`x.state` lexes as one qualified name; `f(x).state` comes here).
+                let field = self.expect_identifier_or_keyword()?;
 
                 // Check if this is a struct literal: Type.Variant { ... }
                 // Only treat as struct literal if:
