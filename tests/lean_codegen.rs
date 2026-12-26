@@ -180,7 +180,7 @@ fn what_lean_cannot_model_faithfully_is_refused_with_a_reason() {
 #[test]
 fn a_law_over_a_refused_function_is_refused_too() {
     let notes = refused(
-        "trait t.d {\n    fun half(x: u64) -> u64 {\n        return x / 2\n    }\n\n    law l(x: u64) {\n        half(x) <= x\n    }\n}\n\ndocs {\n    D.\n}\n",
+        "trait t.d {\n    fun half(x: i64) -> i64 {\n        return x / 2\n    }\n\n    law l(x: i64) {\n        half(x) <= x\n    }\n}\n\ndocs {\n    D.\n}\n",
     );
     assert!(notes.contains("law `l`"), "{notes}");
 }
@@ -199,6 +199,30 @@ fn the_committed_escrow_lean_is_current() {
     assert_eq!(
         out.source, committed,
         "regenerate with: dol-check --verify examples/traits/credit.escrow.dol"
+    );
+}
+
+/// A library's Lean module is named by its `module` header, not its file
+/// name, so `principle/change.dol` and a `music/change.dol` can't collide.
+#[test]
+fn library_modules_are_named_by_their_header() {
+    let file =
+        parse_dol_file("module principle.change\n\npub fun one() -> u64 {\n    return 1\n}\n")
+            .expect("parse");
+    let named = LeanCodegen::naming_label(&file, "worlds/lib/principle/change.dol");
+    assert_eq!(
+        LeanCodegen::module_name(&named),
+        "DolLean.Gen.Principle.Change"
+    );
+    assert_eq!(
+        LeanCodegen::module_path(&named),
+        "DolLean/Gen/Principle/Change.lean"
+    );
+    let plain =
+        parse_dol_file("gen Escrow {\n    funded: u64\n}\n\ndocs {\n    E.\n}\n").expect("parse");
+    assert_eq!(
+        LeanCodegen::naming_label(&plain, "examples/traits/credit.escrow.dol"),
+        "examples/traits/credit.escrow.dol"
     );
 }
 
@@ -257,4 +281,50 @@ fn top_level_functions_are_in_the_file_namespace() {
     );
     assert!(code.contains("end Hello\n"), "{code}");
     assert!(code.contains("Hello.twice x = x + x"), "{code}");
+}
+
+/// Unsigned `/` and `%` translate where the divisor cannot be 0, so WASM
+/// cannot trap and Lean's `x / 0 = 0` never comes into play: a nonzero
+/// literal, or a divisor an enclosing `if` rules out zero for.
+#[test]
+fn guarded_unsigned_division_is_translated() {
+    for (src, want) in [
+        ("fun f(a: u64) -> u64 {\n    return a % 12\n}\n", "a % 12"),
+        (
+            "fun f(a: u64, b: u64) -> u64 {\n    if b == 0 {\n        return a\n    }\n    return a / b\n}\n",
+            "a / b",
+        ),
+        (
+            "fun f(a: u64, b: u64) -> u64 {\n    if b != 0 {\n        return a % b\n    }\n    return 0\n}\n",
+            "a % b",
+        ),
+        (
+            "fun f(a: u32, b: u32) -> u32 {\n    if b > 0 {\n        return a % b\n    } else {\n        return 0\n    }\n}\n",
+            "a % b",
+        ),
+    ] {
+        let code = clean(src);
+        assert!(code.contains(want), "{src}\n{code}");
+    }
+}
+
+/// Negative oracle: division stays refused wherever the divisor may be 0,
+/// and for signed integers, where `MIN / -1` traps in WASM.
+#[test]
+fn division_that_may_trap_is_still_refused() {
+    for src in [
+        // the guard is on the other branch
+        "fun f(a: u64, b: u64) -> u64 {\n    if b == 0 {\n        return a / b\n    }\n    return a\n}\n",
+        // a guard on a different expression
+        "fun f(a: u64, b: u64, c: u64) -> u64 {\n    if c == 0 {\n        return a\n    }\n    return a % b\n}\n",
+        // `b > 0` proves nothing in the else branch
+        "fun f(a: u64, b: u64) -> u64 {\n    if b > 0 {\n        return 0\n    }\n    return a % b\n}\n",
+        // literal zero
+        "fun f(a: u64) -> u64 {\n    return a / 0\n}\n",
+        // signed, even when guarded
+        "fun f(a: i64, b: i64) -> i64 {\n    if b == 0 {\n        return a\n    }\n    return a / b\n}\n",
+        "fun f(a: i64) -> i64 {\n    return a % 3\n}\n",
+    ] {
+        assert!(refused(src).contains("division"), "{src}");
+    }
 }

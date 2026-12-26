@@ -12,6 +12,14 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 ## [Unreleased]
 
 ### Added
+- The Narrative Design primitives, step 1 of `worlds/lib/music/music_specs.md` §8, as `worlds/lib` libraries whose laws are proved in Lean by `dol-check --verify` (19 laws, with hand-written proofs in `lean/DolLean/Proofs/{Play,Principle,Music}`):
+  - `play.frame`: `Actor`, `Act` and `Narrative`; the narrative only grows, time runs forward, and an Act from the past changes nothing.
+  - `principle.change` (Principle 0, Being): a change counts once, rest changes nothing, the past is kept.
+  - `principle.motion` (Principle 1, Life): a cycle stays in its period, returns after one period, never stands still when longer than one tick; a period of 0 is rest.
+  - `music.harmony`: `Ratio` and the named intervals; stacking is free of order, a unison adds nothing, octaves double, fifth + fourth = octave, major + minor third = fifth; `pitch_mhz` for the sound ABI.
+  Worlds load them with `use` (`tests/music_libs.rs` runs each in WASM), and each guard (`fits`) is shown necessary by a counterexample theorem. `rhythm`, `envelope`, `timbre`, `voice` and `emotion` follow.
+- The Lean generator translates unsigned `/` and `%` where the divisor cannot be 0: a nonzero constant, or a divisor an enclosing `if` rules out zero for (`if d == 0 { return … }`, `if d != 0`, `if d > 0`). Division that may trap, and all signed division, is still refused.
+- A library's Lean module is named by its `module` header (`DolLean.Gen.Principle.Change`), so libraries with the same file name don't collide.
 - `metadol::wasm::modules::resolve_source(name, source, modules)`: `use` resolution without a file system, for the browser compiler on vudo.univrs.io/play. Modules come from a bundle of sources keyed by path (`ui/frame.dol`), as `worlds/lib` holds them, and the result is the same as resolving the same files on disk (the checklist compiles to identical bytes either way).
 - The streaming log and sound events (RFC 0010, accepted 2026-12-25). A world that calls `check_rules(tick)` now also exports `input_log_drain(count)`, so a host that drains after every call records a narrative of any length in the same 16,384-record window, and the kinds `0x8101` envelope, `0x8102` voice and `0x8103` note through `vcil_record_event`, each field checked (INVALID_ARGUMENT otherwise). Per tick at most 1,024 events, 64 notes and 32 definitions; past a cap the call is RESOURCE_LIMIT and does not count in `dropped`. `const WORLD_TICK_US: i64 = N` (1–1,000,000) declares the tick length, exported as `world_tick_us()`; a world that records sound without it does not compile. `worlds/abi/vudo-world-v1.toml` gains the `world.sound.v1` family (playback only; no imports) and a norm may permit it. The committed `counter-rule` and `commons-grazing` worlds are rebuilt with the larger prelude.
 - A library module loaded with `use` may hold `trait`s (ADR-015 amendment): the `fun`s of a `pub trait` are imported by name like module functions, and the trait's `law`s stay in the library for `dol-check --verify`. This lets the music primitives (`worlds/lib/music/music_specs.md`) keep each principle and its proved laws in one library trait.
@@ -53,6 +61,7 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 - Type parameters are rigid, as in Rust (breaking). The type checker used to treat a `T` as unknown, so it accepted `same(3, 2.5)` and `a > b` on an unbounded `T`. Now arguments must agree on `T`, and an operator on `T` needs a bound: `T: Eq` for `==` and `!=`, `T: Ord` for comparisons too. Arithmetic, `as`, field access and calls on a `T` are errors. Only `Eq` and `Ord` are accepted as bounds.
 
 ### Fixed
+- Member access after any expression takes keyword-like field names, as after a name: `change(t, x).state` parses (it was a parse error, while `t.state` was not).
 - A record field can hold an enum `gen`, with or without data: the WASM compiler used to try to embed it inline and fail. It now stores a pointer for a sum and the tag for a plain enum, in either declaration order.
 - A `holds` check may read a map as `M.get_or(k, d)`, `M.contains_key(k)` or `M.len()`. Written that way, the name lexes as one qualified identifier, which the check previously refused.
 

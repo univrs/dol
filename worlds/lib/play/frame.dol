@@ -1,0 +1,80 @@
+module play.frame
+
+pub gen Actor {
+    id: u64
+    role: u64
+}
+
+docs {
+    Anyone who acts in the Play: a person, or an instinctive being such as a
+    creature, a light or a heart. A Scene is not stored: it is a pure
+    function of the shared state and one Actor, so every actor's view of the
+    same Play agrees.
+}
+
+pub gen Act {
+    tick: u64
+    actor: u64
+    kind: u64
+    value: i64
+}
+
+docs {
+    One action by one actor at one tick: a tap, a key, a beat fed in, a
+    nudge, a cry. The narrative is the series of Acts.
+}
+
+pub gen Narrative {
+    acts: u64
+    last_tick: u64
+}
+
+docs {
+    How much narrative there is: the number of Acts so far and the tick of
+    the latest. The Acts themselves are in the world's log.
+}
+
+pub trait play.frame {
+    fun begin() -> Narrative {
+        return Narrative { acts: 0, last_tick: 0 }
+    }
+
+    fun admits(n: Narrative, a: Act) -> bool {
+        return a.tick >= n.last_tick
+    }
+
+    fun record(n: Narrative, a: Act) -> Narrative {
+        if a.tick < n.last_tick {
+            return n
+        }
+        return Narrative { acts: n.acts + 1, last_tick: a.tick }
+    }
+
+    fun fits(n: Narrative) -> bool {
+        return n.acts + 1 > n.acts
+    }
+
+    law the_narrative_only_grows(n: Narrative, a: Act) {
+        fits(n) implies record(n, a).acts >= n.acts
+    }
+
+    law time_runs_forward(n: Narrative, a: Act) {
+        record(n, a).last_tick >= n.last_tick
+    }
+
+    law an_admitted_act_is_counted(n: Narrative, a: Act) {
+        admits(n, a) implies record(n, a).acts == n.acts + 1
+    }
+
+    law the_past_is_not_rewritten(n: Narrative, a: Act) {
+        admits(n, a) == false implies record(n, a).acts == n.acts && record(n, a).last_tick == n.last_tick
+    }
+}
+
+docs {
+    The frame of every Play (music_specs §3): the narrative only grows. An
+    Act is recorded only at or after the latest tick, so Acts are never
+    reordered; an Act from the past is refused and changes nothing; and the
+    count of Acts never goes down while it fits in 64 bits. This is
+    Principle 0's "the past is kept", applied to the Play itself.
+}

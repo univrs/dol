@@ -1,0 +1,99 @@
+module music.harmony
+
+pub gen Ratio {
+    num: u64
+    den: u64
+}
+
+docs {
+    Two frequencies compared, num:den. A simple ratio is an interval: 2:1
+    octave, 3:2 fifth, 4:3 fourth, 5:4 major third, 6:5 minor third. The
+    same Ratio is a rhythm below about 20 Hz and a pitch above it.
+}
+
+pub trait music.harmony {
+    fun same(a: Ratio, b: Ratio) -> bool {
+        return a.num * b.den == b.num * a.den
+    }
+
+    fun stack(a: Ratio, b: Ratio) -> Ratio {
+        return Ratio { num: a.num * b.num, den: a.den * b.den }
+    }
+
+    fun unison() -> Ratio {
+        return Ratio { num: 1, den: 1 }
+    }
+
+    fun octave() -> Ratio {
+        return Ratio { num: 2, den: 1 }
+    }
+
+    fun fifth() -> Ratio {
+        return Ratio { num: 3, den: 2 }
+    }
+
+    fun fourth() -> Ratio {
+        return Ratio { num: 4, den: 3 }
+    }
+
+    fun major_third() -> Ratio {
+        return Ratio { num: 5, den: 4 }
+    }
+
+    fun minor_third() -> Ratio {
+        return Ratio { num: 6, den: 5 }
+    }
+
+    fun octave_up(r: Ratio) -> Ratio {
+        return Ratio { num: r.num * 2, den: r.den }
+    }
+
+    fun pitch_mhz(base_mhz: u64, r: Ratio) -> u64 {
+        if r.den == 0 {
+            return 0
+        }
+        return (base_mhz * r.num + r.den / 2) / r.den
+    }
+
+    law same_is_reflexive(a: Ratio) {
+        same(a, a)
+    }
+
+    law same_is_symmetric(a: Ratio, b: Ratio) {
+        same(a, b) implies same(b, a)
+    }
+
+    law stacking_order_is_free(a: Ratio, b: Ratio) {
+        same(stack(a, b), stack(b, a))
+    }
+
+    law unison_adds_nothing(a: Ratio) {
+        same(stack(a, unison()), a)
+    }
+
+    law octaves_are_doublings(a: Ratio) {
+        same(stack(a, octave()), octave_up(a))
+    }
+
+    law fifth_and_fourth_make_an_octave() {
+        same(stack(fifth(), fourth()), octave())
+    }
+
+    law major_and_minor_thirds_make_a_fifth() {
+        same(stack(major_third(), minor_third()), fifth())
+    }
+
+    law unison_keeps_the_pitch(base_mhz: u64) {
+        pitch_mhz(base_mhz, unison()) == base_mhz
+    }
+}
+
+docs {
+    Harmony: intervals compare by cross-multiplying and add by multiplying,
+    so no division is needed to state them. Stacking is free of order, a
+    unison adds nothing, an octave doubles, a fifth and a fourth make an
+    octave, and a major and a minor third make a fifth. Under 64-bit
+    wrapping these hold as stated; `same` is an equivalence on intervals
+    only while the cross products fit. `pitch_mhz` rounds a base pitch
+    times a ratio to the nearest millihertz, for the sound ABI.
+}

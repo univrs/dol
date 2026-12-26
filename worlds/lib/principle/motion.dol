@@ -1,0 +1,48 @@
+module principle.motion
+
+pub gen Cycle {
+    period: u64
+    start: u64
+}
+
+docs {
+    A motion that returns to where it began: `period` ticks to come back,
+    starting at phase `start`. A period of 0 is no motion: rest.
+}
+
+pub trait principle.motion {
+    fun at(c: Cycle, t: u64) -> u64 {
+        if c.period == 0 {
+            return c.start
+        }
+        return (c.start + t) % c.period
+    }
+
+    fun fits(c: Cycle, t: u64) -> bool {
+        return c.start + t >= c.start && c.start + t + c.period >= c.start + t
+    }
+
+    law a_cycle_stays_in_its_period(c: Cycle, t: u64) {
+        c.period > 0 implies at(c, t) < c.period
+    }
+
+    law a_cycle_returns(c: Cycle, t: u64) {
+        fits(c, t) implies at(c, t + c.period) == at(c, t)
+    }
+
+    law no_period_is_rest(c: Cycle, t: u64) {
+        c.period == 0 implies at(c, t) == c.start
+    }
+
+    law life_keeps_moving(c: Cycle, t: u64) {
+        c.period > 1 && fits(c, t) implies at(c, t + 1) != at(c, t)
+    }
+}
+
+docs {
+    Life (Principle 1): motion is change over time, and motion that returns
+    is a cycle. A cycle's phase stays inside its period and comes back after
+    exactly one period; a cycle longer than one tick never stands still from
+    one tick to the next; and a period of 0 is rest. `fits` says the phase
+    arithmetic does not wrap 64 bits.
+}

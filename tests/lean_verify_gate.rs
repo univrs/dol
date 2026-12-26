@@ -50,7 +50,14 @@ fn replace(path: &Path, from: &str, to: &str) {
 fn the_escrow_laws_are_proved() {
     let (ok, out) = verify_with(|_| {});
     assert!(ok, "{out}");
-    assert!(out.contains("8 law(s) proved"), "{out}");
+    // escrow's 8 laws, and the `worlds/lib` libraries' proved in the same build
+    for law in [
+        "Credit.Escrow.reserve_conserves",
+        "Credit.Escrow.funded_never_changes",
+    ] {
+        assert!(out.contains(&format!("✓ {law} proves")), "{out}");
+    }
+    assert!(out.contains("0 problem(s)"), "{out}");
 }
 
 #[test]
@@ -111,7 +118,7 @@ fn an_untranslatable_file_is_not_verified() {
     let file = dir.path().join("half.dol");
     std::fs::write(
         &file,
-        "trait t.half {\n    fun half(x: u64) -> u64 {\n        return x / 2\n    }\n\n    law l(x: u64) {\n        half(x) <= x\n    }\n}\n\ndocs {\n    Halving.\n}\n",
+        "trait t.half {\n    fun half(x: i64) -> i64 {\n        return x / 2\n    }\n\n    law l(x: i64) {\n        half(x) <= x\n    }\n}\n\ndocs {\n    Halving.\n}\n",
     )
     .unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_dol-check"))
