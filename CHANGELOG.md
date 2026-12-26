@@ -75,6 +75,7 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 - Type parameters are rigid, as in Rust (breaking). The type checker used to treat a `T` as unknown, so it accepted `same(3, 2.5)` and `a > b` on an unbounded `T`. Now arguments must agree on `T`, and an operator on `T` needs a bound: `T: Eq` for `==` and `!=`, `T: Ord` for comparisons too. Arithmetic, `as`, field access and calls on a `T` are errors. Only `Eq` and `Ord` are accepted as bounds.
 
 ### Fixed
+- A world that calls `tick_command` and declares no `action`s compiles. The compiler's empty action dispatcher had an empty body, so it was read as a host import ("Unknown host function `dol_run_action`"). Found by the Design Elixir session on `principle_two`.
 - Member access after any expression takes keyword-like field names, as after a name: `change(t, x).state` parses (it was a parse error, while `t.state` was not).
 - A record field can hold an enum `gen`, with or without data: the WASM compiler used to try to embed it inline and fail. It now stores a pointer for a sum and the tag for a plain enum, in either declaration order.
 - A `holds` check may read a map as `M.get_or(k, d)`, `M.contains_key(k)` or `M.len()`. Written that way, the name lexes as one qualified identifier, which the check previously refused.
