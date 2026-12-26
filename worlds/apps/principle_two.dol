@@ -1,0 +1,588 @@
+// principle_two: Orbits that sing. A room for Principle 2, written in DOL.
+//
+//   2. Dimensionality: meaning manifests where life, being and change meet.
+//
+// Four lights circle one sun. Each orbit is a ratio of the root's: heard
+// slowly it is a rhythm (over den turns of the root the light comes round
+// num times), heard fast it is a pitch (num/den over 220 Hz). One value at
+// two speeds (music_specs §4). Each time a light comes round to the top it
+// sounds a note, which the world writes into its own log as a sound event
+// (RFC 0010), so the narrative carries the music and any host can play it.
+//
+// What there is (ontology):
+//   light   an actor on an orbit (principle.motion Cycle); its ratio comes
+//           from a table of simple ratios (music.harmony)
+//   mood    arousal and valence (music.emotion): tempo, loudness, attack,
+//           timbre and mode; mode swaps the thirds, sixths and sevenths
+//   heart   a low beat on every beat of the root
+//   act     a command: one per tick at most (play.frame, RFC 0010 §3.5)
+//
+// What must and must not happen (deontology):
+//   must      no motion, no sound              rule two.no_motion_no_sound
+//   must      a simple ratio holds a form      rule two.simple_ratio_holds
+//   must      the narrative only grows         rule two.narrative_only_grows
+//   may       retune, drift, calm, excite, trouble, settle, still, heart
+//
+// The world records a broken rule and does not prevent it: drifting a light
+// by a comma (81/80) breaks two.simple_ratio_holds, and its form drifts.
+//
+// Acts are commands. The page writes an intent (ASK) on the frame path and
+// the next tick applies it, one per tick. `take_command` is where RFC 0010
+// §3.5's `tick_command` goes once the prelude has it: then the command is
+// the tick's input record and replay feeds it back.
+//
+// Memory (RFC 0003 §6.3, rule M5): a tick or frame must not allocate, and a
+// library function that returns a record (Ratio, Cues, Note) allocates. So
+// the libraries run once, in `init`: harmony gives every pitch the world can
+// sound (stack, pitch_mhz), emotion gives the cues of every mood it can
+// reach (cues), and the results go into integer tables. Ticks and frames
+// read the tables and call only the scalar library functions (within,
+// note_kind). When DOL has tick and frame arenas, the calls can move back.
+use ui.frame.{ begin_frame, submit_frame, frame_ticks, ui_width, ui_height }
+use ui.box.{ quad }
+use ui.text.{ draw_str, draw_int }
+use ui.kit.{ row, button }
+use world.kernel.{ state_words, commit_state, state_hash, next_tick, current_tick }
+use music.harmony.{ Ratio, stack, pitch_mhz }
+use music.emotion.{ Cues, cues }
+use music.voice.{ within, most, envelope_kind, voice_kind, note_kind }
+
+// ---- the world's constants ----
+const WORLD_TICK_US: i64 = 16667  // 60 ticks a second
+const ROOT: i64 = 14400           // phase units in one turn of the root: 4 beats
+const BEAT: i64 = 3600            // phase units in one beat
+const BASE_MHZ: i64 = 220000      // the root light, A3
+const LIGHTS: i64 = 4
+const STEP: i64 = 250             // one act of feeling, in permille
+const REDEFINE: i64 = 600         // sound definitions are written again every 10 s
+
+// Command codes (the world's own, 1 … 0xFEFF).
+const RETUNE: i64 = 1             // subject: light 1 … 3
+const DRIFT: i64 = 2              // subject: light 1 … 3
+const AROUSE: i64 = 3             // subject: 0 calmer, 1 more excited
+const VALENCE: i64 = 4            // subject: 0 more troubled, 1 more settled
+const STILL_ACT: i64 = 5
+const HEART_ACT: i64 = 6
+
+// ---- committed state ----
+sex var PHASE: i64 = 0            // the root's phase; moves by the tempo each tick
+sex var AROUSAL: i64 = 0          // -1000 … 1000
+sex var MOOD_V: i64 = 500         // valence, -1000 … 1000; both move in steps of 250
+sex var STILL: i64 = 0            // 1 = no motion
+sex var HEART: i64 = 1
+sex var IDX1: i64 = 2             // ratio table index of lights 1 … 3 (light 0 is the root)
+sex var IDX2: i64 = 4
+sex var IDX3: i64 = 7
+sex var DRIFTS: i64 = 0           // bit i: light i is a comma off
+sex var ACTS: i64 = 0             // the narrative: acts applied
+sex var LAST_ACT: i64 = 0         // tick of the latest act
+sex var NOTES: i64 = 0            // notes sounded since the start
+
+// ---- per tick, for the rules ----
+sex var NOTES_NOW: i64 = 0
+sex var WAS_ACTS: i64 = 0
+sex var SIMPLE: i64 = 1           // 1 = every light's ratio is simple
+sex var DEFINED: i64 = 0          // tick the sound definitions were last written
+
+// ---- acts asked for since the last tick ----
+sex var ASK: i64 = 0
+sex var ASK_SUBJECT: i64 = 0
+
+// ---- presentation, never hashed ----
+sex var RANG0: i64 = 0           // tick each light last sounded (0 = not yet)
+sex var RANG1: i64 = 0
+sex var RANG2: i64 = 0
+sex var RANG3: i64 = 0
+sex var CX: i64 = 300
+sex var CY: i64 = 340
+sex var RADIUS: i64 = 260
+sex var PANEL_X: i64 = 640
+sex var PANEL_Y: i64 = 80
+sex var PANEL_W: i64 = 360
+
+// ---- the rules (checked by the host after every tick) ----
+rule two.no_motion_no_sound {
+    holds { STILL == 0 || NOTES_NOW == 0 }
+}
+docs {
+    Must. Sound is pressure from motion: a still world makes none. It holds
+    by construction, so a host that hears a note from a still world has
+    found a fault.
+}
+rule two.simple_ratio_holds {
+    holds { SIMPLE == 1 }
+}
+docs {
+    Must. Every light keeps a simple ratio to the root, so their orbits
+    meet again and the figure they draw closes. Drifting a light by a comma
+    breaks it: the world records the break and lets the form drift.
+}
+rule two.narrative_only_grows {
+    holds { ACTS >= WAS_ACTS }
+}
+docs {
+    Must. Acts are added to the narrative and never taken away
+    (play.frame: the narrative only grows).
+}
+
+// ---- ratios: the meaning layer ----
+
+// The table of simple ratios, index 0 … 7. Mode swaps the third, sixth and
+// seventh. This is the only place the ratios are written down.
+fun table(i: i64, major: bool) -> Ratio {
+    let n = 2
+    let d = 1
+    if i == 0 { n = 1
+        d = 1 }
+    if i == 1 { n = 9
+        d = 8 }
+    if i == 2 { n = 5
+        d = 4 }
+    if i == 3 { n = 4
+        d = 3 }
+    if i == 4 { n = 3
+        d = 2 }
+    if i == 5 { n = 5
+        d = 3 }
+    if i == 6 { n = 15
+        d = 8 }
+    if !major && i == 2 { n = 6
+        d = 5 }
+    if !major && i == 5 { n = 8
+        d = 5 }
+    if !major && i == 6 { n = 9
+        d = 5 }
+    return Ratio { num: n as u64, den: d as u64 }
+}
+
+// Tables, filled once by `learn` (init): for mode m (0 major, 1 minor),
+// index i and drift k (0 or 1): num, den and pitch in mHz.
+fun ratios() -> i64 { return mem_static("p2_ratios", 768, 8) }
+// For each mood (arousal, valence in steps of 250): tempo, loudness, attack, major, timbre.
+fun moods() -> i64 { return mem_static("p2_moods", 3240, 8) }
+sex var LEARNED: i64 = 0
+
+sex fun learn() {
+    let comma = Ratio { num: 81, den: 80 }
+    for m in 0..2 {
+        for i in 0..8 {
+            let r = table(i, m == 0)
+            for k in 0..2 {
+                let q = if k == 1 { stack(r, comma) } else { r }
+                let at = ratios() + ((m * 8 + i) * 2 + k) * 24
+                mem_store_i64(at, q.num as i64)
+                mem_store_i64(at + 8, q.den as i64)
+                mem_store_i64(at + 16, pitch_mhz(BASE_MHZ as u64, q) as i64)
+            }
+        }
+    }
+    for a in 0..9 {
+        for v in 0..9 {
+            let c = cues(a * 250 - 1000, v * 250 - 1000)
+            let at = moods() + (a * 9 + v) * 40
+            mem_store_i64(at, c.tempo_bpm)
+            mem_store_i64(at + 8, c.loudness)
+            mem_store_i64(at + 16, c.attack_us)
+            mem_store_i64(at + 24, if c.major { 1 } else { 0 })
+            mem_store_i64(at + 32, c.timbre)
+        }
+    }
+    LEARNED = 1
+}
+
+fun idx(light: i64) -> i64 {
+    return match light { 1 => IDX1, 2 => IDX2, 3 => IDX3, _ => 0 }
+}
+
+fun drifted(light: i64) -> bool {
+    return bit_and(shr_u(DRIFTS, light), 1) == 1
+}
+
+fun mode() -> i64 {
+    return if mood(3) == 1 { 0 } else { 1 }
+}
+
+// A light's ratio to the root (a comma, 81/80, off when it drifts) and its pitch.
+fun entry(light: i64) -> i64 {
+    return ratios() + ((mode() * 8 + idx(light)) * 2 + if drifted(light) { 1 } else { 0 }) * 24
+}
+fun rnum(light: i64) -> i64 { return mem_load_i64(entry(light)) }
+fun rden(light: i64) -> i64 { return mem_load_i64(entry(light) + 8) }
+fun pitch(light: i64) -> i64 { return mem_load_i64(entry(light) + 16) }
+fun simple(light: i64) -> bool { return rnum(light) <= 16 && rden(light) <= 16 }
+
+// The cues of the current mood: 0 tempo, 1 loudness, 2 attack, 3 major, 4 timbre.
+fun mood(field: i64) -> i64 {
+    return mem_load_i64(moods() + ((AROUSAL + 1000) / 250 * 9 + (MOOD_V + 1000) / 250) * 40 + field * 8)
+}
+
+fun bounded(x: i64) -> i64 {
+    return if x < -1000 { -1000 } else { if x > 1000 { 1000 } else { x } }
+}
+
+// ---- motion: each orbit is a cycle of the root's phase ----
+
+// Where a light is in its own turn: in a turn of den roots it comes round num times.
+fun period(light: i64) -> i64 {
+    return rden(light) * ROOT
+}
+
+fun place(light: i64, phase: i64) -> i64 {
+    return (phase * rnum(light)) % period(light)
+}
+
+// ---- acts ----
+
+// The tick's command. Today it is the page's intent; with RFC 0010 §3.5 it
+// becomes tick_command(t, ASK, ASK_SUBJECT, 0, 0, 0), recorded and replayed.
+sex fun take_command(t: i64) -> i64 {
+    let c = ASK
+    ASK = 0
+    return c
+}
+
+sex fun apply(t: i64, code: i64, subject: i64) {
+    let ok = 1
+    if code == RETUNE && subject >= 1 && subject <= 3 {
+        if subject == 1 { IDX1 = (IDX1 + 1) % 8 }
+        if subject == 2 { IDX2 = (IDX2 + 1) % 8 }
+        if subject == 3 { IDX3 = (IDX3 + 1) % 8 }
+    } else if code == DRIFT && subject >= 1 && subject <= 3 {
+        DRIFTS = bit_xor(DRIFTS, shl(1, subject))
+    } else if code == AROUSE {
+        AROUSAL = bounded(AROUSAL + if subject == 1 { STEP } else { 0 - STEP })
+        DEFINED = 0
+    } else if code == VALENCE {
+        MOOD_V = bounded(MOOD_V + if subject == 1 { STEP } else { 0 - STEP })
+        DEFINED = 0
+    } else if code == STILL_ACT {
+        STILL = 1 - STILL
+    } else if code == HEART_ACT {
+        HEART = 1 - HEART
+    } else {
+        ok = 0
+    }
+    // play.frame's record, in scalars (M5): an act from the past changes nothing
+    if ok == 1 && t >= LAST_ACT {
+        ACTS = ACTS + 1
+        LAST_ACT = t
+        // observable: the act (subject = its code; v0 its subject, then the mood)
+        let e = vcil_record_event(32773, 0, code as i32, subject as i32, AROUSAL as i32, MOOD_V as i32)
+    }
+}
+
+// ---- sound ----
+
+// Envelope 0 is the lights', from the mood's attack; envelope 1 the heart's.
+// Voices 0 … 3 are the lights, voice 4 the heart.
+sex fun define_sound() {
+    let e = envelope_kind() as i32
+    let v = voice_kind() as i32
+    let r = vcil_record_event(e, 550, 0, mood(2) as i32, 160000, 500000)
+    r = vcil_record_event(e, 0, 1, 2000, 90000, 60000)
+    for i in 0..LIGHTS {
+        r = vcil_record_event(v, 0, i as i32, mood(4) as i32, 0, 0)
+    }
+    r = vcil_record_event(v, 0, 4, 0, 1, 0)
+}
+
+// One note, its fields brought into the sound ABI's ranges (music.voice clamp, in scalars).
+sex fun sound(voice: i64, mhz: i64, offset_us: i64, length_us: i64, loudness: i64) {
+    let r = vcil_record_event(note_kind() as i32, within(loudness as u64, 0, 1000) as i32, within(voice as u64, 0, 255) as i32, within(mhz as u64, 1, most()) as i32, within(offset_us as u64, 0, WORLD_TICK_US as u64) as i32, within(length_us as u64, 1, most()) as i32)
+    if r == 0 {
+        NOTES_NOW = NOTES_NOW + 1
+        NOTES = NOTES + 1
+    }
+}
+
+// When in the tick a crossing fell: `over` phase units past it, moving `speed` a tick.
+fun offset_of(over: i64, speed: i64) -> i64 {
+    if speed <= 0 {
+        return 0
+    }
+    return WORLD_TICK_US - over * WORLD_TICK_US / speed
+}
+
+sex fun rang(light: i64, t: i64) {
+    if light == 0 { RANG0 = t }
+    if light == 1 { RANG1 = t }
+    if light == 2 { RANG2 = t }
+    if light == 3 { RANG3 = t }
+}
+
+// ---- the tick ----
+
+sex fun commit() -> i32 {
+    let w = state_words()
+    mem_store_i64(w, PHASE)
+    mem_store_i64(w + 8, AROUSAL)
+    mem_store_i64(w + 16, MOOD_V)
+    mem_store_i64(w + 24, STILL)
+    mem_store_i64(w + 32, HEART)
+    mem_store_i64(w + 40, IDX1)
+    mem_store_i64(w + 48, IDX2)
+    mem_store_i64(w + 56, IDX3)
+    mem_store_i64(w + 64, DRIFTS)
+    mem_store_i64(w + 72, ACTS)
+    mem_store_i64(w + 80, LAST_ACT)
+    mem_store_i64(w + 88, NOTES)
+    commit_state(0x32505257, current_tick(), 12)
+    return 0
+}
+
+sex fun step() -> i32 {
+    let t = next_tick()
+    let was = PHASE
+    NOTES_NOW = 0
+    WAS_ACTS = ACTS
+    if LEARNED == 0 { learn() }
+    let code = take_command(t)
+    if code > 0 {
+        apply(t, code, ASK_SUBJECT)
+    }
+    let speed = mood(0)
+    let length = 54000000 / speed
+    let loud = mood(1)
+    SIMPLE = if simple(1) && simple(2) && simple(3) { 1 } else { 0 }
+    if DEFINED == 0 || t - DEFINED >= REDEFINE {
+        define_sound()
+        DEFINED = t
+    }
+    if STILL == 0 {
+        PHASE = PHASE + speed
+        for i in 0..LIGHTS {
+            let now = place(i, PHASE)
+            if now < place(i, was) {
+                sound(i, pitch(i), offset_of(now, speed * rnum(i)), length, loud * (1000 - 120 * i) / 1000)
+                rang(i, t)
+            }
+        }
+        if HEART == 1 && PHASE % BEAT < was % BEAT {
+            sound(4, 55000, offset_of(PHASE % BEAT, speed), 150000, loud * 4 / 5)
+        }
+    }
+    check_rules(t)
+    return commit()
+}
+
+sex fun init() -> i32 {
+    learn()
+    return commit()
+}
+sex fun tick() -> i32 { return step() }
+
+// ---- drawing ----
+
+// Sine of an angle in 1/65536 turn (presentation only).
+fun isin(angle: i64) -> f64 {
+    let a = bit_and(angle, 65535)
+    let sign: f64 = 1.0
+    let x: f64 = 0.0
+    let q: f64 = 0.0
+    if a >= 32768 {
+        a = a - 32768
+        sign = -1.0
+    }
+    if a > 16384 {
+        a = 32768 - a
+    }
+    x = f64_from_i64(a) * 0.00009587379924285257
+    q = x * x
+    return sign * x * (1.0 - q / 6.0 * (1.0 - q / 20.0 * (1.0 - q / 42.0 * (1.0 - q / 72.0))))
+}
+
+fun icos(angle: i64) -> f64 {
+    return isin(angle + 16384)
+}
+
+// Kepler's third law: a light that turns k times as fast circles at k^(-2/3).
+fun orbit_radius(light: i64) -> i64 {
+    let k: f64 = f64_from_i64(rnum(light)) / f64_from_i64(rden(light))
+    let y: f64 = 1.0
+    for n in 0..24 {
+        y = y - (y * y * y * k * k - 1.0) / (3.0 * y * y * k * k)
+    }
+    return f64_to_i64(f64_from_i64(RADIUS) * 0.92 * y)
+}
+
+// A light's colour: its pitch class on the circle of fifths.
+fun pitch_class(n: i64, d: i64) -> i64 {
+    if n == 9 && d == 8 { return 2 }
+    if n == 5 && d == 4 { return 4 }
+    if n == 6 && d == 5 { return 3 }
+    if n == 4 && d == 3 { return 5 }
+    if n == 3 && d == 2 { return 7 }
+    if n == 5 && d == 3 { return 9 }
+    if n == 8 && d == 5 { return 8 }
+    if n == 15 && d == 8 { return 11 }
+    if n == 9 && d == 5 { return 10 }
+    return 0
+}
+
+fun hue(light: i64) -> i64 {
+    let e = ratios() + (mode() * 8 + idx(light)) * 48
+    let p = (pitch_class(mem_load_i64(e), mem_load_i64(e + 8)) * 7) % 12
+    return match p {
+        0 => 0xec5151, 1 => 0xec9e51, 2 => 0xecec51, 3 => 0x9eec51,
+        4 => 0x51ec51, 5 => 0x51ec9e, 6 => 0x51ecec, 7 => 0x519eec,
+        8 => 0x5151ec, 9 => 0x9e51ec, 10 => 0xec51ec, _ => 0xec519e
+    }
+}
+
+fun rang_at(light: i64) -> i64 {
+    return match light { 0 => RANG0, 1 => RANG1, 2 => RANG2, _ => RANG3 }
+}
+
+sex fun disc(cx: i64, cy: i64, r: i64, rgb: i64, layer: i64) {
+    let y = 0 - r
+    while y <= r {
+        let half = f64_to_i64(f64_sqrt(f64_from_i64(r * r - y * y)))
+        quad(cx - half, cy + y, 2 * half + 1, 2, rgb, layer)
+        y = y + 2
+    }
+}
+
+sex fun ring(cx: i64, cy: i64, r: i64, dots: i64, size: i64, rgb: i64, layer: i64) {
+    for k in 0..dots {
+        let a = k * 65536 / dots
+        let x = cx + f64_to_i64(f64_from_i64(r) * isin(a))
+        let y = cy - f64_to_i64(f64_from_i64(r) * icos(a))
+        quad(x - size / 2, y - size / 2, size, size, rgb, layer)
+    }
+}
+
+sex fun layout() {
+    let w = ui_width()
+    let h = ui_height()
+    if w >= h {
+        RADIUS = (h - 120) / 2
+        if RADIUS > (w - 420) / 2 { RADIUS = (w - 420) / 2 }
+        CX = 30 + RADIUS
+        CY = 70 + RADIUS
+        PANEL_X = CX + RADIUS + 40
+        PANEL_Y = 70
+        PANEL_W = w - PANEL_X - 20
+        if PANEL_W > 400 { PANEL_W = 400 }
+    } else {
+        RADIUS = (w - 40) / 2
+        if RADIUS > h * 3 / 10 { RADIUS = h * 3 / 10 }
+        CX = w / 2
+        CY = 70 + RADIUS
+        PANEL_X = 16
+        PANEL_Y = CY + RADIUS + 24
+        PANEL_W = w - 32
+    }
+}
+
+sex fun draw_scene(t: i64) {
+    quad(0, 0, ui_width(), ui_height(), 0x070d24, 0)
+    // the orbits, faint gold rings of dots
+    for i in 0..LIGHTS {
+        ring(CX, CY, orbit_radius(i), 72, 2, 0x5a4a22, 1)
+    }
+    // the form: the root against light 2, a closed figure while its ratio is simple
+    let e = ratios() + (mode() * 8 + idx(2)) * 48
+    let bn = mem_load_i64(e)
+    let bd = mem_load_i64(e + 8)
+    let spin = if drifted(2) { PHASE * 3 } else { 0 }
+    let fr = RADIUS * 2 / 5
+    for k in 0..140 {
+        let th = k * 65536 / 140
+        let x = CX + f64_to_i64(f64_from_i64(fr) * isin(th * bn + spin))
+        let y = CY + f64_to_i64(f64_from_i64(fr) * isin(th * bd))
+        quad(x - 1, y - 1, 3, 3, if simple(2) { 0xc9a45a } else { 0x8a6d3a }, 2)
+    }
+    // the sun
+    disc(CX, CY, RADIUS / 7, 0x3a2e14, 3)
+    disc(CX, CY, RADIUS / 10, 0x9c7a32, 4)
+    disc(CX, CY, RADIUS / 16, 0xf4d77c, 5)
+    // the lights, and a ripple where each last sounded
+    for i in 0..LIGHTS {
+        let o = orbit_radius(i)
+        let a = place(i, PHASE) * 65536 / period(i)
+        let x = CX + f64_to_i64(f64_from_i64(o) * isin(a))
+        let y = CY - f64_to_i64(f64_from_i64(o) * icos(a))
+        let age = t - rang_at(i)
+        if rang_at(i) > 0 && age >= 0 && age < 45 {
+            let fade = if age < 15 { 0xe8c25a } else { if age < 30 { 0xa88a40 } else { 0x5a4a22 } }
+            ring(CX, CY - o, 8 + age * 2, 24, 2, fade, 6)
+        }
+        disc(x, y, 9, hue(i), 7)
+        disc(x, y, 3, 0xfff6dc, 8)
+    }
+}
+
+fun mood_name() -> string {
+    let a = AROUSAL
+    let v = MOOD_V
+    if a > -200 && a < 200 && v > -200 && v < 200 { return "Calm" }
+    if v >= 200 { return if a > 200 { "Joy" } else { "Tenderness" } }
+    if v <= -200 { return if a > 200 { if v < -600 { "Fear" } else { "Anger" } } else { "Sadness" } }
+    return if a > 0 { "Excited" } else { "Calm" }
+}
+
+sex fun draw_panel() {
+    let gold = 0xe8c25a
+    let cream = 0xf3ecd8
+    let x = draw_str("Orbits that sing", 24, 20, 3, gold, 9)
+    let y = PANEL_Y
+    x = draw_str(mood_name(), PANEL_X, y, 3, gold, 9)
+    x = draw_int(mood(0), x + 16, y + 8, 2, cream, 9)
+    x = draw_str("bpm", x + 6, y + 8, 2, cream, 9)
+    y = y + 40
+    if simple(2) {
+        x = draw_int(rnum(2), PANEL_X, y, 2, cream, 9)
+        x = draw_str("/", x, y, 2, cream, 9)
+        x = draw_int(rden(2), x, y, 2, cream, 9)
+        x = draw_str(" holds a form", x, y, 2, cream, 9)
+    } else {
+        x = draw_str("a comma off: the form drifts", PANEL_X, y, 2, cream, 9)
+    }
+    y = y + 34
+    let bw = (PANEL_W - 12) / 2
+    let bh = 34
+    let i = 1
+    while i <= 3 {
+        row(PANEL_X, y, bw, bh, 12)
+        if button(match i { 1 => "Retune 2", 2 => "Retune 3", _ => "Retune 4" }, true) == 1 { ask(RETUNE, i) }
+        if i == 2 {
+            if button(if drifted(2) { "Settle 3" } else { "Drift 3" }, true) == 1 { ask(DRIFT, 2) }
+        }
+        y = y + bh + 10
+        i = i + 1
+    }
+    row(PANEL_X, y, bw, bh, 12)
+    if button("Calmer", AROUSAL > -1000) == 1 { ask(AROUSE, 0) }
+    if button("Excited", AROUSAL < 1000) == 1 { ask(AROUSE, 1) }
+    y = y + bh + 10
+    row(PANEL_X, y, bw, bh, 12)
+    if button("Troubled", MOOD_V > -1000) == 1 { ask(VALENCE, 0) }
+    if button("Settled", MOOD_V < 1000) == 1 { ask(VALENCE, 1) }
+    y = y + bh + 10
+    row(PANEL_X, y, bw, bh, 12)
+    if button(if STILL == 1 { "Move" } else { "Still" }, true) == 1 { ask(STILL_ACT, 0) }
+    if button(if HEART == 1 { "Heart off" } else { "Heart on" }, true) == 1 { ask(HEART_ACT, 0) }
+}
+
+// One intent per tick: the first click of a frame wins.
+sex fun ask(code: i64, subject: i64) {
+    if ASK == 0 {
+        ASK = code
+        ASK_SUBJECT = subject
+    }
+}
+
+sex fun frame() -> i32 {
+    for k in 0..frame_ticks() {
+        let s = step()
+    }
+    begin_frame()
+    layout()
+    draw_scene(current_tick())
+    draw_panel()
+    submit_frame()
+    return 0
+}
+
+fun state_hash_ptr() -> i32 { return state_hash() as i32 }
+sex fun world_tick() -> i64 { return current_tick() }

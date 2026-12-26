@@ -12,6 +12,7 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 ## [Unreleased]
 
 ### Added
+- `worlds/apps/principle_two.dol`, "Orbits that sing": the Principle 2 world (music_specs §8 step 4), built on `music.harmony` and `music.emotion`. Four lights orbit at simple ratios of the root, each sounding a note as it crosses the top (RFC 0010 sound events), with rules for no motion, no sound; a simple ratio holds a form; and the narrative only grows. Acts are commands, one per tick, in the shape of RFC 0010 §3.5. The library calls run once in `init` into integer tables, because a tick must not allocate (RFC 0003 M5). `tests/principle_two_world.rs` runs 3,000 ticks.
 - The rest of the Narrative Design primitives (music_specs §8 step 1), with 21 more laws proved in Lean:
   - `music.rhythm`: a steady `Pulse` returns after one period, and silence has no beat. A polyrhythm is a `music.harmony` `Ratio` over a bar: `lead` and `follow` meet on the downbeat, and a 3:2 bar has three and two onsets. Rhythm and pitch share one `Ratio`.
   - `music.timbre`: the sound ABI's five timbres as harmonic weights. A sine is one partial, a square has only odd partials, noise has none, the fundamental is full, and no partial is louder.
