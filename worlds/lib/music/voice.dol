@@ -1,0 +1,67 @@
+module music.voice
+
+pub gen Note {
+    voice: u64
+    pitch_mhz: u64
+    offset_us: u64
+    length_us: u64
+    loudness: u64
+}
+
+docs {
+    One note of a voice, in the units of the sound ABI (RFC 0010 §4): voice
+    id, pitch in millihertz, offset into the tick and length in
+    microseconds, loudness in permille.
+}
+
+pub trait music.voice {
+    fun envelope_kind() -> u64 {
+        return 33025
+    }
+
+    fun voice_kind() -> u64 {
+        return 33026
+    }
+
+    fun note_kind() -> u64 {
+        return 33027
+    }
+
+    fun most() -> u64 {
+        return 2147483647
+    }
+
+    fun valid(n: Note, tick_us: u64) -> bool {
+        return n.voice <= 255 && n.pitch_mhz >= 1 && n.pitch_mhz <= most() && n.offset_us <= tick_us && n.length_us >= 1 && n.length_us <= most() && n.loudness <= 1000
+    }
+
+    fun within(x: u64, low: u64, high: u64) -> u64 {
+        if x < low {
+            return low
+        }
+        if x > high {
+            return high
+        }
+        return x
+    }
+
+    fun clamp(n: Note, tick_us: u64) -> Note {
+        return Note { voice: within(n.voice, 0, 255), pitch_mhz: within(n.pitch_mhz, 1, most()), offset_us: within(n.offset_us, 0, tick_us), length_us: within(n.length_us, 1, most()), loudness: within(n.loudness, 0, 1000) }
+    }
+
+    law a_clamped_note_is_valid(n: Note, tick_us: u64) {
+        valid(clamp(n, tick_us), tick_us)
+    }
+
+    law a_valid_note_is_unchanged(n: Note, tick_us: u64) {
+        valid(n, tick_us) implies clamp(n, tick_us).pitch_mhz == n.pitch_mhz && clamp(n, tick_us).offset_us == n.offset_us && clamp(n, tick_us).length_us == n.length_us && clamp(n, tick_us).loudness == n.loudness && clamp(n, tick_us).voice == n.voice
+    }
+}
+
+docs {
+    Voice: an actor's sound, written into the narrative as sound events.
+    The kinds are the sound ABI's (0x8101 envelope, 0x8102 voice, 0x8103
+    note). `clamp` brings any note into the ABI's ranges, so a world that
+    records a clamped note is never refused for its fields; a note that is
+    already valid is unchanged.
+}

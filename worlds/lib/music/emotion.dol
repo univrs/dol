@@ -1,0 +1,92 @@
+module music.emotion
+use music.harmony.{ Ratio, major_third, minor_third }
+
+pub gen Cues {
+    tempo_bpm: i64
+    loudness: i64
+    register: i64
+    attack_us: i64
+    major: bool
+    timbre: i64
+}
+
+docs {
+    How an actor's inner state sounds (music_specs §6): tempo in beats per
+    minute, loudness in permille, register in semitones from the voice's
+    home pitch, attack in microseconds, major or minor mode, and a timbre
+    of the sound ABI.
+}
+
+pub trait music.emotion {
+    fun bounded(x: i64) -> i64 {
+        if x < -1000 {
+            return -1000
+        }
+        if x > 1000 {
+            return 1000
+        }
+        return x
+    }
+
+    fun timbre_of(a: i64, v: i64) -> i64 {
+        if v >= 0 {
+            if a > 300 {
+                return 3
+            }
+            return 1
+        }
+        if a > 300 {
+            return 2
+        }
+        return 0
+    }
+
+    fun cues(arousal: i64, valence: i64) -> Cues {
+        let a = bounded(arousal)
+        let v = bounded(valence)
+        return Cues { tempo_bpm: 90 + a * 50 / 1000, loudness: 600 + a * 400 / 1000, register: a * 12 / 1000, attack_us: 60000 - (a + 1000) * 28, major: v >= 0, timbre: timbre_of(a, v) }
+    }
+
+    fun third(c: Cues) -> Ratio {
+        if c.major {
+            return major_third()
+        }
+        return minor_third()
+    }
+
+    law valence_decides_the_mode(a: i64, v: i64) {
+        cues(a, v).major == (v >= 0)
+    }
+
+    law joy_is_faster_louder_and_higher_than_sadness() {
+        cues(800, 800).tempo_bpm > cues(-700, -700).tempo_bpm && cues(800, 800).loudness > cues(-700, -700).loudness && cues(800, 800).register > cues(-700, -700).register
+    }
+
+    law joy_and_tenderness_are_major_sadness_anger_and_fear_minor() {
+        cues(800, 800).major && cues(-600, 700).major && cues(-700, -700).major == false && cues(800, -800).major == false && cues(900, -600).major == false
+    }
+
+    law anger_attacks_harder_than_tenderness() {
+        cues(800, -800).attack_us < cues(-600, 700).attack_us
+    }
+
+    law joy_is_bright_tenderness_warm_sadness_dull_anger_harsh() {
+        cues(800, 800).timbre == 3 && cues(-600, 700).timbre == 1 && cues(-700, -700).timbre == 0 && cues(800, -800).timbre == 2
+    }
+
+    law the_cues_never_leave_their_range() {
+        cues(5000, 5000).tempo_bpm == 140 && cues(-5000, -5000).tempo_bpm == 40 && cues(5000, 0).loudness == 1000 && cues(-5000, 0).loudness == 200 && cues(5000, 0).attack_us == 4000 && cues(-5000, 0).attack_us == 60000
+    }
+}
+
+docs {
+    Emotion on Russell's circumplex: arousal (calm to excited) and valence
+    (unpleasant to pleasant), each -1000 … 1000 (values outside are held at
+    the ends). Arousal is carried by time and energy: faster, louder, higher
+    and with a harder attack as it rises. Valence is carried by mode: major
+    (5:4 third) when pleasant, minor (6:5) when not. Timbre: bright when
+    excited and pleasant, warm when calm and pleasant, harsh when excited
+    and unpleasant, dull when calm and unpleasant. These are research
+    directions (Juslin and Laukka 2003), not exact values; the profile laws
+    pin the directions for joy, tenderness, sadness, anger and fear.
+}

@@ -118,7 +118,7 @@ fn an_untranslatable_file_is_not_verified() {
     let file = dir.path().join("half.dol");
     std::fs::write(
         &file,
-        "trait t.half {\n    fun half(x: i64) -> i64 {\n        return x / 2\n    }\n\n    law l(x: i64) {\n        half(x) <= x\n    }\n}\n\ndocs {\n    Halving.\n}\n",
+        "trait t.half {\n    fun half(x: u64, y: u64) -> u64 {\n        return x / y\n    }\n\n    law l(x: u64, y: u64) {\n        half(x, y) <= x\n    }\n}\n\ndocs {\n    Halving.\n}\n",
     )
     .unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_dol-check"))
