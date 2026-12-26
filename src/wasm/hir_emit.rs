@@ -99,12 +99,23 @@ use crate::bitops::BitIntrinsic;
 use crate::hir::visit::{walk_expr, HirVisitor};
 use crate::hir::{
     HirBinaryOp, HirBlockExpr, HirExpr, HirFunctionDecl, HirLambdaExpr, HirLiteral, HirMatchArm,
-    HirPat, HirRecordExpr, HirStmt, HirType, HirUnaryOp, Symbol, SymbolTable,
+    HirParam, HirPat, HirRecordExpr, HirStmt, HirType, HirUnaryOp, Symbol, SymbolTable,
 };
 use std::collections::{HashMap, HashSet};
 use wasm_encoder::{BlockType, Function, Instruction, MemArg, ValType};
 
 /// Size of a list header: `{ ptr: i32, len: i32 }`.
+/// The record stack (ADR-021): records are values, made and copied here,
+/// not on the bump heap. A static buffer in a module that declares records;
+/// its first 4 bytes hold the stack pointer (0 = empty: just past the
+/// 8-byte header). A loop resets it at the top of each iteration, and a
+/// function that does not return a record resets it when it returns, so
+/// memory stays bounded however often records are made.
+pub(crate) const RECORD_STACK: &str = "dol_record_stack";
+/// Bytes of the record stack, header included. Running out traps, as a
+/// stack overflow does.
+pub const RECORD_STACK_BYTES: u32 = 8 + 16 * 1024;
+
 const LIST_HEADER_SIZE: u32 = 8;
 /// Offset of the element pointer in a list header.
 const LIST_PTR_OFFSET: u32 = 0;
@@ -832,7 +843,9 @@ impl ModuleCtx {
         }
 
         let mut code = Code::new();
+        emitter.enter_frame(&func.params, &mut code)?;
         emitter.emit_body(body, &mut code)?;
+        emitter.leave_frame(&mut code);
         code.push(Instruction::End);
         Ok(emitter.finish(&code))
     }
@@ -922,6 +935,9 @@ struct Emitter<'a> {
     depth: u32,
     /// Enclosing loops, innermost last
     loops: Vec<LoopLabels>,
+    /// The record stack mark taken on entry, restored at each return of a
+    /// function that does not return a record (ADR-021)
+    frame: Option<u32>,
 }
 
 impl<'a> Emitter<'a> {
@@ -946,6 +962,136 @@ impl<'a> Emitter<'a> {
             readonly: HashSet::new(),
             depth: 0,
             loops: Vec::new(),
+            frame: None,
+        }
+    }
+
+    // ---- the record stack (ADR-021) ----
+
+    /// Address of the record stack, in a module that declares records.
+    fn rec_base(&self) -> Option<u32> {
+        self.env.statics.get(RECORD_STACK).copied()
+    }
+
+    /// Bytes a record takes on the record stack (8-aligned).
+    fn record_bytes(&self, id: usize) -> u32 {
+        align_up(self.ctx.records[id].layout.total_size, 8)
+    }
+
+    /// A local holding the record stack pointer's raw value (a mark).
+    fn rec_mark(&mut self, base: u32, code: &mut Code) -> u32 {
+        let mark = self.temp(ValType::I32);
+        code.extend([
+            Instruction::I32Const(base as i32),
+            load(WasmFieldType::I32, 0),
+            Instruction::LocalSet(mark),
+        ]);
+        mark
+    }
+
+    /// Set the record stack pointer back to `mark`.
+    fn rec_reset(base: u32, mark: u32, code: &mut Code) {
+        code.extend([
+            Instruction::I32Const(base as i32),
+            Instruction::LocalGet(mark),
+            store(WasmFieldType::I32, 0),
+        ]);
+    }
+
+    /// `bytes` on the record stack; a local holding their address. Traps
+    /// when the stack is full.
+    fn rec_alloc(&mut self, base: u32, bytes: u32, code: &mut Code) -> u32 {
+        let (ptr, end) = (self.temp(ValType::I32), self.temp(ValType::I32));
+        code.extend([
+            // the pointer, or the first byte after the header when 0
+            Instruction::I32Const((base + 8) as i32),
+            Instruction::I32Const(base as i32),
+            load(WasmFieldType::I32, 0),
+            Instruction::LocalTee(ptr),
+            Instruction::LocalGet(ptr),
+            Instruction::I32Eqz,
+            Instruction::Select,
+            Instruction::LocalTee(ptr),
+            Instruction::I32Const(bytes as i32),
+            Instruction::I32Add,
+            Instruction::LocalTee(end),
+            Instruction::I32Const((base + RECORD_STACK_BYTES) as i32),
+            Instruction::I32GtU,
+            Instruction::If(BlockType::Empty),
+            Instruction::Unreachable,
+            Instruction::End,
+            Instruction::I32Const(base as i32),
+            Instruction::LocalGet(end),
+            store(WasmFieldType::I32, 0),
+        ]);
+        ptr
+    }
+
+    /// Copy record `id` from the address in `src` to the one in `dst`,
+    /// field by field in offset order (safe when `dst` <= `src`).
+    fn copy_record(&self, id: usize, src: u32, dst: u32, code: &mut Code) {
+        for field in &self.ctx.records[id].layout.fields {
+            code.extend([
+                Instruction::LocalGet(dst),
+                Instruction::LocalGet(src),
+                load(field.wasm_type, field.offset),
+                store(field.wasm_type, field.offset),
+            ]);
+        }
+    }
+
+    /// The record (pointer) on top of the stack, replaced by a copy of it:
+    /// on the record stack, or on the heap (`boxed`) for a map, a sum value
+    /// or a global, which outlive the record stack's frames.
+    fn copy_top(&mut self, id: usize, boxed: bool, code: &mut Code) -> Result<(), WasmError> {
+        let Some(base) = self.rec_base() else {
+            return Ok(());
+        };
+        let src = self.temp(ValType::I32);
+        code.push(Instruction::LocalSet(src));
+        let dst = if boxed {
+            let layout = &self.ctx.records[id].layout;
+            let (size, align) = (layout.total_size, layout.alignment);
+            self.emit_alloc(size, align, code)?
+        } else {
+            let bytes = self.record_bytes(id);
+            self.rec_alloc(base, bytes, code)
+        };
+        self.copy_record(id, src, dst, code);
+        code.push(Instruction::LocalGet(dst));
+        Ok(())
+    }
+
+    /// On entry (ADR-021): a function that does not return a record marks
+    /// the record stack, and each record parameter is copied, so a write to
+    /// it never reaches the caller's record.
+    fn enter_frame(&mut self, params: &[HirParam], code: &mut Code) -> Result<(), WasmError> {
+        let Some(base) = self.rec_base() else {
+            return Ok(());
+        };
+        if !matches!(self.result, Some(VTy::Record(_))) {
+            self.frame = Some(self.rec_mark(base, code));
+        }
+        for (i, param) in params.iter().enumerate() {
+            let HirPat::Var(sym) = param.pat else {
+                continue;
+            };
+            let Some(&(index, VTy::Record(id))) = self.scopes[0].get(&sym) else {
+                continue;
+            };
+            debug_assert_eq!(index, i as u32);
+            code.push(Instruction::LocalGet(index));
+            self.copy_top(id, false, code)?;
+            code.push(Instruction::LocalSet(index));
+        }
+        Ok(())
+    }
+
+    /// Restore the record stack on the way out of a function that took a
+    /// frame mark (stack-neutral: a result on the stack stays).
+    fn leave_frame(&self, code: &mut Code) {
+        if let (Some(base), Some(frame)) = (self.rec_base(), self.frame) {
+            Self::rec_reset(base, frame, code);
         }
     }
 
@@ -1090,6 +1236,9 @@ impl<'a> Emitter<'a> {
                         Ty::Never => return Ok(Ty::Never),
                         _ => return unsupported("assignment type mismatch"),
                     }
+                    if let VTy::Record(id) = ty {
+                        self.copy_top(id, true, code)?;
+                    }
                     code.push(Instruction::GlobalSet(index));
                     return Ok(Ty::Unit);
                 }
@@ -1104,6 +1253,14 @@ impl<'a> Emitter<'a> {
                     Ty::Value(got) if coerce(got, ty, code) => {}
                     Ty::Never => return Ok(Ty::Never),
                     _ => return unsupported("assignment type mismatch"),
+                }
+                // A record is assigned by copying into the target's own
+                // storage (ADR-021).
+                if let (VTy::Record(id), Some(_)) = (ty, self.rec_base()) {
+                    let src = self.temp(ValType::I32);
+                    code.push(Instruction::LocalSet(src));
+                    self.copy_record(id, src, index, code);
+                    return Ok(Ty::Unit);
                 }
                 code.push(Instruction::LocalSet(index));
                 Ok(Ty::Unit)
@@ -1128,6 +1285,7 @@ impl<'a> Emitter<'a> {
                     (Some(want), Ty::Value(got)) if coerce(got, want, code) => {}
                     _ => return unsupported("return type mismatch"),
                 }
+                self.leave_frame(code);
                 code.push(Instruction::Return);
                 Ok(Ty::Never)
             }
@@ -1177,6 +1335,13 @@ impl<'a> Emitter<'a> {
             }
             None => ty,
         };
+        // A record binding is a copy (ADR-021), unless the value is a fresh
+        // literal that nothing else can see.
+        if let VTy::Record(id) = ty {
+            if !matches!(init, HirExpr::Record(_)) {
+                self.copy_top(id, false, code)?;
+            }
+        }
         // Declare after the initializer so it sees any shadowed binding.
         let index = self.declare(sym, ty);
         code.push(Instruction::LocalSet(index));
@@ -1622,7 +1787,17 @@ impl<'a> Emitter<'a> {
                     return unsupported(format!("pattern `{}`", self.name(*sym)))
                 }
                 None => {
-                    scope.insert(*sym, (value, ty));
+                    let bound = match ty {
+                        VTy::Record(id) => {
+                            code.push(Instruction::LocalGet(value));
+                            self.copy_top(id, false, code)?;
+                            let local = self.temp(ValType::I32);
+                            code.push(Instruction::LocalSet(local));
+                            local
+                        }
+                        _ => value,
+                    };
+                    scope.insert(*sym, (bound, ty));
                     true
                 }
             },
@@ -2317,8 +2492,16 @@ impl<'a> Emitter<'a> {
         body: &HirExpr,
         code: &mut Code,
     ) -> Result<(), WasmError> {
+        // Each iteration starts from the record stack as it was before the
+        // loop (ADR-021): a loop never grows it.
+        let mark = self
+            .rec_base()
+            .map(|base| (base, self.rec_mark(base, code)));
         code.push(Instruction::Block(BlockType::Empty));
         code.push(Instruction::Loop(BlockType::Empty));
+        if let Some((base, mark)) = mark {
+            Self::rec_reset(base, mark, code);
+        }
         self.depth += 2;
         self.loops.push(LoopLabels {
             break_depth: self.depth - 1,
@@ -2565,6 +2748,9 @@ impl<'a> Emitter<'a> {
                     ))
                 }
             }
+            if let VTy::Record(rid) = want {
+                self.copy_top(rid, true, code)?;
+            }
             code.push(store(stored, offset));
         }
         code.push(Instruction::LocalGet(ptr));
@@ -2713,7 +2899,13 @@ impl<'a> Emitter<'a> {
         let layout = self.ctx.records[id].layout.clone();
         let types = self.ctx.records[id].fields.clone();
         let mut seen = vec![false; types.len()];
-        let ptr = self.emit_alloc(layout.total_size, layout.alignment, code)?;
+        let ptr = match self.rec_base() {
+            Some(base) => {
+                let bytes = self.record_bytes(id);
+                self.rec_alloc(base, bytes, code)
+            }
+            None => self.emit_alloc(layout.total_size, layout.alignment, code)?,
+        };
         for (field_sym, value) in &record.fields {
             let field = self.name(*field_sym).to_string();
             let Some(k) = layout.fields.iter().position(|f| f.name == field) else {
@@ -2973,6 +3165,9 @@ impl<'a> Emitter<'a> {
                     got, want
                 ))
             }
+        }
+        if let VTy::Record(id) = want {
+            self.copy_top(id, true, code)?;
         }
         let local = self.temp(want.val());
         code.push(Instruction::LocalSet(local));

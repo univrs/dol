@@ -1640,6 +1640,16 @@ impl WasmCompiler {
         // Static buffer addresses are constants in function bodies.
         let static_end =
             self.layout_static_region(&declarations, string_pool.data_size().max(16))?;
+        // ADR-021: records are values on a record stack, a static buffer
+        // reserved in a module that declares records.
+        let static_end = if self.gene_layouts.is_empty() {
+            static_end
+        } else {
+            let at = crate::wasm::alloc::align_up(static_end, 8);
+            self.static_buffers
+                .insert(crate::wasm::hir_emit::RECORD_STACK.to_string(), at);
+            at + crate::wasm::hir_emit::RECORD_STACK_BYTES
+        };
 
         // ============= HIR EMISSION =============
         // Free functions go through the HIR emitter when it covers the body.

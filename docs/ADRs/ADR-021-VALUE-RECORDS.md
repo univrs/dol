@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | Accepted (Amir, 2026-12-25 21:55: copy semantics, "the same route as Rust") |
+| **Status** | Accepted (Amir, 2026-12-25 21:55: copy semantics, "the same route as Rust"); implemented, representation amended as built (2026-12-26) |
 | **Date** | 2026-12-25 |
 | **Deciders** | Amir |
 | **Supersedes** | N/A |
@@ -51,14 +51,21 @@ Amir chose A on 2026-12-25. B stays the later fix for strings and lists. C was r
 
 ## Decision
 
-**A record whose fields all have scalar types is a value type.** The scalar types are `i64`, `u64`, `f64`, `bool`, and enums without data, including nested value records once nested records are supported. Such a record is:
+**Records are values, with Rust's `Copy`-struct semantics.** `let b = a`, assignment, passing an argument, a `match` binding, and storing into a map, a sum value or a global all copy the record. `b.x = 9` changes `b` only. In the example above, `f()` returns 1.
 
-- **Represented as its fields.** It lives in one WASM local per field and is never allocated.
-- **Returned by value.** A function that returns it has one WASM result per field (multi-value, a WASM 2.0 core feature that wasmtime and browsers support).
-- **Passed by value.** Each field is a separate parameter.
-- **Copied on assignment.** `let b = a`, passing an argument, storing in a list or map, and capture by a closure all copy it. `b.x = 9` changes `b` only. In the example above, `f()` returns 1.
+**Representation (amended as built, 2026-12-26).** The first draft kept a value record in one WASM local per field, with multi-value returns. That would have rewritten nearly every part of the HIR emitter, which assumes one WASM value per expression. The built design reaches the same semantics the way Rust compiles a struct that doesn't fit in registers, through memory:
 
-A record with any non-scalar field (`string`, a list, a map, a closure) is **not** a value type. It keeps today's heap representation until the arenas of RFC 0003 §6.2.
+- **A record stack.** A module that declares records reserves a 16 KiB static buffer, `dol_record_stack`. Record literals and copies are made there, never on the bump heap. A record is still an `i32` pointer, but only to its own slot.
+- **Bounded by structure.**
+  - **Loops:** each iteration resets the stack to where it was before the loop.
+  - **Calls:** a function that does not return a record resets it when it returns. That covers a host's entry points (`tick`, `frame`).
+  - **Record results:** a record-returning function leaves its result for the caller, and the caller's loop or return frees it.
+  - **Overflow:** deep recursion can still run out, and that traps like a stack overflow.
+- **Copies:**
+  - A `let`, an assignment, a parameter on entry and a `match` binding copy into a slot of their own. A fresh literal is bound without a copy.
+  - A map value, a sum payload or a global gets a heap copy, because those outlive the stack frames.
+  - Lists and tuples hold only scalars. ADR-017 keeps records out of closures.
+- **All records, shallow.** A record with a `string`, map or sum field is copied field by field too. Strings are immutable, so sharing one is not observable. A map field is shared between copies, which is the move gap below.
 
 ### Rust's other rules, and where DOL stands on them
 
@@ -69,27 +76,24 @@ The decision is to follow Rust. Two of Rust's neighbouring rules are not covered
 
 ## Consequences
 
-- **Exports:**
-  - An exported function that takes or returns a value record has one WASM parameter or result per field, in declaration order.
-  - The frozen world ABI (MISSION64 §2) uses only scalars, so it's unaffected.
-  - A host that calls a record-returning export gets several results instead of a pointer. No committed world exports one: checked with `rg "-> [A-Z]"` over `worlds/apps` and `worlds/spirits/*/*.dol` at implementation time.
-- **`sex var` of a record type:** stored as one global per field (or a fixed `mem_static` slot), never on the heap.
-- **Snapshots (RFC 0009):** a record `sex var` is saved field by field, under the variable's name plus the field name. A snapshot from before this change that holds a record pointer is refused (strict restore).
+- **Exports:** an exported record-returning function returns a pointer into the record stack, which has no meaning to the host (compare ADR-020). Each host call to one leaves one record on the stack. The world ABI uses only scalars, and no committed world exports a record-returning function.
+- **Memory:**
+  - Modules that declare records reserve 16 KiB more static memory, so the heap starts later.
+  - A trap during a call leaves the record stack where it was. A host that keeps an instance after a trap should treat it as failed, as RFC 0003 says.
+  - Committed world binaries are unchanged, because none declares records.
 - **Lean:** no change. Generated structures were already values.
-- **Music libraries:** `cues()`, `pitch_mhz()`, `stack()`, `clamp()` and the rest become free to call every tick. #183's init-time tables can go once this lands.
+- **Music libraries:** `cues()`, `pitch_mhz()`, `stack()`, `clamp()` and the rest are free to call every tick. #183's init-time tables can go.
 
-## Implementation plan
+## Implementation (as built)
 
-1. **Type check:** mark a record as *value* when every field is scalar. Reject nothing new.
-2. **HIR emitter:**
-   - `VTy::Record` gains a value form, held as a list of locals.
-   - Literals write the locals. Field reads pick a local, and field writes set it.
-   - `let` and assignment copy the locals.
-   - Function types use multi-value results, and calls bind the results to fresh locals.
-3. **Lists, maps and closures** that hold a value record store its fields inline: N × 8 bytes per element, or N captured slots.
-4. **Tests:**
-   - The aliasing example returns 1 (a negative oracle).
-   - A loop that calls a record-returning function 10^6 times leaves the heap pointer unchanged.
-   - The music libraries' WASM tests pass unchanged.
-   - #183's world runs 10^5 frames calling `cues()` every tick.
-5. **Docs:** syntax reference, CHANGELOG, and the record row in `docs/TRUSTED_BASE.md` if it applies.
+- **Code:**
+  - `src/wasm/hir_emit.rs`: the record stack (`rec_alloc`, `rec_mark`/`rec_reset`), copies (`copy_record`, `copy_top`), the frame mark on entry with parameter copies, and the reset at every return and at the top of every loop iteration.
+  - `src/wasm/compiler.rs`: reserves the buffer.
+- **Tests:** `tests/value_records.rs`, written first. Each failed on main.
+  - **Copies:** `let`, assignment, arguments, results, map copies and match bindings.
+  - **Memory:** 10^6 returned records in two pages; 200,000 host calls to `tick`.
+  - **The finding itself:** 10^6 calls to `cues`, `third` and `stack` through `use`, in one page.
+- **Tests changed to the new semantics:**
+  - `records::*`: `aliasing` returns 1, and `through_calls` returns 7.
+  - The allocation-failure and P0 probes take the heap start from `metadol::wasm::RECORD_STACK_BYTES`.
+  - A struct literal no longer exhausts the heap, so its test now checks that record-stack overflow traps without touching the string data.

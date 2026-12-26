@@ -501,10 +501,10 @@ fn p0_05_hir_allocations_are_per_call_and_never_freed() {
     }
 }
 
-/// Gene struct literals compile on the AST path (field access forces the
-/// fallback) and allocate one gene per evaluation.
+/// Gene struct literals compile on the HIR path and are values (ADR-021):
+/// on the record stack, not the heap.
 #[test]
-fn p0_05_gene_struct_literal_runs_on_hir_and_allocates_per_call() {
+fn p0_05_gene_struct_literal_runs_on_hir_and_is_a_value() {
     let src = "gen Point { x: i64\n y: i64 }\n\
                fun f() -> i64 { let p = Point { x: 1, y: 2 }\n return p.x + p.y }";
     let c = build(src, Path::Hir);
@@ -522,11 +522,10 @@ fn p0_05_gene_struct_literal_runs_on_hir_and_allocates_per_call() {
     let p2 = call(&mut s, &i, "new_Point", &[Val::I64(3), Val::I64(4)])
         .unwrap()
         .unwrap_i32();
-    assert_eq!(
-        p1 as usize,
-        HEAP_BASE + 16,
-        "f() already allocated one Point"
-    );
+    // The record stack follows the 16-byte reserved start; the heap after
+    // it. f()'s Point did not touch the heap.
+    let heap_base = 16 + metadol::wasm::RECORD_STACK_BYTES as usize;
+    assert_eq!(p1 as usize, heap_base, "f() allocated nothing on the heap");
     assert_eq!(p2 - p1, 16);
 }
 
@@ -688,7 +687,9 @@ fn p0_06_gene_constructor_traps_on_null() {
         }
     };
     assert!(err.contains("unreachable"), "{err}");
-    assert_eq!(ok, (HEAP_END - HEAP_BASE) / 16);
+    // 24 bytes of string data, then the record stack (ADR-021), then the heap.
+    let heap_base = 24 + metadol::wasm::RECORD_STACK_BYTES as usize;
+    assert_eq!(ok, (HEAP_END - heap_base) / 16);
     assert_eq!(mem.size(&s), 1, "no memory.grow");
     assert_eq!(&mem.data(&s)[0..64], &before[..], "string data unchanged");
 }

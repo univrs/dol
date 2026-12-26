@@ -4308,7 +4308,10 @@ mod allocation_failure {
 
         let args = [Val::I64(-1), Val::I64(-1)];
         let (ok, err) = call_until_trap(&mut s, &i, "new_Point", &args, true);
-        assert_eq!(ok, (HEAP_END - HEAP_START) as usize / 16);
+        // A module with records reserves the record stack (ADR-021) after
+        // its 24 bytes of string data, so the heap starts after it.
+        let heap_start = 24 + metadol::wasm::RECORD_STACK_BYTES;
+        assert_eq!(ok, (HEAP_END - heap_start) as usize / 16);
         assert!(err.contains("unreachable"), "{err}");
         // Calling again after exhaustion traps again and still writes nothing.
         let (ok, _) = call_until_trap(&mut s, &i, "new_Point", &args, true);
@@ -4317,20 +4320,32 @@ mod allocation_failure {
     }
 
     #[test]
-    fn struct_literal_traps_on_exhaustion_without_writing_address_zero() {
+    fn struct_literal_traps_on_record_stack_overflow_without_writing_address_zero() {
+        // A struct literal is a value on the record stack (ADR-021): a call
+        // frees it when it returns, so only nesting can exhaust the stack.
         let src = "gen Point { x: i64\n y: i64 }\n\
                    sex fun host_log(level: i64, msg: string) -> i64\n\
                    sex fun hello() -> i64 { return host_log(1, \"static string data\") }\n\
-                   fun f() -> i64 { let p = Point { x: -1, y: -1 }\n return p.x }";
+                   fun f() -> i64 { let p = Point { x: -1, y: -1 }\n return p.x }\n\
+                   fun deep(n: i64) -> i64 { let p = Point { x: n, y: n }\n if n == 0 { return 0 }\n return deep(n - 1) + p.x - p.y }";
         let (mut s, i) = instantiate_with_string(src);
         let mem = i.get_memory(&mut s, "memory").unwrap();
         let before = mem.data(&s)[0..64].to_vec();
         assert_eq!(&before[4..4 + STRING_DATA.len()], STRING_DATA);
 
-        let (ok, err) = call_until_trap(&mut s, &i, "f", &[], true);
-        assert_eq!(ok, (HEAP_END - HEAP_START) as usize / 16);
+        // Called again and again, a literal never runs out.
+        let f = i.get_typed_func::<(), i64>(&mut s, "f").unwrap();
+        for _ in 0..100_000 {
+            assert_eq!(f.call(&mut s, ()).unwrap(), -1);
+        }
+        // 16 KiB of record stack holds 1,024 nested 16-byte Points.
+        let deep = i.get_typed_func::<i64, i64>(&mut s, "deep").unwrap();
+        assert_eq!(deep.call(&mut s, 1000).unwrap(), 0);
+        let err = format!("{:?}", deep.call(&mut s, 5000).unwrap_err());
         assert!(err.contains("unreachable"), "{err}");
-        assert_eq!(&mem.data(&s)[0..64], &before[..], "string data clobbered");
+        // The string data (and address 0) are untouched; the record stack
+        // starts at byte 24.
+        assert_eq!(&mem.data(&s)[0..24], &before[..24], "string data clobbered");
     }
 }
 
@@ -5828,13 +5843,19 @@ fun reading() -> f64 {
         let (mut s, inst) = instance();
         assert_eq!(i(&mut s, &inst, "out_of_order"), 12, "fields by name");
         assert_eq!(i(&mut s, &inst, "write_field"), 72);
-        assert_eq!(i(&mut s, &inst, "aliasing"), 9, "records are references");
+        assert_eq!(
+            i(&mut s, &inst, "aliasing"),
+            1,
+            "records are values (ADR-021)"
+        );
     }
 
     #[test]
-    fn records_pass_and_return_by_reference() {
+    fn records_pass_and_return_by_value() {
         let (mut s, inst) = instance();
-        assert_eq!(i(&mut s, &inst, "through_calls"), 17);
+        // `shift(p, 10)` changes its own copy: `p` stays (3, 4), as in Rust
+        // (ADR-021).
+        assert_eq!(i(&mut s, &inst, "through_calls"), 7);
     }
 
     #[test]
