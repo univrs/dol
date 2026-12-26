@@ -84,7 +84,8 @@ The checklist already has this shape: the UI writes an intent (`ASK`) in `frame(
 ```text
   0  u64     tick        the tick that applies it
   8  u16     kind        4 command (0 none = a tick with no command)
- 10  u16     aux         command code, 1 … 65535 (chosen by the world)
+ 10  u16     aux         command code: 1 … 0xFEFF the world's,
+                         0xFF00 … 0xFFFE a queued action
  12  u32     subject     an argument (an item, an entity, a voice …)
  16  u32     reserved = 0
  20  i32[3]  args        three more arguments
@@ -101,7 +102,8 @@ sex fun tick_command(tick: i64, code: i32, subject: i32, a0: i32, a1: i32, a2: i
 - **Live:** writes the tick's input record from its arguments (`none` when `code` is 0) and returns `code`.
 - **In replay:** ignores its arguments, takes the next input record of the replay log (which `set_replay` has already checked is for `tick`), and returns its code. When the replay log runs out, the world is live again.
 - Either way the prelude keeps the applied command, so `command_subject()` and `command_arg(i)` (i = 0, 1, 2) read the rest of it.
-- `code` outside 0 … 65535, or a negative `subject`, is INVALID_ARGUMENT (−2): nothing is recorded and the tick applies no command.
+- `code` outside 0 … 0xFEFF (the action range above it is the compiler's, see "Actions called outside a tick" below), or a negative `subject`, is INVALID_ARGUMENT (−2): nothing is recorded and the tick applies no command.
+- It returns −1 when the tick applied a queued action instead. The world's command then waits (see below).
 - `begin_tick(tick)` stays, as `tick_command(tick, 0, 0, 0, 0, 0)`. `check_rules(tick)` is unchanged: it writes the input record only if the tick has none yet.
 
 The checklist's `step()` becomes:
@@ -110,7 +112,7 @@ The checklist's `step()` becomes:
 sex fun step() -> i32 {
     let t = next_tick()
     let c = tick_command(t, ASK, 0, 0, 0, 0)
-    ASK = 0
+    if c >= 0 { ASK = 0 }
     if c >= 1 && c <= item_count() { let ok = toggle(1, c - 1) }
     if c == 9 { let ok = publish(1) }
     check_rules(t)
@@ -127,7 +129,14 @@ sex fun step() -> i32 {
 **What makes replay exact.**
 
 - Frame reads that reach state only through the command are covered by the log. The number of ticks a frame runs depends on the clock, but each tick writes its own record, so replay runs the same ticks.
-- **Actions called outside a tick.** A host may call an action entry point directly (G3's page calls to `publish` and `toggle`). Today a refused call records `0x8006 ACTION_REFUSED` on the frame path, which replay never runs, so the regenerated events would differ at the first one. The proposed rule (§9, question 8): an action called outside a tick is **queued as a command** for the next ticks. The compiler gives each action a code, and its arguments become the command's subject and args, so an action with more than four integer arguments cannot be called from the host (compile error). The call returns 1 for queued, or RESOURCE_LIMIT when the queue (64 commands) is full. Each tick applies at most one queued command, oldest first. If the world also issues its own command through `tick_command` in a tick that has a queued one, the queued command waits for the next tick. The tick then runs the action, its norms and its refusal events, and replay regenerates them, so G3's "direct calls are refused and logged" still holds. The alternative is that an out-of-tick call returns false and records nothing. That is simpler, but G3's evidence would become "refused, not logged".
+- **Actions called outside a tick.** A host may call an action entry point directly (G3's page calls to `publish` and `toggle`). Today a refused call records `0x8006 ACTION_REFUSED` on the frame path, which replay never runs, so the regenerated events would differ at the first one. The proposed rule (§9, question 8): an action called outside a tick is **queued as a command** for the next ticks.
+  - **Codes.** The compiler gives each action a code in `0xFF00 … 0xFFFE`, in declaration order. A world's own command codes are `1 … 0xFEFF`, and `tick_command` refuses a world code in the action range (INVALID_ARGUMENT). The action's arguments become the command's subject and args. An action with more than four integer arguments cannot be called from the host (compile error).
+  - **The return is never a verdict.** Out of a tick an action returns **2** = queued, for a later tick, or RESOURCE_LIMIT (−4) when the queue (64 commands) is full. It never returns 0 or 1 out of a tick, so a caller can't mistake "queued" for "applied". Inside a tick (called from world code) an action runs at once and returns its verdict, 1 or 0, as today.
+  - **Where the verdict goes.** It comes at the tick that applies the command. A refusal is `0x8006` at that tick, and a success is the state change plus any observable. So a host that wants the verdict calls the action, runs a tick, then reads the log: the refusal is at tick N + 1, not at the committed tick of the call.
+  - **One command per tick: the queue first.** `tick_command` applies the head of the queue, if any. It runs the action itself, writes the command record with the action's code, and returns **−1**, meaning "this tick applied a queued command, so yours waits". The world keeps its intent for the next tick (`if c >= 0 { ASK = 0 }`), so a click is delayed by the queued page calls, never lost. With an empty queue, `tick_command` applies the world's command as above.
+  - **Replay is the same.** When the record's code is in the action range, `tick_command` runs that action and returns −1; otherwise it returns the code. The tick then runs the action, its norms and its refusal events, and replay regenerates them, so G3's "direct calls are refused and logged" still holds. The evidence changes shape: call, tick, then the refusal at tick N + 1.
+  - **The alternative:** an out-of-tick call returns false and records nothing. It's simpler, but G3's evidence would become "refused, not logged".
+  - **Tests that change:** `tests/checklist_laws.rs` (12 tests) and VUDO's `g3-checklist-play.mjs` call `toggle` and `publish` from the host and assert the verdict at once. Under the queue they assert after a tick. Laws L1–L6 still hold. VUDO updates its tests and the G3 evidence when this is built.
 - A world that changes state on the frame path (assigns a committed variable outside a tick), or a tick that reads `host_input_poll` or the clock itself instead of through the command, breaks replay. The oracle is a replay test: a live run's segment, replayed in a fresh instance, reaches the same state hash at every tick and regenerates the same events. Every committed DOL world gets this test. A compile-time check is possible later (§9, question 7).
 
 ## 4. Sound event kinds (`0x8100–0x81FF`)
@@ -207,7 +216,7 @@ Kinds in this range are sound. A host can therefore tell them apart from rule, n
 | 0.1.0 | Draft |
 | 0.1.1 | After the VUDO host review (2026-12-25): every host drains (§3.2); DOL worlds gain `set_replay` and `world_tick` so segments replay (§3.4); segments fit the scratch buffer, 2^16 records; run records hold segments (VUDO); the `0x8100` clock event is replaced by the `world_tick_us()` export (§4). |
 | 0.1.2 | Accepted by Amir (2026-12-25): all four §9 decisions. |
-| 0.2.0 | Amendment (Draft): recorded commands, so DOL worlds replay (§3.5); §8's replay item expanded; §9 questions 5–8. The DOL half of 0.1.2 (drain, sound, caps, `world_tick_us`) is built (dol#176). After the VUDO driver review (2026-12-25): `world_tick` is the committed-tick counter, not derived from the log; kind 4 is reserved in the Rust runtime; host calls to actions outside a tick are queued as commands (question 8). |
+| 0.2.0 | Amendment (Draft): recorded commands, so DOL worlds replay (§3.5); §8's replay item expanded; §9 questions 5–8. The DOL half of 0.1.2 (drain, sound, caps, `world_tick_us`) is built (dol#176). After the VUDO driver review (2026-12-25): `world_tick` is the committed-tick counter, not derived from the log; kind 4 is reserved in the Rust runtime; host calls to actions outside a tick are queued as commands (question 8), with return 2 = queued (never a verdict), action codes `0xFF00 … 0xFFFE`, the queue before the world's own command, and `tick_command` returning −1 so the world keeps its intent. |
 
 ## 9. Decisions (accepted)
 
@@ -225,4 +234,4 @@ Amir accepted all four on 2026-12-25 (18:45 CST, confirmed directly): the stream
 5. The command record: input kind `4 command` with a 16-bit code, a `u32` subject and three `i32` arguments, written by `tick_command` (§3.5).
 6. `world_tick` becomes a generated, reserved name, so the checklist drops its own (its G3 count goes from 64 to 63 lines).
 7. Replay exactness checked by a replay test for every committed world (proposed), or also by a compile-time check that no committed variable is assigned on the frame path and that no tick reads input or the clock directly (later, if the tests show a need).
-8. Actions called outside a tick: queued as commands, so refusals stay logged and replay regenerates them (proposed); or refused with false and nothing recorded, which changes G3's evidence to "refused, not logged".
+8. Actions called outside a tick: queued as commands, returning 2 = queued, with the verdict logged at the applying tick and the queue before the world's own command (proposed); or refused with false and nothing recorded, which changes G3's evidence to "refused, not logged".
