@@ -177,7 +177,7 @@ Kinds in this range are sound. A host can therefore tell them apart from rule, n
 
 ## 6. `world.sound.v1`
 
-- **The family.** `world.sound.v1` is a new deniable family with no imports. It maps to `CapabilityType::WorldSound`, appended at the end of both enums in `vudo_vm` (`capability.rs`, `sandbox.rs`).
+- **The family.** `world.sound.v1` is a new deniable family with no imports. It maps to `CapabilityType::WorldSound`, appended to `CapabilityType` in `vudo_vm/src/capability.rs` only: world families map through `capability.rs`, and `sandbox.rs`'s `CapabilityType` has no `World*` variants (corrected after vudo#64, which adds it with `Family::Sound` and the `world_sound` manifest name).
 - **What it gates.** It gates only whether a host **plays** sound. A world records sound events whether the capability is granted or not, and never asks: the music library never calls `host_capability_query` for sound.
 - **Denied runs.** The state hash and the recorded events are identical with WorldSound granted or denied. That is the negative oracle in music_specs §7, requirement 2.
 
@@ -216,7 +216,7 @@ Kinds in this range are sound. A host can therefore tell them apart from rule, n
 | 0.1.0 | Draft |
 | 0.1.1 | After the VUDO host review (2026-12-25): every host drains (§3.2); DOL worlds gain `set_replay` and `world_tick` so segments replay (§3.4); segments fit the scratch buffer, 2^16 records; run records hold segments (VUDO); the `0x8100` clock event is replaced by the `world_tick_us()` export (§4). |
 | 0.1.2 | Accepted by Amir (2026-12-25): all four §9 decisions. |
-| 0.2.0 | Amendment (Draft): recorded commands, so DOL worlds replay (§3.5); §8's replay item expanded; §9 questions 5–8. The DOL half of 0.1.2 (drain, sound, caps, `world_tick_us`) is built (dol#176). After the VUDO driver review (2026-12-25): `world_tick` is the committed-tick counter, not derived from the log; kind 4 is reserved in the Rust runtime; host calls to actions outside a tick are queued as commands (question 8), with return 2 = queued (never a verdict), action codes `0xFF00 … 0xFFFE`, the queue before the world's own command, and `tick_command` returning −1 so the world keeps its intent. |
+| 0.2.0 | Amendment (Draft): §6 corrected: `WorldSound` is in `capability.rs` only (vudo#64). Recorded commands, so DOL worlds replay (§3.5); §8's replay item expanded; §9 questions 5–8. The DOL half of 0.1.2 (drain, sound, caps, `world_tick_us`) is built (dol#176). After the VUDO driver review (2026-12-25): `world_tick` is the committed-tick counter, not derived from the log; kind 4 is reserved in the Rust runtime; host calls to actions outside a tick are queued as commands (question 8), with return 2 = queued (never a verdict), action codes `0xFF00 … 0xFFFE`, the queue before the world's own command, and `tick_command` returning −1 so the world keeps its intent. |
 
 ## 9. Decisions (accepted)
 
