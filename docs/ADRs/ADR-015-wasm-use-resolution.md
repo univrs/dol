@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| **Status** | Accepted 2026-12-24 (Amir); implemented in the use-resolution PR |
+| **Status** | Accepted 2026-12-24 (Amir); implemented in the use-resolution PR. Amended 2026-12-25: traits in libraries |
 | **Date** | 2026-12-24 |
 | **Deciders** | Amir (maintainer) |
 | **Supersedes** | N/A |
@@ -55,6 +55,23 @@ A resolver module (`src/wasm/modules.rs`):
 - it merges the selected declarations, including what they in turn need from their own module.
 
 `dol compile` calls it. No grammar, AST or ABI change.
+
+## Amendment (2026-12-25): traits in library modules
+
+**Accepted by Amir on 2026-12-25** ("write the amendment to ADR-015 letting a library hold a trait so we can work with rules and law on modules for sound - GO").
+
+**Context.** The music primitives (`worlds/lib/music/music_specs.md`, §2 and §8) put each principle in a `trait` whose `law`s are proved in Lean, and worlds load them with `use`. The resolver accepted only functions, constants, `gen`s and `sex var`s in a library, so `use music.harmony.{ same }` failed with "a library module holds functions, constants, `gen`s and `sex var`s only". Laws can live only in a trait, so the two requirements conflicted.
+
+**Decision.**
+- A library module may hold `trait` declarations.
+- Each `fun` of a library trait becomes an item of the module, under the module's qualified name (`music::harmony::same`), exactly like a top-level `fun`. It is importable when the trait is `pub`; the `fun`s of a private trait serve the module's other items only.
+- The trait's `law`s are not merged into the world. They stay in the library file and are proved there with `dol-check --verify`, which generates each law's Lean statement; each still needs a hand-written proof theorem imported by `DolLean`, as in `Proofs/Credit/Escrow.lean`.
+- A library trait holds only `fun`s and `law`s; any other statement is an error. A generic trait (`trait t<T>`) is an error for now. A trait `fun` and another item of the module with the same name is an error.
+- `rule`s, roles, norms and actions in a library stay errors. They belong to the world that checks them each tick; sharing them is a separate decision.
+
+**Compatibility.** Additive: a library that compiled before compiles to the same bytes. No grammar, AST or ABI change.
+
+**Tests.** `tests/use_resolution.rs`: `imports_the_funs_of_a_library_trait` and `library_trait_errors`.
 
 ## Regression tests
 

@@ -258,3 +258,80 @@ fn a_file_without_use_is_unchanged() {
         metadol::parse_dol_file(&src).unwrap()
     );
 }
+
+const HARMONY: &str = "module music.harmony @ 0.1.0\n\
+pub gen Ratio {\n    num: i64\n    den: i64\n}\n\
+docs {\n    Two frequencies compared, num:den.\n}\n\
+pub trait music.harmony {\n\
+    fun same(a: Ratio, b: Ratio) -> bool {\n        return a.num * b.den == b.num * a.den\n    }\n\
+    fun stack(a: Ratio, b: Ratio) -> Ratio {\n        return Ratio { num: a.num * b.num, den: a.den * b.den }\n    }\n\
+    fun octave() -> Ratio {\n        return Ratio { num: 2, den: 1 }\n    }\n\
+    law fifth_and_fourth_make_an_octave() {\n        same(stack(Ratio { num: 3, den: 2 }, Ratio { num: 4, den: 3 }), octave())\n    }\n\
+}\n\
+docs {\n    Intervals add by multiplying.\n}\n";
+
+/// ADR-015 amendment: a library may hold a `pub trait`; its `fun`s are
+/// imported like module functions (with the trait functions and `gen`s they
+/// use), and its laws are not merged into the world.
+#[test]
+fn imports_the_funs_of_a_library_trait() {
+    let dir = tree(&[
+        ("music/harmony.dol", HARMONY),
+        (
+            "app.dol",
+            "module app\nuse music.harmony.{ Ratio, same, stack }\n\
+             fun main() -> i64 {\n  let r = stack(Ratio { num: 3, den: 2 }, Ratio { num: 4, den: 3 })\n  if same(r, Ratio { num: 2, den: 1 }) {\n    return 1\n  }\n  return 0\n}\n",
+        ),
+    ]);
+    assert_eq!(main_i64(&dir.join("app.dol")), 1);
+    let file = resolve_file(&dir.join("app.dol")).unwrap();
+    let names: Vec<&str> = file.declarations.iter().map(|d| d.name()).collect();
+    assert!(names.contains(&"music::harmony::same"), "{names:?}");
+    assert!(!names.iter().any(|n| n.ends_with("octave")), "{names:?}");
+    assert!(
+        !file
+            .declarations
+            .iter()
+            .any(|d| matches!(d, metadol::ast::Declaration::Trait(_))),
+        "the trait and its laws stay in the library"
+    );
+}
+
+/// ADR-015 amendment: the funs of a private trait serve the module but are
+/// not importable; a library trait holds `fun`s and `law`s only, is not
+/// generic, and shares one namespace with the module's other items.
+#[test]
+fn library_trait_errors() {
+    let private = HARMONY.replace("pub trait", "trait");
+    rejects(
+        &[
+            ("music/harmony.dol", &private),
+            ("app.dol", "module app\nuse music.harmony.{ same }\n"),
+        ],
+        "`same` is private to `music.harmony`",
+    );
+    let clash = format!("{HARMONY}pub fun same(x: i64) -> i64 {{\n    return x\n}}\n");
+    rejects(
+        &[
+            ("music/harmony.dol", &clash),
+            ("app.dol", "module app\nuse music.harmony.{ same }\n"),
+        ],
+        "`same` is defined twice in the module",
+    );
+    let generic = "module music.box\npub trait music.box<T> {\n    fun id(x: T) -> T {\n        return x\n    }\n}\ndocs {\n    A box.\n}\n";
+    rejects(
+        &[
+            ("music/box.dol", generic),
+            ("app.dol", "module app\nuse music.box.{ id }\n"),
+        ],
+        "a generic trait cannot be imported yet",
+    );
+    let rule = "module music.law\nrule music.positive {\n    holds {\n        1 > 0\n    }\n}\ndocs {\n    Always.\n}\n";
+    rejects(
+        &[
+            ("music/law.dol", rule),
+            ("app.dol", "module app\nuse music.law.{ x }\n"),
+        ],
+        "holds functions, constants, `gen`s, `sex var`s and traits only",
+    );
+}

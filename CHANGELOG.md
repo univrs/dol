@@ -12,6 +12,7 @@ entries; see `git log` between the tags for their changes. Dates below are git t
 ## [Unreleased]
 
 ### Added
+- A library module loaded with `use` may hold `trait`s (ADR-015 amendment): the `fun`s of a `pub trait` are imported by name like module functions, and the trait's `law`s stay in the library for `dol-check --verify`. This lets the music primitives (`worlds/lib/music/music_specs.md`) keep each principle and its proved laws in one library trait.
 - `|| e` is a lambda with no parameters (ADR-018), wherever an operand is expected: `(|| 42)()` returns 42 and `(|| {})()` runs as a statement. After an operand `||` is still logical or, so `a || b` is unchanged. `| |` with a space still works.
 - A named function is a value of its function type (ADR-018): `let g = inc` and `apply(inc, 1)` compile in the WASM backend, as a closure with no environment. A local of the same name shadows the function. The type checker now keeps function types in signatures, so passing a function of the wrong type is an error naming both types.
 - `ui.kit` (`worlds/lib/ui/kit.dol`): generic DOL components for browser worlds on the `ui` library: `column` and `row` layouts, `button(label, enabled)` and `toggle(label, on)`. No application state or policy: a widget reports clicks and the world decides. `world.kernel` gains `next_tick`, `current_tick` and `commit_words`.

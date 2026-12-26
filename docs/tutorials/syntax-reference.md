@@ -869,7 +869,8 @@ use ui.text.{ draw_int, text_width as width }
 ```
 
 - `use a.b.{ … }` loads `a/b.dol`. It is looked up first in the entry file's directory, then in `worlds/lib` of the nearest ancestor directory that has one. The file must start with `module a.b`.
-- An imported item must be `pub`, as in Rust. A module's `sex var` can't be imported: write a `pub` function that reads or changes it. A host import (a bodiless `sex fun`) can be declared in several modules with the same signature; it is merged once.
+- An imported item must be `pub`, as in Rust. A module's `sex var` can't be imported: write a `pub` function that reads or changes it.
+- A library may hold `trait`s (ADR-015 amendment). The `fun`s of a `pub trait` are imported by name like module functions: `use music.harmony.{ Ratio, same }`. The trait's `law`s stay in the library, where `dol-check --verify` proves them; they are not merged into the world. A library trait holds only `fun`s and `law`s, can't be generic yet, and its `fun` names share the module's namespace. A host import (a bodiless `sex fun`) can be declared in several modules with the same signature; it is merged once.
 - Only what the program uses is compiled: each imported item, and what it needs from its own module. Library declarations get their module's name, such as `ui::text::draw_int`, so a library helper never clashes with a name in the app. They are exported under that name.
 - These are compile errors, each naming the file and line of the `use`:
   - an unknown module or item;
