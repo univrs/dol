@@ -5,4 +5,9 @@ import DolLean.Proofs.Credit.Escrow
 import DolLean.Proofs.Principle.Change
 import DolLean.Proofs.Principle.Motion
 import DolLean.Proofs.Music.Harmony
+import DolLean.Proofs.Music.Rhythm
+import DolLean.Proofs.Music.Timbre
+import DolLean.Proofs.Music.Envelope
+import DolLean.Proofs.Music.Voice
+import DolLean.Proofs.Music.Emotion
 import DolLean.Proofs.Play.Frame

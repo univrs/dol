@@ -180,7 +180,7 @@ fn what_lean_cannot_model_faithfully_is_refused_with_a_reason() {
 #[test]
 fn a_law_over_a_refused_function_is_refused_too() {
     let notes = refused(
-        "trait t.d {\n    fun half(x: i64) -> i64 {\n        return x / 2\n    }\n\n    law l(x: i64) {\n        half(x) <= x\n    }\n}\n\ndocs {\n    D.\n}\n",
+        "trait t.d {\n    fun half(x: u64, y: u64) -> u64 {\n        return x / y\n    }\n\n    law l(x: u64, y: u64) {\n        half(x, y) <= x\n    }\n}\n\ndocs {\n    D.\n}\n",
     );
     assert!(notes.contains("law `l`"), "{notes}");
 }
@@ -323,7 +323,78 @@ fn division_that_may_trap_is_still_refused() {
         "fun f(a: u64) -> u64 {\n    return a / 0\n}\n",
         // signed, even when guarded
         "fun f(a: i64, b: i64) -> i64 {\n    if b == 0 {\n        return a\n    }\n    return a / b\n}\n",
-        "fun f(a: i64) -> i64 {\n    return a % 3\n}\n",
+        "fun f(a: i64, b: i64) -> i64 {\n    return a % b\n}\n",
+    ] {
+        assert!(refused(src).contains("division"), "{src}");
+    }
+}
+
+const HARMONY_LIB: &str = "module music.harmony\n\npub gen Ratio {\n    num: u64\n    den: u64\n}\n\ndocs {\n    A ratio.\n}\n\npub trait music.harmony {\n    fun same(a: Ratio, b: Ratio) -> bool {\n        return a.num * b.den == b.num * a.den\n    }\n}\n\ndocs {\n    Harmony.\n}\n";
+
+fn with_harmony(src: &str) -> (String, Vec<String>) {
+    let file = parse_dol_file(src).expect("parse");
+    let lookup =
+        |path: &[String]| (path.join(".") == "music.harmony").then(|| HARMONY_LIB.to_string());
+    let out = LeanCodegen::generate_with(&file, "worlds/lib/music/rhythm.dol", &lookup);
+    (
+        out.source,
+        out.notes.iter().map(|n| n.to_string()).collect(),
+    )
+}
+
+/// A library that `use`s another imports its Lean module and refers to its
+/// items by their Lean names, so one `Ratio` serves both (music_specs §4).
+#[test]
+fn use_imports_the_other_library_lean_module() {
+    let (code, notes) = with_harmony(
+        "module music.rhythm\nuse music.harmony.{ Ratio, same }\n\npub trait music.rhythm {\n    fun locked(r: Ratio) -> bool {\n        return same(r, r)\n    }\n\n    law locks(r: Ratio) {\n        locked(r)\n    }\n}\n\ndocs {\n    Rhythm.\n}\n",
+    );
+    assert!(notes.is_empty(), "{notes:?}\n{code}");
+    assert!(
+        code.starts_with("import DolLean.Gen.Music.Harmony\n"),
+        "{code}"
+    );
+    assert!(code.contains("(r : Ratio)"), "{code}");
+    assert!(code.contains("Music.Harmony.same r r"), "{code}");
+    assert!(
+        !code.contains("structure Ratio"),
+        "the structure is imported, not redefined:\n{code}"
+    );
+}
+
+/// Negative oracles: an unknown module, an unknown item, an alias and
+/// `generate` without a lookup are refused with a reason.
+#[test]
+fn use_that_cannot_be_imported_is_refused() {
+    let (_, notes) = with_harmony(
+        "module m\nuse music.nothing.{ Ratio }\n\npub fun f() -> u64 {\n    return 1\n}\n",
+    );
+    assert!(notes.join("\n").contains("music.nothing"), "{notes:?}");
+    let (_, notes) = with_harmony(
+        "module m\nuse music.harmony.{ missing }\n\npub fun f() -> u64 {\n    return 1\n}\n",
+    );
+    assert!(notes.join("\n").contains("missing"), "{notes:?}");
+    let (_, notes) = with_harmony(
+        "module m\nuse music.harmony.{ same as eq }\n\npub fun f() -> u64 {\n    return 1\n}\n",
+    );
+    assert!(notes.join("\n").contains("as"), "{notes:?}");
+    assert!(refused(
+        "module m\nuse music.harmony.{ same }\n\npub fun f() -> u64 {\n    return 1\n}\n"
+    )
+    .contains("import"));
+}
+
+/// Signed division by a constant translates: Lean's `Int64` `/` and `%`
+/// truncate like WASM's `div_s` and `rem_s`. Only `/ -1` (which traps on
+/// MIN in WASM) and `0` stay refused.
+#[test]
+fn signed_division_by_a_safe_constant_is_translated() {
+    let code = clean("fun f(a: i32) -> i32 {\n    return a * 60 / 1000 + a % 7\n}\n");
+    assert!(code.contains("a * 60 / 1000 + a % 7"), "{code}");
+    for src in [
+        "fun f(a: i64) -> i64 {\n    return a / -1\n}\n",
+        "fun f(a: i64) -> i64 {\n    return a % 0\n}\n",
+        "fun f(a: i64, b: i64) -> i64 {\n    if b == 0 {\n        return 0\n    }\n    return a / b\n}\n",
     ] {
         assert!(refused(src).contains("division"), "{src}");
     }

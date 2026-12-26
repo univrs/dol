@@ -1,0 +1,83 @@
+module music.timbre
+
+pub trait music.timbre {
+    fun sine() -> u64 {
+        return 0
+    }
+
+    fun triangle() -> u64 {
+        return 1
+    }
+
+    fun saw() -> u64 {
+        return 2
+    }
+
+    fun square() -> u64 {
+        return 3
+    }
+
+    fun noise() -> u64 {
+        return 4
+    }
+
+    fun weight(timbre: u64, k: u64) -> u64 {
+        if k == 0 {
+            return 0
+        }
+        if timbre == 0 {
+            if k == 1 {
+                return 1000
+            }
+            return 0
+        }
+        if timbre == 2 {
+            return 1000 / k
+        }
+        if timbre == 3 {
+            if k % 2 == 0 {
+                return 0
+            }
+            return 1000 / k
+        }
+        if timbre == 1 {
+            if k % 2 == 0 {
+                return 0
+            }
+            let kk = k * k
+            if kk == 0 {
+                return 0
+            }
+            return 1000 / kk
+        }
+        return 0
+    }
+
+    law a_sine_is_one_partial(k: u64) {
+        k != 1 implies weight(sine(), k) == 0
+    }
+
+    law the_fundamental_is_full(t: u64) {
+        t < 4 implies weight(t, 1) == 1000
+    }
+
+    law no_partial_is_louder_than_the_fundamental(t: u64, k: u64) {
+        weight(t, k) <= 1000
+    }
+
+    law a_square_has_only_odd_partials(k: u64) {
+        k % 2 == 0 implies weight(square(), k) == 0
+    }
+
+    law noise_has_no_partials(k: u64) {
+        weight(noise(), k) == 0
+    }
+}
+
+docs {
+    Timbre: the mix of cycles inside one sound, as permille weights of the
+    harmonics f, 2f, 3f … (k = 1, 2, 3 …). The five timbres are the sound
+    ABI's (world.sound.v1): sine, one partial; triangle, odd partials at
+    1/k²; saw, every partial at 1/k; square, odd partials at 1/k; noise, no
+    harmonic partials. No partial is louder than the fundamental.
+}

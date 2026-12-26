@@ -1,0 +1,65 @@
+module music.rhythm
+use music.harmony.{ Ratio }
+
+pub gen Pulse {
+    period: u64
+    offset: u64
+}
+
+docs {
+    A beat every `period` ticks, shifted by `offset`: a cycle of Acts. A
+    period of 0 is silence.
+}
+
+pub trait music.rhythm {
+    fun beat(p: Pulse, t: u64) -> bool {
+        if p.period == 0 {
+            return false
+        }
+        return (t + p.offset) % p.period == 0
+    }
+
+    fun onset(count: u64, bar: u64, t: u64) -> bool {
+        if bar == 0 {
+            return false
+        }
+        return (t * count) % bar < count
+    }
+
+    fun lead(r: Ratio, bar: u64, t: u64) -> bool {
+        return onset(r.num, bar, t)
+    }
+
+    fun follow(r: Ratio, bar: u64, t: u64) -> bool {
+        return onset(r.den, bar, t)
+    }
+
+    fun fits(p: Pulse, t: u64) -> bool {
+        return t + p.offset >= t && t + p.offset + p.period >= t + p.offset
+    }
+
+    law silence_has_no_beat(p: Pulse, t: u64) {
+        p.period == 0 implies beat(p, t) == false
+    }
+
+    law a_beat_returns(p: Pulse, t: u64) {
+        fits(p, t) implies beat(p, t + p.period) == beat(p, t)
+    }
+
+    law the_voices_meet_on_the_downbeat(r: Ratio, bar: u64) {
+        r.num > 0 && r.den > 0 && bar > 0 implies lead(r, bar, 0) && follow(r, bar, 0)
+    }
+
+    law a_three_two_bar_has_three_and_two_onsets() {
+        lead(Ratio { num: 3, den: 2 }, 6, 0) && lead(Ratio { num: 3, den: 2 }, 6, 2) && lead(Ratio { num: 3, den: 2 }, 6, 4) && follow(Ratio { num: 3, den: 2 }, 6, 0) && follow(Ratio { num: 3, den: 2 }, 6, 3) && lead(Ratio { num: 3, den: 2 }, 6, 1) == false && follow(Ratio { num: 3, den: 2 }, 6, 2) == false
+    }
+}
+
+docs {
+    Rhythm: a pattern that is a function of the tick. `beat` is a steady
+    pulse that returns after one period. A polyrhythm is a `Ratio` heard
+    below about 20 Hz: over a bar of `bar` ticks, `lead` sounds `num` evenly
+    spaced onsets and `follow` sounds `den`, and both meet on the downbeat.
+    The same `Ratio` is an interval above 20 Hz (`music.harmony`), so
+    rhythm and pitch share one value by construction.
+}

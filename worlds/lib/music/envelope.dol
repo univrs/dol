@@ -1,0 +1,76 @@
+module music.envelope
+
+pub gen Envelope {
+    attack_us: u64
+    decay_us: u64
+    sustain: u64
+    release_us: u64
+}
+
+docs {
+    The shape of one sound in time: rise for `attack_us`, fall to `sustain`
+    (permille) over `decay_us`, hold while the note is held, then fall to
+    silence over `release_us`. A cry rises and breaks; a shout attacks hard.
+}
+
+pub trait music.envelope {
+    fun sustain_level(e: Envelope) -> u64 {
+        if e.sustain > 1000 {
+            return 1000
+        }
+        return e.sustain
+    }
+
+    fun held_level(e: Envelope, t: u64) -> u64 {
+        let s = sustain_level(e)
+        if t < e.attack_us {
+            if e.attack_us == 0 {
+                return 1000
+            }
+            return 1000 * t / e.attack_us
+        }
+        if t - e.attack_us < e.decay_us {
+            if e.decay_us == 0 {
+                return s
+            }
+            return 1000 - (1000 - s) * (t - e.attack_us) / e.decay_us
+        }
+        return s
+    }
+
+    fun level(e: Envelope, t: u64, held: u64) -> u64 {
+        if t < held {
+            return held_level(e, t)
+        }
+        if t - held >= e.release_us {
+            return 0
+        }
+        if e.release_us == 0 {
+            return 0
+        }
+        return held_level(e, held) * (e.release_us - (t - held)) / e.release_us
+    }
+
+    law a_sound_begins_in_silence(e: Envelope, held: u64) {
+        e.attack_us > 0 && held > 0 implies level(e, 0, held) == 0
+    }
+
+    law silence_after_the_release(e: Envelope, t: u64, held: u64) {
+        t >= held && t - held >= e.release_us implies level(e, t, held) == 0
+    }
+
+    law the_sustain_holds(e: Envelope, t: u64, held: u64) {
+        e.sustain <= 1000 && t < held && t >= e.attack_us && t - e.attack_us >= e.decay_us implies level(e, t, held) == e.sustain
+    }
+
+    law a_hard_attack_starts_full(e: Envelope, held: u64) {
+        e.attack_us == 0 && e.decay_us > 0 && held > 0 implies level(e, 0, held) == 1000
+    }
+}
+
+docs {
+    Envelope: attack, decay, sustain, release, in microseconds and permille.
+    A sound with an attack begins in silence; a hard attack (no attack time)
+    starts at full level; while held past attack and decay it stays at its
+    sustain; and once released for `release_us` it is silent.
+}
