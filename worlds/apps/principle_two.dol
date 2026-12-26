@@ -26,10 +26,11 @@
 // The world records a broken rule and does not prevent it: drifting a light
 // by a comma (81/80) breaks two.simple_ratio_holds, and its form drifts.
 //
-// Acts are commands. The page writes an intent (ASK) on the frame path and
-// the next tick applies it, one per tick. `take_command` is where RFC 0010
-// §3.5's `tick_command` goes once the prelude has it: then the command is
-// the tick's input record and replay feeds it back.
+// Acts are commands (RFC 0010 §3.5). The page writes an intent (ASK) on the
+// frame path; the next tick hands it to `tick_command`, which records it as
+// the tick's input record and returns it. In replay `tick_command` returns
+// the recorded command instead, so a narrative replays exactly from the log
+// and the frame path never runs. State changes only inside ticks.
 //
 // Memory (RFC 0003 §6.3, rule M5): a tick or frame must not allocate, and a
 // library function that returns a record (Ratio, Cues, Note) allocates. So
@@ -233,11 +234,13 @@ fun place(light: i64, phase: i64) -> i64 {
 
 // ---- acts ----
 
-// The tick's command. Today it is the page's intent; with RFC 0010 §3.5 it
-// becomes tick_command(t, ASK, ASK_SUBJECT, 0, 0, 0), recorded and replayed.
+// The tick's command: the page's intent live, the recorded one in replay.
+// -1 means a queued host action took this tick, so the intent waits.
 sex fun take_command(t: i64) -> i64 {
-    let c = ASK
-    ASK = 0
+    let c = tick_command(t, ASK as i32, ASK_SUBJECT as i32, 0, 0, 0) as i64
+    if c >= 0 {
+        ASK = 0
+    }
     return c
 }
 
@@ -338,7 +341,7 @@ sex fun step() -> i32 {
     if LEARNED == 0 { learn() }
     let code = take_command(t)
     if code > 0 {
-        apply(t, code, ASK_SUBJECT)
+        apply(t, code, command_subject() as i64)
     }
     let speed = mood(0)
     let length = 54000000 / speed
@@ -585,4 +588,3 @@ sex fun frame() -> i32 {
 }
 
 fun state_hash_ptr() -> i32 { return state_hash() as i32 }
-sex fun world_tick() -> i64 { return current_tick() }
