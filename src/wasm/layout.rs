@@ -390,9 +390,12 @@ impl GeneLayoutRegistry {
         self.layouts.iter()
     }
 
-    /// Get all registered layout names.
+    /// All registered layout names, sorted, so that emitted modules do not
+    /// depend on hash order.
     pub fn names(&self) -> Vec<String> {
-        self.layouts.keys().cloned().collect()
+        let mut names: Vec<String> = self.layouts.keys().cloned().collect();
+        names.sort();
+        names
     }
 
     /// Remove a layout from the registry.
