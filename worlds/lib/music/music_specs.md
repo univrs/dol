@@ -1,6 +1,11 @@
 # Music specs: the primitives of Narrative Design
 
 > **Status:** design spec, approved by Ardeshir on 2026-12-25. Not implemented yet.
+> **Revision 5 (2026-12-25):** RFC 0010 (dol#173) is now the normative source for §7, and this section follows it:
+> - The tick length is a generated export, `world_tick_us()`. `0x8100` stays reserved.
+> - Caps are 64 notes, 32 definitions and 1,024 events per tick.
+> - A streaming log replaces the log-cap trade-off.
+> - Ardeshir approved the ADR-015 amendment, implemented in dol#172, so the library-trait blocker is resolved.
 > **Revision 4 (2026-12-25):** after the DOL review, which compiled the sketches:
 > - Library traits need an ADR-015 amendment, waiting on Ardeshir. That is the one open blocker.
 > - Laws need hand-written Lean proofs.
@@ -31,7 +36,7 @@ So the goal is that playgrounds **sing, shout and dance to a rhythm** that actor
    - This is how the JavaScript music ecosystem works (§9): Tonal, Strudel, Tone.js and Elementary add no language features.
    - A language change is justified only by an abstraction that makes higher levels simpler without complicating the core. Nothing here needs one.
 3. **The principles are laws, and the laws are proved.** Each principle is a `trait` whose `law`s are proved in Lean by `dol-check --verify`, as `credit.escrow` is today. That is the abstraction that earns its place: the principles are not only named, they are proved.
-   - **Open blocker: library traits.** Today a library module loaded with `use` (ADR-015) may hold only funs, consts, gens and `sex var`s, not a `trait`. Laws can live only in a trait. So this decision needs ADR-015 amended to let a library hold a trait whose funs are importable and whose laws `dol-check` verifies. That needs Ardeshir's approval, and the DOL session is raising it with him. Until he decides, nobody plans around a workaround.
+   - **Library traits (ADR-015 amendment, approved by Ardeshir 2026-12-25).** A library module loaded with `use` may now hold a `pub trait`. Its funs are importable with `use`, and its laws stay in the library for `dol-check --verify`. The implementation is univrs/dol#172. Before the amendment, libraries could hold only funs, consts, gens and `sex var`s.
    - **What "proved" costs.** `dol-check --verify` generates each law's statement in Lean (`u64` becomes `UInt64`, wrapping as in WASM). The gate then needs a **hand-written proof theorem for every law**, as in `lean/DolLean/Proofs/Credit/Escrow.lean`, with the module imported by DolLean. Every law in §4 needs proof-writing time.
 4. **Sound is witnessed by the world, and played by the host.** A world never computes audio samples. It records *what sounds* as events in its own log, the narrative, and the host plays them (§7), in the way of Elementary and Tone.js. Sound never changes the state hash, so a world that is denied sound, or played silent, is the same world.
 5. **Play is shared.** Many actors share one Play, each acting from within their own Scene. The primitives assume many actors from day one. The first playground may run with one actor.
@@ -247,16 +252,16 @@ The world ABI is owned by univrs/dol (`worlds/abi/vudo-world-v1.toml`). univrs/v
 
 ### The shape: VCIL v3 event kinds, not imports
 
-A world records sound with the existing optional export `vcil_record_event(kind, aux, subject, v0, v1, v2)`. Every value fits the 32-byte record. **Sound owns its own kind range, `0x8100–0x81FF`**, so any host can tell sound from rare events (rule violations, refusals, observables) by the range alone. The numbers inside the range are proposed; DOL owns the final assignment.
+A world records sound with the existing optional export `vcil_record_event(kind, aux, subject, v0, v1, v2)`. Every value fits the 32-byte record. **RFC 0010 (`worlds/RFC/0010-sound-and-streaming-log.md`, univrs/dol) is the normative ABI text. Where this section and the RFC differ, the RFC wins.** **Sound owns its own kind range, `0x8100–0x81FF`**, so any host can tell sound from rare events (rule violations, refusals, observables) by the range alone. The numbers inside the range are proposed; DOL owns the final assignment.
 
 | Kind | Meaning | Fields |
 |---|---|---|
-| `0x8100` clock | declares the tick length; the kernel emits it as the **first event of every log**, at init and again after a restore (RFC 0009), so every log segment can place its notes | `v0` = tick length in µs (16,667 at 60 Hz) |
+| `0x8100` | reserved. The tick length is **not** an event: the compiler generates an export `world_tick_us() -> i32` from a declared `WORLD_TICK_US` constant. (A clock event failed replay: a segment cut live has no clock record, but its replay would re-emit one after `restore()`, so the in-order event comparison breaks.) | — |
 | `0x8101` envelope | defines envelope `subject` | `aux` = sustain ‰, `v0` = attack µs, `v1` = decay µs, `v2` = release µs |
 | `0x8102` voice | defines voice `subject` | `v0` = timbre (0 sine, 1 triangle, 2 saw, 3 square, 4 noise, or a partials table from world.asset), `v1` = envelope id |
 | `0x8103` note | plays a note on voice `subject` | `aux` = loudness ‰, `v0` = pitch mHz, `v1` = offset µs after its tick, `v2` = length µs |
 
-- **The guest picks its own small ids** for envelopes and voices. Nothing comes back from the host, so a denied host can't leak into state.
+- **The guest picks its own small ids**, 0 to 255, for envelopes and voices. Nothing comes back from the host, so a denied host can't leak into state.
 - **The kernel stamps each event with the committed tick.** Sound is therefore part of the narrative itself, witnessed by the world, and replays with it.
 
 ### Why events (the VUDO host review, 2026-12-25)
@@ -265,24 +270,23 @@ The first draft proposed three host imports. That shape broke three requirements
 
 1. **"Called only from tick()" cannot be enforced.** Under the guest-owned loop (world.core.v1), the browser and native drivers call only `frame()`, and the guest commits ticks inside it. A host import can't tell commit time from presentation time, and doesn't know the committed tick. Events are stamped by the guest's kernel at the committed tick, so the question disappears.
 2. **Returned handles break "denied = identical world".** A granted host would return 1, 2, 3 and a denied one −1, so a world storing a handle would hash differently. Guest-chosen ids fix that. Worlds must also not branch on whether sound is granted. The music library never calls `host_capability_query` for sound.
-3. **The host needs the tick length** to turn ticks into audio time, but the tick rate lives in the guest's manifest. The `0x8100` clock event declares it.
+3. **The host needs the tick length** to turn ticks into audio time, but the tick rate lives in the guest's manifest. The generated `world_tick_us()` export provides it, and the host reads it once.
 
 ### Requirements
 
 1. **Same narrative, same sound.** The sound events are a function of the narrative only. Test: a `tick()`-driven run and frame-script runs at different frame rates produce the same sound events.
 2. **Negative oracle: denied is identical.** In CI, run the same narrative with WorldSound granted and denied. The state hashes must be equal, and so must the recorded events. Sound events are part of the run **record**, so they change the record hash (RunCore holds the log). They never change the **state** hash.
-3. **Sound in goldens for free.** The replay driver already compares events in order and fails on the first difference. A "sound hash" is derived from the sound events, never stored as a new RunCore field (which is `deny_unknown_fields`, so older nodes would reject new records). It is computed so `vudo.toml` goldens check that a narrative still sounds the same, the way `state_hash` checks it still looks the same. A WAV render for listening is optional.
+3. **Sound in goldens for free.** The replay driver already compares events in order and fails on the first difference, so a narrative's sound is checked against its golden like `state_hash`. In VUDO's segment record design, sound-range events stay in the log but out of `RunCore.events`; the segment core carries a **sound event count and sha256** instead. (A note-heavy segment with its sound events inline would be about 9.3 MiB, over nexus's 8 MiB.) RunCore is `deny_unknown_fields`, so a core that sets any of the new fields (`sound_event_count`, `sound_events_sha256`, `segment`) uses schema **`vudo.run.core/2`**. A plain run keeps `vudo.run.core/1` and is byte-identical to today. Nodes check the schema before strict deserialising, so an old node refuses a `/2` core with a clear schema error. The network pin bump reaches all 4 nodes before any shared world records sound or segments. A WAV render for listening is optional.
 4. **Scheduling.** The host plays a note at anchor + (tick − anchor_tick) · tick_us + offset_us + a fixed lookahead of about 50–100 ms. It drops notes already in the past, so a tab returning from the background doesn't play a burst.
-5. **Caps, enforced inside the world.** Each tick has a fixed limit on notes and on voice and envelope definitions. `vcil_record_event` is the guest kernel's export, not a host import, so the DOL runtime enforces the caps inside the world, which is why they are identical on every host. The caps are part of the ABI. An event past the per-tick cap returns `RESOURCE_LIMIT`, is **not stored, and is not counted in `dropped`**. That is safe because the refusal is deterministic and a replay meets it again. Only the log's overall 2^20 cap counts in `dropped`, and a log with dropped ≠ 0 won't replay, so one burst of notes can never make a narrative unreplayable.
-6. **No clock, no sound.** A host that sees notes in a log with no clock event plays nothing.
+5. **Caps, enforced inside the world.** Per tick: **64 notes, 32 definitions** (voices and envelopes) and **1,024 events of any kind**. `vcil_record_event` is the guest kernel's export, not a host import, so the DOL runtime enforces the caps inside the world, which is why they are identical on every host. The caps are part of the ABI. An event past a cap returns `RESOURCE_LIMIT`, is **not stored, and is not counted in `dropped`**. That is safe because the refusal is deterministic and a replay meets it again.
+6. **No tick length, no sound.** A host that can't read `world_tick_us()` plays nothing.
 7. **Browser host.** It uses the Web Audio API and reads the new log records after each `frame()`. The `AudioContext` must start or resume inside a user gesture (autoplay policy), so sound starts on the first Act. Until then the world runs silent but records everything.
 
-### The trade-off, for DOL to settle
+### The log: streaming, with no length limit (RFC 0010)
 
-Sound events count toward the log's 2^20-record cap, and a log with dropped ≠ 0 won't replay. At 60 Hz, input records alone fill the cap in about 4.8 hours; at 8 notes per tick it falls to about 30 minutes. A playground usually plays far fewer notes than one per tick, but the cap must be planned. The options:
-- raise the cap
-- let a narrative continue in a new log segment (snapshots, RFC 0009)
-- or, if neither works, fall back to host imports with the fixes in points 2 and 3, and have the host keep its own sound stream
+The binding limit was the DOL world's own 16,384-record log buffer, not 2^20. RFC 0010 solves it with a **streaming log** rather than a bigger buffer:
+- The host drains the records it has read, so a narrative has no length limit.
+- Long narratives are stored as **segments**: a snapshot (RFC 0009) plus the records after it.
 
 ### Nexus (DOLOS hosting), from the nexus review
 
@@ -307,15 +311,20 @@ Sound events count toward the log's 2^20-record cap, and a log with dropped ≠ 
    - `principle`: `change` and `motion` (§4, rungs 0–1)
    - `music`: `harmony`, `rhythm`, `envelope`, `timbre`, `voice` and `emotion` (§4–6)
 
-   Done when the laws in §4 are proved by `dol-check --verify`, with a hand-written Lean proof for each, and Principles 0 and 1 could be rewritten on `principle` (the rewrite is not required). Traits in libraries wait on the ADR-015 amendment (§2). The free `gen`s and `fun`s (Ratio, same, stack, Actor, Act, Thing) compile as libraries today.
+   Done when the laws in §4 are proved by `dol-check --verify`, with a hand-written Lean proof for each, and Principles 0 and 1 could be rewritten on `principle` (the rewrite is not required). Library traits come from the ADR-015 amendment (dol#172).
    The DOL session does this after the ADR-018 to ADR-020 work Ardeshir assigned on 2026-12-25.
-2. **DOL session: add `world.sound.v1`** to `vudo-world-v1.toml` and the conformance fixtures, as an additive family. That includes the sound event kinds, the per-tick caps and the log-cap decision (§7).
+2. **DOL session: add `world.sound.v1`** to `vudo-world-v1.toml` and the conformance fixtures, as an additive family. Specified in RFC 0010 (dol#173): the sound event kinds, `world_tick_us()`, the per-tick caps and the streaming log.
 3. **VUDO session: implement `world.sound.v1`.**
    - native host: sound events in replay and goldens, and the granted-versus-denied negative oracle
    - browser host: Web Audio scheduling from the log with lookahead, starting on the first Act
    - the capability grant (`WorldSound`, in both enums)
    - re-sync the pinned browser host on vudo.univrs.io/play
-   - with the Nexus Univrs session: the node's sound-range filter and `WorldSound` grant arm, in one network PR at the vm-pin bump
+   - with the Nexus Univrs session, in one network PR at the vm-pin bump after VUDO's segment record design lands:
+     - the node filters the whole `0x8100–0x81FF` block, reserved kinds included, and adds the `WorldSound` grant arm
+     - it stores segments as one `run_records` row each, plus an index table, added by a new table and never by `ALTER`
+     - it caps stored events per instance, keeping the last N and counting the rest
+     - it raises the `/api/records` body limit, for example to 8 MiB
+   - Network-shared segments hold **at most 2^16 records**, and are cut earlier if their core would pass **6 MiB** (VUDO's segment design). That fits nexus's ~8 MiB `/api/records` limit and libp2p's 10 MiB response cap.
    - nexus and vudo.univrs.io/play can then run worlds that sing
 4. **Elixir: the Principle 2 playground, "Orbits that sing"**, built on the libraries and the family. Lights orbit a centre.
    - **Pitch:** each orbit's rate is its pitch, and actors drag a light to retune it.
