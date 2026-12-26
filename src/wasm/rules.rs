@@ -319,8 +319,9 @@ fn replay_prelude(vis: &str, own_scratch: bool, stub: bool) -> String {
         ));
     }
     if stub {
+        // An empty body would read as a host import: `return` instead.
         src.push_str(
-            "sex fun dol_run_action(code: i64, subject: i64, a0: i64, a1: i64, a2: i64) {\n}\n\n",
+            "sex fun dol_run_action(code: i64, subject: i64, a0: i64, a1: i64, a2: i64) {\n    return\n}\n\n",
         );
     }
     src.push_str(&format!(

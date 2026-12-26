@@ -443,3 +443,54 @@ fn restore_then_replay_the_rest() {
     }
     assert_eq!(w.records(), live.records()[from..].to_vec());
 }
+
+/// A world with no `action`s still replays: the compiler's empty action
+/// dispatcher must be a function, not a host import.
+#[test]
+fn a_world_without_actions_replays() {
+    let src = r#"
+sex var COUNT: i64 = 0
+sex var ASK: i64 = 0
+sex var TICK: i64 = 0
+
+sex fun ask(n: i64) -> i32 {
+    ASK = n
+    return 0
+}
+
+sex fun tick() -> i32 {
+    TICK = TICK + 1
+    let c = tick_command(TICK, ASK as i32, 0, 0, 0, 0) as i64
+    if c > 0 {
+        COUNT = COUNT + c
+    }
+    if c >= 0 {
+        ASK = 0
+    }
+    check_rules(TICK)
+    return 0
+}
+
+sex fun init() -> i32 {
+    return 0
+}
+
+fun count() -> i64 {
+    return COUNT
+}
+"#;
+    let wasm = compile(src).unwrap_or_else(|e| panic!("compile: {e}"));
+    let mut live = World::new(&wasm);
+    for n in [3, 0, 4] {
+        live.call("ask", &[n]);
+        live.tick();
+    }
+    assert_eq!(live.count(), 7);
+    let mut w = World::new(&wasm);
+    assert_eq!(w.set_replay(&live.segment(0)), 0);
+    for _ in 0..3 {
+        w.tick();
+    }
+    assert_eq!(w.count(), 7);
+    assert_eq!(w.records(), live.records());
+}
