@@ -75,7 +75,7 @@ impl LeanCodegen {
     /// (`["music", "harmony"]`). The generated module imports the other
     /// library's Lean module (`DolLean.Gen.Music.Harmony`), which must itself
     /// be generated, and refers to its items by their Lean names.
-    pub fn generate_with(file: &DolFile, label: &str, lookup: &ModuleLookup) -> LeanModule {
+    pub fn generate_with(file: &DolFile, label: &str, lookup: &ModuleLookup<'_>) -> LeanModule {
         let mut g = Gen::new(file);
         g.lookup = Some(lookup);
         g.run(file, label);
@@ -227,12 +227,12 @@ struct Scope {
 }
 
 /// The source of an imported module, by its path (`["music", "harmony"]`).
-pub type ModuleLookup = dyn Fn(&[String]) -> Option<String>;
+pub type ModuleLookup<'a> = dyn Fn(&[String]) -> Option<String> + 'a;
 
 struct Gen<'a> {
     out: String,
     /// Sources of imported modules, by path ([`LeanCodegen::generate_with`]).
-    lookup: Option<&'a ModuleLookup>,
+    lookup: Option<&'a ModuleLookup<'a>>,
     /// Modules being imported, to stop a cycle.
     importing: Vec<String>,
     notes: Vec<LeanNote>,

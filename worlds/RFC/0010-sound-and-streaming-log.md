@@ -1,6 +1,6 @@
 # RFC 0010: Sound events and the streaming log (`world.sound.v1`)
 
-Version 0.2.0 · 0.1.2 Accepted (Amir, 2026-12-25); amendment §3.5 Draft · 2026-12-25 · Builds on RFC 0003 (0.2.2) §3.5, RFC 0007 (0.1.1), RFC 0008 (0.1.2), RFC 0009 (0.1.0) · Design input: `worlds/lib/music/music_specs.md` §7 (revision 4)
+Version 0.2.1 · Accepted (Amir, 2026-12-25: 0.1.2, and the §3.5 amendment at 20:25 CST) · 2026-12-25 · Builds on RFC 0003 (0.2.2) §3.5, RFC 0007 (0.1.1), RFC 0008 (0.1.2), RFC 0009 (0.1.0) · Design input: `worlds/lib/music/music_specs.md` §7 (revision 4)
 
 ## 1. Summary
 
@@ -71,7 +71,7 @@ A host may cut the narrative into segments:
 
 Sharing segments over nexus and choosing what a node keeps is for VUDO and Nexus. This RFC defines only what a segment is.
 
-### 3.5 Recorded commands: replay for DOL worlds (amendment, Draft)
+### 3.5 Recorded commands: replay for DOL worlds (amendment, accepted)
 
 **The gap.** A Rust Spirit turns host input into commands in `frame()` and writes each tick's command as that tick's input record, so replay feeds the records back and the ticks redo the same work. A DOL world reads host input directly (`host_input_poll` in `ui.frame`), and the prelude writes a `none` input record for every tick. The log says *that* a tick ran, not *what it applied*, so `set_replay` would have nothing to feed back.
 
@@ -217,6 +217,7 @@ Kinds in this range are sound. A host can therefore tell them apart from rule, n
 | 0.1.1 | After the VUDO host review (2026-12-25): every host drains (§3.2); DOL worlds gain `set_replay` and `world_tick` so segments replay (§3.4); segments fit the scratch buffer, 2^16 records; run records hold segments (VUDO); the `0x8100` clock event is replaced by the `world_tick_us()` export (§4). |
 | 0.1.2 | Accepted by Amir (2026-12-25): all four §9 decisions. |
 | 0.2.0 | Amendment (Draft): §6 corrected: `WorldSound` is in `capability.rs` only (vudo#64). Recorded commands, so DOL worlds replay (§3.5); §8's replay item expanded; §9 questions 5–8. The DOL half of 0.1.2 (drain, sound, caps, `world_tick_us`) is built (dol#176). After the VUDO driver review (2026-12-25): `world_tick` is the committed-tick counter, not derived from the log; kind 4 is reserved in the Rust runtime; host calls to actions outside a tick are queued as commands (question 8), with return 2 = queued (never a verdict), action codes `0xFF00 … 0xFFFE`, the queue before the world's own command, and `tick_command` returning −1 so the world keeps its intent. |
+| 0.2.1 | Accepted by Amir (2026-12-25), questions 5–8 as proposed. As built: "inside a tick" means between `begin_tick` and the end of `check_rules`; an out-of-tick action call whose actor is not a u32, or whose other arguments are not i32, returns INVALID_ARGUMENT (−2) and is not queued; the host entry is exported under the action's name and returns i32, while world code still calls the action and gets `bool`; a tick that calls no `tick_command` records kind 0 from `check_rules`; `restore` cancels a replay in progress. |
 
 ## 9. Decisions (accepted)
 
@@ -229,7 +230,10 @@ Amir accepted all four on 2026-12-25 (18:45 CST, confirmed directly): the stream
 3. The kind numbers and field ranges in §4.
 4. The tick length from a declared `WORLD_TICK_US` constant, read through `world_tick_us()` (§4), replacing music_specs' `0x8100` clock event.
 
-### Amendment 0.2.0 (open)
+### Amendment 0.2.0 (accepted)
+
+Amir accepted questions 5–8 as proposed on 2026-12-25 (20:25 CST), question 8 included: actions called outside a tick are queued as commands.
+
 
 5. The command record: input kind `4 command` with a 16-bit code, a `u32` subject and three `i32` arguments, written by `tick_command` (§3.5).
 6. `world_tick` becomes a generated, reserved name, so the checklist drops its own (its G3 count goes from 64 to 63 lines).

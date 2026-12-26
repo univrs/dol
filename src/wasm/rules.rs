@@ -56,6 +56,28 @@ const PRELUDE_NAMES: [&str; 10] = [
     "dol_vcil_room",
 ];
 
+/// Records a replay segment holds at most (RFC 0010 §3.4).
+pub const REPLAY_RECORDS: u64 = 1 << 16;
+/// Bytes of scratch a world that replays gets at least: one segment's log.
+pub const REPLAY_BYTES: u64 = 48 + 32 * REPLAY_RECORDS;
+/// Commands the out-of-tick action queue holds (RFC 0010 §3.5).
+pub const COMMAND_QUEUE: u64 = 64;
+/// The first command code of the action range (`0xFF00`).
+pub const ACTION_CODES: u64 = 0xFF00;
+
+/// Names a world that calls `tick_command` may not define: the replay
+/// prelude's (RFC 0010 §3.5). Other worlds keep their own `world_tick`.
+const REPLAY_NAMES: [&str; 8] = [
+    "tick_command",
+    "command_subject",
+    "command_arg",
+    "set_replay",
+    "world_tick",
+    "dol_cmd",
+    "dol_cmd_queue",
+    "dol_replay_cancel",
+];
+
 /// What [`desugar`] added.
 #[derive(Debug, Default)]
 pub(crate) struct Desugared {
@@ -63,6 +85,11 @@ pub(crate) struct Desugared {
     pub exports: HashMap<String, String>,
     /// Whether the `check_rules` prelude (and its log) was added.
     pub prelude: bool,
+    /// Whether the world calls `tick_command`, so it replays (RFC 0010 §3.5).
+    pub replay: bool,
+    /// 64 KiB pages the replay scratch buffer needs (0 when the snapshot
+    /// desugaring provides the buffer).
+    pub extra_pages: u32,
     /// Warnings for the compiler's report.
     pub warnings: Vec<String>,
 }
@@ -80,8 +107,16 @@ pub(crate) fn desugar(decls: &mut Vec<Declaration>) -> Result<Desugared, WasmErr
     let calls_check_rules = calls("check_rules");
     // `begin_tick(tick)` (RFC 0008 §5) writes the tick's input record before
     // its actions; the deontic desugaring requires it when there are norms.
-    let calls_begin_tick = calls("begin_tick");
-    if calls_begin_tick && !calls_check_rules {
+    // `tick_command` (RFC 0010 §3.5): the tick's command goes through the
+    // log, so the world replays; the prelude then needs `begin_tick`.
+    let replay = calls("tick_command");
+    if replay && !calls_check_rules {
+        return Err(WasmError::new(
+            "a world that calls `tick_command(tick, …)` also calls `check_rules(tick)` at the end of the tick",
+        ));
+    }
+    let calls_begin_tick = calls("begin_tick") || replay;
+    if calls("begin_tick") && !calls_check_rules {
         return Err(WasmError::new(
             "a world that calls `begin_tick(tick)` also calls `check_rules(tick)` after the tick's actions",
         ));
@@ -142,6 +177,16 @@ pub(crate) fn desugar(decls: &mut Vec<Declaration>) -> Result<Desugared, WasmErr
             )));
         }
     }
+    let snapshots = funcs.contains_key(crate::wasm::snapshot::HOOK);
+    if replay {
+        let own = ["scratch_ptr", "dol_snap_buf"];
+        let reserved = REPLAY_NAMES.iter().chain(own.iter().filter(|_| !snapshots));
+        if let Some(name) = reserved.into_iter().find(|n| funcs.contains_key(**n)) {
+            return Err(WasmError::new(format!(
+                "`{name}` is defined by the compiler for worlds that call `tick_command` (RFC 0010 §3.5); remove it"
+            )));
+        }
+    }
 
     // One function per checked rule: `if <c1 && c2 …> { return 1 } return 0`.
     let mut src = String::new();
@@ -175,7 +220,19 @@ pub(crate) fn desugar(decls: &mut Vec<Declaration>) -> Result<Desugared, WasmErr
             calls_begin_tick,
             scan,
             tick_us,
+            replay,
         ));
+        if replay {
+            out.replay = true;
+            if !snapshots {
+                out.extra_pages = REPLAY_BYTES.div_ceil(65_536) as u32;
+            }
+            src.push_str(&replay_prelude(
+                vis,
+                !snapshots,
+                !funcs.contains_key("dol_run_action"),
+            ));
+        }
     }
     let generated = crate::parse_file_all(&src)
         .map_err(|e| WasmError::new(format!("internal: rule prelude does not parse: {e}")))?;
@@ -238,6 +295,212 @@ fn records_sound(decls: &[Declaration]) -> bool {
     })
 }
 
+/// The replay prelude (RFC 0010 §3.5): `tick_command` and the command it
+/// applied, the out-of-tick action queue, `world_tick` and `set_replay`.
+/// `own_scratch`: the world has no snapshot buffer, so the scratch buffer
+/// is defined here; `stub`: no actions, so no action runs from a command.
+///
+/// The applied command lives in `dol_cmd` (code, subject, three args, as
+/// i64); the queue in `dol_cmd_q` (head, count, then 64 commands of five
+/// i64); the replay state in `dol_replay` (next record, record count): the
+/// input records of the decoded segment, compacted to the front of the
+/// scratch buffer after its 48-byte header.
+fn replay_prelude(vis: &str, own_scratch: bool, stub: bool) -> String {
+    let q = COMMAND_QUEUE;
+    let qbytes = 16 + 40 * q;
+    let first_action = ACTION_CODES;
+    let last_world = ACTION_CODES - 1;
+    let cap = REPLAY_BYTES;
+    let mut src = String::new();
+    if own_scratch {
+        src.push_str(&format!(
+            "fun dol_snap_buf() -> i64 {{\n    return mem_static(\"dol_snap_buf\", {cap}, 8)\n}}\n\n\
+             {vis}fun scratch_ptr(len: i32) -> i32 {{\n    if len < 0 || len > {cap} {{\n        return 0\n    }}\n    return dol_snap_buf()\n}}\n\n"
+        ));
+    }
+    if stub {
+        src.push_str(
+            "sex fun dol_run_action(code: i64, subject: i64, a0: i64, a1: i64, a2: i64) {\n}\n\n",
+        );
+    }
+    src.push_str(&format!(
+        r#"fun dol_cmd() -> i64 {{
+    return mem_static("dol_cmd", 40, 8)
+}}
+
+sex fun dol_cmd_set(code: i64, subject: i64, a0: i64, a1: i64, a2: i64) {{
+    let c = dol_cmd()
+    mem_store_i64(c, code)
+    mem_store_i64(c + 8, subject)
+    mem_store_i64(c + 16, a0)
+    mem_store_i64(c + 24, a1)
+    mem_store_i64(c + 32, a2)
+}}
+
+{vis}fun command_subject() -> i64 {{
+    return mem_load_i64(dol_cmd() + 8)
+}}
+
+{vis}fun command_arg(i: i64) -> i64 {{
+    if i < 0 || i > 2 {{
+        return 0
+    }}
+    return mem_load_i64(dol_cmd() + 16 + i * 8)
+}}
+
+sex fun dol_cmd_queue(code: i64, subject: i64, a0: i64, a1: i64, a2: i64) -> i32 {{
+    if subject < 0 || subject > 4294967295 {{
+        return -2
+    }}
+    if a0 < -2147483648 || a0 > 2147483647 || a1 < -2147483648 || a1 > 2147483647 || a2 < -2147483648 || a2 > 2147483647 {{
+        return -2
+    }}
+    let q = mem_static("dol_cmd_q", {qbytes}, 8)
+    let n = mem_load_i64(q + 8)
+    if n >= {q} {{
+        return -4
+    }}
+    let e = q + 16 + ((mem_load_i64(q) + n) % {q}) * 40
+    mem_store_i64(e, code)
+    mem_store_i64(e + 8, subject)
+    mem_store_i64(e + 16, a0)
+    mem_store_i64(e + 24, a1)
+    mem_store_i64(e + 32, a2)
+    mem_store_i64(q + 8, n + 1)
+    return 2
+}}
+
+sex fun dol_replay_cancel() {{
+    let r = mem_static("dol_replay", 16, 8)
+    mem_store_i64(r, 0)
+    mem_store_i64(r + 8, 0)
+}}
+
+{vis}sex fun tick_command(tick: i64, code: i32, subject: i32, a0: i32, a1: i32, a2: i32) -> i32 {{
+    let c = code as i64
+    let s = subject as i64
+    let done = mem_static("dol_cmd_tick", 8, 8)
+    if c < 0 || c > {last_world} || s < 0 || mem_load_i64(done) == tick + 1 {{
+        return -2
+    }}
+    mem_store_i64(done, tick + 1)
+    mem_store_i64(mem_static("dol_vcil_tick", 8, 8), tick)
+    let r = mem_static("dol_replay", 16, 8)
+    let pos = mem_load_i64(r)
+    if pos < mem_load_i64(r + 8) {{
+        let rec = dol_snap_buf() + 48 + pos * 32
+        if mem_load_i64(rec) == tick {{
+            mem_store_i64(r, pos + 1)
+            let word = mem_load_i32(rec + 8)
+            let kind = bit_and(word, 65535)
+            if kind == 0 {{
+                dol_cmd_set(0, 0, 0, 0, 0)
+                if tick != 0 {{
+                    dol_vcil_push(tick, 0, 0, 0, 0, 0, 0)
+                }}
+                return 0
+            }}
+            let aux = bit_and(shr_u(word, 16), 65535)
+            let rs = bit_and(mem_load_i32(rec + 12), 4294967295)
+            let v0 = mem_load_i32(rec + 20)
+            let v1 = mem_load_i32(rec + 24)
+            let v2 = mem_load_i32(rec + 28)
+            dol_cmd_set(aux, rs, v0, v1, v2)
+            dol_vcil_push(tick, 4, aux, rs, v0, v1, v2)
+            if aux >= {first_action} {{
+                dol_run_action(aux, rs, v0, v1, v2)
+                return -1
+            }}
+            return aux as i32
+        }}
+        dol_replay_cancel()
+    }}
+    let q = mem_static("dol_cmd_q", {qbytes}, 8)
+    let n = mem_load_i64(q + 8)
+    if n > 0 {{
+        let head = mem_load_i64(q)
+        let e = q + 16 + head * 40
+        let qc = mem_load_i64(e)
+        let qs = mem_load_i64(e + 8)
+        let q0 = mem_load_i64(e + 16)
+        let q1 = mem_load_i64(e + 24)
+        let q2 = mem_load_i64(e + 32)
+        mem_store_i64(q, (head + 1) % {q})
+        mem_store_i64(q + 8, n - 1)
+        dol_cmd_set(qc, qs, q0, q1, q2)
+        dol_vcil_push(tick, 4, qc, qs, q0, q1, q2)
+        dol_run_action(qc, qs, q0, q1, q2)
+        return -1
+    }}
+    if c == 0 {{
+        dol_cmd_set(0, 0, 0, 0, 0)
+        if tick != 0 {{
+            dol_vcil_push(tick, 0, 0, 0, 0, 0, 0)
+        }}
+        return 0
+    }}
+    dol_cmd_set(c, s, a0 as i64, a1 as i64, a2 as i64)
+    dol_vcil_push(tick, 4, c, s, a0 as i64, a1 as i64, a2 as i64)
+    return code
+}}
+
+{vis}fun world_tick() -> i64 {{
+    return mem_load_i64(mem_static("dol_vcil_tick", 8, 8))
+}}
+
+{vis}sex fun set_replay(len: i32) -> i32 {{
+    let b = dol_snap_buf()
+    let n = len as i64
+    if n < 48 || n > {cap} {{
+        return -2
+    }}
+    if mem_load_i32(b) != 1279869782 || mem_load_i32(b + 4) != 2097155 || mem_load_i32(b + 12) != 0 {{
+        return -2
+    }}
+    let count = bit_and(mem_load_i32(b + 8), 4294967295)
+    if n != 48 + count * 32 {{
+        return -2
+    }}
+    let want = world_tick() + 1
+    let out = 0
+    let i = 0
+    while i < count {{
+        let rec = b + 48 + i * 32
+        let kind = bit_and(mem_load_i32(rec + 8), 65535)
+        if mem_load_i32(rec + 16) != 0 {{
+            return -2
+        }}
+        if bit_and(kind, 32768) == 0 {{
+            if kind != 0 && kind != 4 {{
+                return -2
+            }}
+            let t = mem_load_i64(rec)
+            if t >= want {{
+                if t != want {{
+                    return -2
+                }}
+                let dst = b + 48 + out * 32
+                mem_store_i64(dst, mem_load_i64(rec))
+                mem_store_i64(dst + 8, mem_load_i64(rec + 8))
+                mem_store_i64(dst + 16, mem_load_i64(rec + 16))
+                mem_store_i64(dst + 24, mem_load_i64(rec + 24))
+                out = out + 1
+                want = want + 1
+            }}
+        }}
+        i = i + 1
+    }}
+    let r = mem_static("dol_replay", 16, 8)
+    mem_store_i64(r, 0)
+    mem_store_i64(r + 8, out)
+    return 0
+}}
+
+"#
+    ));
+    src
+}
+
 /// Whether the file already declares `host_rule_check`.
 fn funcs_has_import(decls: &[Declaration]) -> bool {
     decls
@@ -260,6 +523,7 @@ fn prelude(
     begin_tick: bool,
     scan: bool,
     tick_us: Option<i64>,
+    replay: bool,
 ) -> String {
     let bytes = 48 + 32 * RULE_LOG_RECORDS;
     let cap = RULE_LOG_RECORDS;
@@ -313,19 +577,34 @@ fun dol_vcil_sound(kind: i32, aux: i32, subject: i32, v0: i32, v1: i32, v2: i32)
     };
     let tick_start = if begin_tick {
         let scan = if scan { "    dol_ob_scan(tick)\n" } else { "" };
+        // A world that replays starts every tick through `tick_command`, so
+        // replay consumes the tick's record (RFC 0010 §3.5).
+        // In a world that replays, the tick's record is written by its first
+        // `tick_command`, or by `check_rules` if the tick issued none.
+        let start = if replay {
+            "    mem_store_i64(mem_static(\"dol_vcil_tick\", 8, 8), tick)\n    mem_store_i64(mem_static(\"dol_in_tick\", 8, 8), 1)\n".to_string()
+        } else {
+            "    mem_store_i64(mem_static(\"dol_vcil_tick\", 8, 8), tick)\n    if tick != 0 {\n        dol_vcil_push(tick, 0, 0, 0, 0, 0, 0)\n    }\n".to_string()
+        };
+        let leave = if replay {
+            "    mem_store_i64(mem_static(\"dol_in_tick\", 8, 8), 0)\n"
+        } else {
+            ""
+        };
+        let record = if replay {
+            "    if mem_load_i64(mem_static(\"dol_cmd_tick\", 8, 8)) != tick + 1 {\n        let r = tick_command(tick, 0, 0, 0, 0, 0)\n    }\n"
+        } else {
+            ""
+        };
         format!(
             r#"sex fun begin_tick(tick: i64) {{
-    mem_store_i64(mem_static("dol_vcil_tick", 8, 8), tick)
-    if tick != 0 {{
-        dol_vcil_push(tick, 0, 0, 0, 0, 0, 0)
-    }}
-}}
+{start}}}
 
 sex fun check_rules(tick: i64) {{
     if mem_load_i64(mem_static("dol_vcil_tick", 8, 8)) != tick {{
         begin_tick(tick)
     }}
-{scan}{checks}}}
+{record}{scan}{checks}{leave}}}
 "#
         )
     } else {

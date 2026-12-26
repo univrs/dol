@@ -167,6 +167,7 @@ pub(crate) fn desugar(
     decls: &mut Vec<Declaration>,
     obligations: &[Obligation],
     log: bool,
+    replay: bool,
 ) -> Result<Desugared, WasmError> {
     let mut hook = None;
     for d in decls.iter() {
@@ -251,6 +252,12 @@ pub(crate) fn desugar(
         u64::from(OBLIGATION_SLOTS)
     };
     let cap = HEADER + var_bytes + max_obs * ob_entry;
+    // A world that replays decodes a segment's log from the same buffer.
+    let cap = if replay {
+        cap.max(crate::wasm::rules::REPLAY_BYTES)
+    } else {
+        cap
+    };
     let pages = cap.div_ceil(65_536) as u32;
     let buf = format!("mem_static(\"dol_snap_buf\", {cap}, 8)");
     let seen = format!("mem_static(\"dol_snap_seen\", {}, 8)", nv.max(1));
@@ -597,6 +604,10 @@ pub(crate) fn desugar(
             src,
             "    e = dol_vcil_base()\n    mem_store_i32(e + 8, 0)\n    mem_store_i32(e + 12, 0)\n    mem_store_i64({tick_cell}, tick)\n"
         );
+    }
+    // A restore cancels any replay, as in the Rust runtime.
+    if replay {
+        src.push_str("    dol_replay_cancel()\n");
     }
     src.push_str("    restored()\n    return 0\n}\n");
 

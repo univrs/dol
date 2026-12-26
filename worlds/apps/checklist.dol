@@ -1,7 +1,7 @@
 use ui.frame.{ begin_frame, submit_frame, frame_ticks }
 use ui.text.{ draw_int }
 use ui.kit.{ column, button, toggle as check }
-use world.kernel.{ commit_words, state_hash, next_tick, current_tick }
+use world.kernel.{ commit_words, state_hash, next_tick }
 sex var DONE: i64 = 0
 sex var PUBS: i64 = 0
 sex var FROZEN: i64 = 0
@@ -37,9 +37,10 @@ norm checklist.host { permit spirit to use world.render.v1, world.input.v1, worl
 sex fun commit() -> i32 { return commit_words(0x4c4b4843, DONE, published(), PUBS, FROZEN) }
 sex fun step() -> i32 {
     let t = next_tick()
-    if ASK >= 1 && ASK <= item_count() { let ok = toggle(1, ASK - 1) }
-    if ASK == 9 { let ok = publish(1) }
-    ASK = 0
+    let c = tick_command(t, ASK as i32, 0, 0, 0, 0) as i64
+    if c >= 1 && c <= item_count() { let ok = toggle(1, c - 1) }
+    if c == 9 { let ok = publish(1) }
+    if c >= 0 { ASK = 0 }
     check_rules(t)
     return commit()
 }
@@ -61,4 +62,3 @@ sex fun frame() -> i32 {
     return 0
 }
 fun state_hash_ptr() -> i32 { return state_hash() as i32 }
-sex fun world_tick() -> i64 { return current_tick() }

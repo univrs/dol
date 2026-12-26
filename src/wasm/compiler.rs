@@ -1501,16 +1501,20 @@ impl WasmCompiler {
 
         // Snapshot and restore (RFC 0009) for a world that defines
         // `restored()`. Runs last: it saves the norm state and the log tick.
-        let snap =
-            crate::wasm::snapshot::desugar(&mut declarations, &norms.obligations, rules.prelude)?;
-        let memory_pages = memory_pages + snap.extra_pages;
+        let snap = crate::wasm::snapshot::desugar(
+            &mut declarations,
+            &norms.obligations,
+            rules.prelude,
+            rules.replay,
+        )?;
+        let memory_pages = memory_pages + snap.extra_pages + rules.extra_pages;
 
         // ADR-014: a function a desugaring generated is not exported unless
         // a host calls it (the ABI's names, `dol_rule.*`, `dol_role.*`).
         // Otherwise a host could call `dol_action_body_f` and skip `f`'s
         // norms, or apply a sanction, discharge an obligation or write the
         // log directly.
-        let internal: HashSet<String> = function_names(&declarations)
+        let mut internal: HashSet<String> = function_names(&declarations)
             .into_iter()
             .filter(|n| {
                 !declared.contains(n)
@@ -1518,6 +1522,7 @@ impl WasmCompiler {
                     && !GENERATED_EXPORTS.contains(&n.as_str())
             })
             .collect();
+        internal.extend(norms.hidden.iter().cloned());
 
         // Generics: one copy of each generic function and `gen` per list of
         // type arguments the program uses. Runs after the desugarings above,
@@ -5729,9 +5734,11 @@ mod tests {
 /// Generated functions that stay exported (ADR-014): the world ABI's
 /// names, which hosts and tools call. Every other generated function is
 /// internal.
-const GENERATED_EXPORTS: [&str; 11] = [
+const GENERATED_EXPORTS: [&str; 13] = [
     "check_rules",
     "begin_tick",
+    "set_replay",
+    "world_tick",
     "input_log_ptr",
     "input_log_len",
     "input_log_drain",
