@@ -1,12 +1,12 @@
 # RFC 0010: Sound events and the streaming log (`world.sound.v1`)
 
-Version 0.1.0 · Draft · 2026-12-25 · Builds on RFC 0003 (0.2.2) §3.5, RFC 0007 (0.1.1), RFC 0008 (0.1.2), RFC 0009 (0.1.0) · Design input: `worlds/lib/music/music_specs.md` §7 (revision 4)
+Version 0.1.1 · Draft · 2026-12-25 · Builds on RFC 0003 (0.2.2) §3.5, RFC 0007 (0.1.1), RFC 0008 (0.1.2), RFC 0009 (0.1.0) · Design input: `worlds/lib/music/music_specs.md` §7 (revision 4)
 
 ## 1. Summary
 
 Worlds record what sounds as VCIL v3 events in their own log. Hosts play those events and never feed anything back (music_specs §7). This RFC fixes three things the spec left to DOL:
 
-1. **The sound event kinds** and their fields, in the range `0x8100–0x81FF`.
+1. **The sound event kinds** and their fields, in the range `0x8100–0x81FF`, and how a host learns the tick length.
 2. **Per-tick caps**, enforced inside the world.
 3. **How long a narrative can be.** Amir's direction (2026-12-25): "raise the limit to as much as needed, or be able to clean up memory and recapture on the fly what we need, for entire orchestrations of music to work in sync with the World playing Scenes." The answer here is a **streaming log**:
    - The host drains the records it has read, so the world's buffer never fills.
@@ -39,11 +39,11 @@ A new optional export in `world.core.v1`:
 
 ### 3.2 The host contract
 
-- After every `frame()`, and after every `tick()` a headless driver runs, a host that records the narrative:
+- **Every** host drains, whether or not it keeps the narrative. A host that doesn't drain lets a music world fill its window and go silent with `dropped ≠ 0`.
+- After `init()`, every `frame()` and every `tick()` (replay ticks included), the host:
   - reads `[input_log_ptr, input_log_ptr + input_log_len)`;
-  - appends its records to its own store;
+  - keeps or discards those records (a recording host appends them to its own store; /play may discard them);
   - calls `input_log_drain(record_count)`.
-- This holds even when no audio is being played: sound is a record, not output.
 
 ### 3.3 Why draining cannot change what the world does
 
@@ -61,11 +61,13 @@ The compiler checks the window against the bound. A world whose `MAX_CATCH_UP` a
 A host may cut the narrative into segments:
 
 - At a tick T, after the tick has committed, the host calls `snapshot()` (RFC 0009) and stores the snapshot as the start of a new segment.
-- **Segment.** A segment is the snapshot at tick T plus the records after T. It replays on its own with `replay_from(snapshot, records)`, and a run's full narrative is its segments in order.
+- **Segment.** A segment is the snapshot at tick T plus the records after T. A run's full narrative is its segments in order. A segment replays on its own by restoring the snapshot and feeding the records through `set_replay`.
+  - **DOL worlds can't replay yet.** VUDO's replay driver needs the exports `scratch_ptr`, `set_replay`, `world_tick` and `tick`. The DOL compiler generates `snapshot`, `snapshot_ptr`, `scratch_ptr` and `restore` (RFC 0009), but not `set_replay` or `world_tick`. This RFC adds both to the DOL prelude (§8), with the same meaning as in the Rust Spirit runtime (`worlds/spirits/runtime/README.md`).
+  - **A segment must fit the world's scratch buffer.** `set_replay` decodes one whole log from scratch, so the scratch buffer bounds a segment's length. Hosts cut segments within it, for example at most 2^16 records (2 MiB), and the compiler sizes a world's scratch buffer to hold at least that. A chunked replay feed can come later.
 - **Recapture on the fly.** Once a later segment's snapshot is stored, a host may archive or discard older segments, keeping only what it needs.
 - **Hosts choose when to cut.** Choosing is host policy, for example every 2^16 records, or at Scene changes. Cutting never changes the world: `snapshot()` doesn't change the state hash, and the world isn't restored.
 - **The host's own cap.** The Rust runtime's 2^20-record cap, and any host store limit, now apply per segment, not per narrative.
-- **Clock in every segment.** A segment is a log in its own right, so its first event must be a clock event (§4). When the host cuts a segment, the clock event it needs is the last one already recorded. The host stores it with the snapshot, so each segment can place its notes. After a `restore()`, the world re-emits the clock itself (§4).
+- **Run records.** VUDO's `RunCore.vcil_log` holds one log today, so run records must hold segments, for example a core per segment that names the previous core's sha256, as V6's ForkPoint names its parent. The design belongs to VUDO (§8).
 
 Sharing segments over nexus and choosing what a node keeps is for VUDO and Nexus. This RFC defines only what a segment is.
 
@@ -75,7 +77,7 @@ Kinds in this range are sound. A host can therefore tell them apart from rule, n
 
 | Kind | Name | `aux` | `subject` | `v0` | `v1` | `v2` |
 |---|---|---|---|---|---|---|
-| `0x8100` | clock | 0 | 0 | tick length in µs, 1 … 1,000,000 | 0 | 0 |
+| `0x8100` | reserved (see "The tick length" below) | | | | | |
 | `0x8101` | envelope | sustain ‰, 0 … 1,000 | envelope id, 0 … 255 | attack µs ≥ 0 | decay µs ≥ 0 | release µs ≥ 0 |
 | `0x8102` | voice | 0 | voice id, 0 … 255 | timbre: 0 sine, 1 triangle, 2 saw, 3 square, 4 noise | envelope id, 0 … 255 | 0 |
 | `0x8103` | note | loudness ‰, 0 … 1,000 | voice id, 0 … 255 | pitch in mHz, 1 … 2^31 − 1 | offset µs after its tick, 0 … tick length | length µs ≥ 1 |
@@ -85,10 +87,10 @@ Kinds in this range are sound. A host can therefore tell them apart from rule, n
   - A note on an undefined voice, or a voice whose envelope is undefined, is recorded anyway, and hosts play nothing for it.
   - The world doesn't check this, because doing so would make sound definitions part of its state.
 - **Timbre.** Partials tables from `world.asset` (music_specs §7) are a later kind in this range and are not part of v1.
-- **The clock.** The world declares its tick length with `const WORLD_TICK_US: i64 = …`.
-  - The compiler's log prelude records the clock event first in every log: at `init` (tick 0) and again after a `restore()`.
+- **The tick length.** The world declares its tick length with `const WORLD_TICK_US: i64 = …` (1 … 1,000,000). The compiler generates an optional export `world_tick_us() -> i32` returning it, and hosts read it once, at load.
   - A world that records sound without declaring `WORLD_TICK_US` fails to compile.
-  - A world may not record `0x8100` itself: that is `INVALID_ARGUMENT`.
+  - Earlier drafts (music_specs §7, revision 4) proposed a `0x8100` clock event, emitted first in every log. It was dropped in the VUDO host review (2026-12-25): a segment cut live has no clock record, while its replay goes through `restore()` and would re-emit one, so the regenerated log would have one extra event and the in-order event comparison would fail. A constant read once has nothing to store with snapshots and nothing to compare.
+  - `0x8100` stays reserved; recording it is `INVALID_ARGUMENT`.
 - **Kind numbers.** `0x8104–0x81FF` are reserved for later sound kinds.
 
 ## 5. Per-tick caps (enforced in the world)
@@ -121,14 +123,16 @@ Kinds in this range are sound. A host can therefore tell them apart from rule, n
 ## 8. Work, once accepted
 
 **DOL (this session):**
-- the prelude: the drain export, sound kinds, caps, the clock from `WORLD_TICK_US` at init and after restore, and the compile-time bound check;
+- the prelude: the drain export, sound kinds, caps, `world_tick_us()` from `WORLD_TICK_US`, and the compile-time bound check;
+- replay for DOL worlds: `set_replay` and `world_tick` in the prelude (§3.4), and a scratch buffer that holds a segment of 2^16 records;
 - `worlds/abi/vudo-world-v1.toml`: the `world.core.v1` notes, the `world.sound.v1` family and the status rows;
 - conformance fixtures;
 - tests: a live frame-script run and a `tick()` run produce the same events, and so do granted and denied runs.
 
 **VUDO:**
-- hosts drain after every call and store segments;
-- `replay_from` takes a segment;
+- every host drains after `init()`, every `frame()` and every `tick()`; the driver builds its outcome, events and run records from its own store instead of `input_log()`;
+- run records hold segments (§3.4), designed by VUDO;
+- replay takes a segment: restore its snapshot, then `set_replay`;
 - the Web Audio host (music_specs §7, requirements 4, 6 and 7);
 - `WorldSound`.
 
@@ -137,9 +141,16 @@ Kinds in this range are sound. A host can therefore tell them apart from rule, n
 - store segments;
 - a `WorldSound` arm at the pin bump.
 
+## Changelog
+
+| Version | Change |
+|---|---|
+| 0.1.0 | Draft |
+| 0.1.1 | After the VUDO host review (2026-12-25): every host drains (§3.2); DOL worlds gain `set_replay` and `world_tick` so segments replay (§3.4); segments fit the scratch buffer, 2^16 records; run records hold segments (VUDO); the `0x8100` clock event is replaced by the `world_tick_us()` export (§4). |
+
 ## 9. Decisions for Amir
 
 1. Accept the streaming log (§3), or prefer a fixed, larger buffer.
 2. The cap values in §5, including the new overall `EVENTS_PER_TICK`.
 3. The kind numbers and field ranges in §4.
-4. The clock from a declared `WORLD_TICK_US` constant (§4).
+4. The tick length from a declared `WORLD_TICK_US` constant, read through `world_tick_us()` (§4), replacing music_specs' `0x8100` clock event.
