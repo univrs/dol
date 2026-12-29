@@ -67,7 +67,7 @@ pub const ACTION_CODES: u64 = 0xFF00;
 
 /// Names a world that calls `tick_command` may not define: the replay
 /// prelude's (RFC 0010 §3.5). Other worlds keep their own `world_tick`.
-const REPLAY_NAMES: [&str; 8] = [
+const REPLAY_NAMES: [&str; 9] = [
     "tick_command",
     "command_subject",
     "command_arg",
@@ -76,6 +76,7 @@ const REPLAY_NAMES: [&str; 8] = [
     "dol_cmd",
     "dol_cmd_queue",
     "dol_replay_cancel",
+    "dol_cmd_restored",
 ];
 
 /// What [`desugar`] added.
@@ -375,6 +376,17 @@ sex fun dol_replay_cancel() {{
     let r = mem_static("dol_replay", 16, 8)
     mem_store_i64(r, 0)
     mem_store_i64(r + 8, 0)
+}}
+
+// After a restore the world is at tick T exactly: no replay, no queued host
+// calls (they are not committed state), and no command taken for any tick.
+sex fun dol_cmd_restored() {{
+    dol_replay_cancel()
+    let q = mem_static("dol_cmd_q", {qbytes}, 8)
+    mem_store_i64(q, 0)
+    mem_store_i64(q + 8, 0)
+    mem_store_i64(mem_static("dol_cmd_tick", 8, 8), 0)
+    mem_store_i64(mem_static("dol_in_tick", 8, 8), 0)
 }}
 
 {vis}sex fun tick_command(tick: i64, code: i32, subject: i32, a0: i32, a1: i32, a2: i32) -> i32 {{

@@ -494,3 +494,79 @@ fun count() -> i64 {
     assert_eq!(w.count(), 7);
     assert_eq!(w.records(), live.records());
 }
+
+/// A world with snapshots, for the restore tests below.
+fn adder_with_snapshots() -> Vec<u8> {
+    compile(&format!("{ADDER}\nsex fun restored() {{\n    return\n}}\n"))
+        .unwrap_or_else(|e| panic!("compile: {e}"))
+}
+
+/// The snapshot bytes of `w` at its current tick.
+fn snapshot(w: &mut World) -> Vec<u8> {
+    let len = w.call("snapshot", &[]) as usize;
+    let at = w.call("snapshot_ptr", &[]) as usize;
+    w.mem()[at..at + len].to_vec()
+}
+
+fn restore(w: &mut World, snap: &[u8]) {
+    let at = w.call("scratch_ptr", &[snap.len() as i64]) as usize;
+    w.mem()[at..at + snap.len()].copy_from_slice(snap);
+    assert_eq!(w.call("restore", &[snap.len() as i64]), 0);
+}
+
+/// RFC 0010 §3.4: replay takes a segment. Restore its snapshot, then
+/// `set_replay` on the whole log: records at or before the restored tick
+/// are skipped, and the replay matches the live run from T + 1.
+#[test]
+fn after_restore_set_replay_skips_records_up_to_the_restored_tick() {
+    let wasm = adder_with_snapshots();
+    let mut live = World::new(&wasm);
+    let mut snap = Vec::new();
+    let mut counts = Vec::new();
+    for n in 1..=6 {
+        if n == 4 {
+            assert_eq!(live.call("add", &[1, 100]), QUEUED);
+        }
+        live.call("ask", &[1, n]);
+        live.tick();
+        counts.push(live.count());
+        if n == 3 {
+            snap = snapshot(&mut live);
+        }
+    }
+    let mut w = World::new(&wasm);
+    restore(&mut w, &snap);
+    assert_eq!(w.call("world_tick", &[]), 3);
+    assert_eq!(w.set_replay(&live.segment(0)), 0, "the whole log");
+    for want in &counts[3..] {
+        w.tick();
+        assert_eq!(w.count(), *want);
+    }
+    let from = live.records().iter().position(|r| r.0 == 4).unwrap();
+    assert_eq!(w.records(), live.records()[from..].to_vec());
+}
+
+/// Restore returns the world to tick T exactly: the queue of host action
+/// calls (not committed state) is cleared, and tick T + 1 runs again even
+/// if this instance already ran it.
+#[test]
+fn restore_clears_the_queue_and_the_tick_command_guard() {
+    let wasm = adder_with_snapshots();
+    let mut w = World::new(&wasm);
+    w.call("ask", &[1, 2]);
+    w.tick();
+    let snap = snapshot(&mut w);
+    // Tick 2 runs, and a host call is queued for tick 3.
+    w.call("ask", &[1, 5]);
+    w.tick();
+    assert_eq!(w.call("add", &[1, 100]), QUEUED);
+    restore(&mut w, &snap);
+    assert_eq!((w.call("world_tick", &[]), w.count()), (1, 2));
+    // Tick 2 again: the world's own command applies, not a stale queued
+    // action, and tick_command is not refused as a second command of tick 2.
+    w.call("ask", &[1, 7]);
+    w.tick();
+    assert_eq!(w.count(), 9);
+    w.tick();
+    assert_eq!(w.count(), 9, "the queued call did not survive the restore");
+}
