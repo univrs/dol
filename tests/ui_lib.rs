@@ -367,6 +367,21 @@ fn the_atlas_holds_the_public_domain_5x7_glyphs() {
         rows,
         ["..#...", ".##...", "#.#...", "####..", "..#...", "..#...", "......", "......"]
     );
+    // Every glyph texel is opaque white (on) or white with alpha 0 (off), so
+    // the host's filtering never darkens an edge. Cell 95 holds no glyph
+    // (codes 32..=126 fill cells 0..=94) and stays zero.
+    for (i, px) in t[24..].chunks(4).enumerate() {
+        let v = u32::from_le_bytes(px.try_into().unwrap());
+        let cell = (i / 384) / 32 * 16 + (i % 384) / 24;
+        if cell == 95 {
+            assert_eq!(v, 0, "unused cell texel {i}");
+        } else {
+            assert!(v == 0xffff_ffff || v == 0x00ff_ffff, "texel {i}: {v:#x}");
+        }
+    }
+    if let Ok(p) = std::env::var("DOL_ATLAS_DUMP") {
+        std::fs::write(p, t).unwrap();
+    }
     // every texel of a font pixel agrees
     for r in 0..32 {
         for c in 0..24 {
@@ -477,7 +492,9 @@ fn building_the_atlas_and_drawing_stay_well_inside_the_fuel_budget() {
     let body = "    panel(20, 20, 300, 120, 0x20242c, 0xc9b37e, 2, 0)\n    let x = draw_int(1234567890, 40, 40, 3, 0xf3ecd8, 1)";
     let (_, used) = run_metered(&world(body), vec![], 2, 0);
     eprintln!("fuel per frame: {used:?}");
-    assert!(used[0] < 5_000_000, "first frame {}", used[0]);
+    // The atlas fill is two 8-byte stores per texel row of a font pixel:
+    // ~0.72M here (wasmtime fuel), down from ~2.84M with one store per texel.
+    assert!(used[0] < 1_000_000, "first frame {}", used[0]);
     assert!(used[1] < 200_000, "later frame {}", used[1]);
 }
 
