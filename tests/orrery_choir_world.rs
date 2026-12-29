@@ -18,6 +18,8 @@ const VALENCE: i64 = 2;
 const ADD: i64 = 3;
 const REMOVE: i64 = 4;
 const FORM: i64 = 5;
+const STILL: i64 = 6;
+const HEART: i64 = 7;
 /// Rule indices: dol_rule. exports in byte order of their names.
 const HARMONY_HOLDS: u32 = 0;
 const WITHIN_CAPS: u32 = 3;
@@ -194,6 +196,21 @@ impl World {
     fn act(&mut self, code: i64, subject: i64) {
         self.ask(code, subject);
         self.tick();
+    }
+    fn set_replay(&mut self, seg: &[u8]) -> i32 {
+        let scratch = self
+            .inst
+            .get_typed_func::<i32, i32>(&mut self.store, "scratch_ptr")
+            .unwrap();
+        let at = scratch.call(&mut self.store, seg.len() as i32).unwrap() as usize;
+        assert_ne!(at, 0);
+        let mem = self.inst.get_memory(&mut self.store, "memory").unwrap();
+        mem.data_mut(&mut self.store)[at..at + seg.len()].copy_from_slice(seg);
+        let set = self
+            .inst
+            .get_typed_func::<i32, i32>(&mut self.store, "set_replay")
+            .unwrap();
+        set.call(&mut self.store, seg.len() as i32).unwrap()
     }
     fn hash(&mut self) -> Vec<u8> {
         let p = self.i32_of("state_hash_ptr") as usize;
@@ -397,4 +414,79 @@ fn frame_draws_within_the_packet() {
         headless.tick();
     }
     assert_eq!(w.hash(), headless.hash());
+}
+
+#[test]
+fn heart_stills_the_pulse() {
+    let mut w = World::from(&build());
+    w.act(HEART, 0); // tick 1
+    for _ in 0..599 {
+        w.tick();
+    }
+    w.act(HEART, 0); // tick 601
+    for _ in 0..600 {
+        w.tick();
+    }
+    let pulse: Vec<u64> = records(&w.log())
+        .iter()
+        .filter(|r| r.1 == NOTE && r.3 == 3)
+        .map(|r| r.0)
+        .collect();
+    assert!(
+        !pulse.iter().any(|&t| t <= 601),
+        "no heartbeat while stopped"
+    );
+    assert!(pulse.iter().any(|&t| t > 601), "the heart beats again");
+}
+
+#[test]
+fn a_live_narrative_replays_to_the_same_hashes_and_log() {
+    let wasm = build();
+    let mut live = World::from(&wasm);
+    let acts: &[(usize, i64, i64)] = &[
+        (60, ADD, 2),
+        (200, AROUSE, 1),
+        (260, AROUSE, 1),
+        (400, FORM, 0),
+        (600, VALENCE, 0),
+        (620, VALENCE, 0),
+        (640, VALENCE, 0),
+        (800, REMOVE, 1),
+        (900, STILL, 0),
+        (1000, STILL, 0),
+    ];
+    let mut hashes = Vec::new();
+    for t in 0..1200 {
+        for &(at, code, subject) in acts {
+            if at == t {
+                live.ask(code, subject);
+            }
+        }
+        live.tick();
+        hashes.push(live.hash());
+    }
+    let log = live.log();
+    let recs = records(&log);
+    // every act is a command record (input kind 4) at the tick that applied it
+    let commands: Vec<(u64, u16, u32)> = recs
+        .iter()
+        .filter(|r| r.1 == 4)
+        .map(|r| (r.0, r.2, r.3))
+        .collect();
+    let want: Vec<(u64, u16, u32)> = acts
+        .iter()
+        .map(|&(at, code, subject)| (at as u64 + 1, code as u16, subject as u32))
+        .collect();
+    assert_eq!(commands, want);
+    // no motion, no sound
+    assert!(!recs.iter().any(|r| r.1 == NOTE && r.0 > 901 && r.0 <= 1000));
+    assert!(recs.iter().any(|r| r.1 == NOTE && r.0 > 1002));
+
+    let mut replay = World::from(&wasm);
+    assert_eq!(replay.set_replay(&log), 0);
+    for (t, want) in hashes.iter().enumerate() {
+        replay.tick();
+        assert_eq!(&replay.hash(), want, "state hash at tick {}", t + 1);
+    }
+    assert_eq!(replay.log(), log, "the same log, sound included");
 }

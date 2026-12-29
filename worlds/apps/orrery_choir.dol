@@ -17,6 +17,7 @@
 //            the melody's timbre; valence picks major or minor
 //   form     A or B: two progressions per mode
 //   act      a command: one per tick at most (RFC 0010 §3.5)
+//   heart    the pulse section, the choir's heartbeat: on or off
 //
 // What must and must not happen (deontology):
 //   must   no motion, no sound              rule choir.no_motion_no_sound
@@ -473,7 +474,9 @@ sex fun step() -> i32 {
     if STILL == 0 {
         PHASE = PHASE + bpm
         sing(BASS, was, bpm, bpm, loud)
-        sing(PULSE, was, bpm, bpm, loud)
+        if HEART == 1 {
+            sing(PULSE, was, bpm, bpm, loud)
+        }
         sing(PADS, was, bpm, bpm, loud)
         sing(MELODY, was, bpm, bpm, loud)
     }
