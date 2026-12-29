@@ -78,6 +78,7 @@ sex var THINNED: i64 = 0          // melody notes dropped to stay within the cap
 sex var NOTES_NOW: i64 = 0
 sex var WAS_ACTS: i64 = 0
 sex var HARM_BAD: i64 = 0
+sex var DROPPED: i64 = 0
 sex var DEFINED: i64 = 0
 sex var LEARNED: i64 = 0
 
@@ -224,6 +225,13 @@ fun count(section: i64) -> i64 {
     return match section { 0 => COUNT0, 1 => COUNT1, 2 => COUNT2, _ => COUNT3 }
 }
 
+sex fun set_count(section: i64, n: i64) {
+    if section == BASS { COUNT0 = n }
+    if section == PADS { COUNT1 = n }
+    if section == MELODY { COUNT2 = n }
+    if section == PULSE { COUNT3 = n }
+}
+
 fun most_bodies(section: i64) -> i64 {
     return match section { 0 => 4, 1 => 12, 2 => 24, _ => 8 }
 }
@@ -261,6 +269,22 @@ fun pitch_at(section: i64, i: i64, phase: i64) -> i64 {
     return 0
 }
 
+// Is p a tone of the chord on root (bass and pads) or of the scale (melody),
+// in any register? The negative oracle behind choir.harmony_holds.
+fun in_harmony(section: i64, p: i64, root: i64) -> bool {
+    for d in 0..7 {
+        let chord = d == root % 7 || d == (root + 2) % 7 || d == (root + 4) % 7
+        if chord || section == MELODY {
+            for g in 0..5 {
+                if mem_load_i64(pitches() + ((mode() * 7 + d) * 5 + g) * 8) == p {
+                    return true
+                }
+            }
+        }
+    }
+    return false
+}
+
 fun body_pitch(section: i64, i: i64) -> i64 {
     return pitch_at(section, i, PHASE)
 }
@@ -290,6 +314,12 @@ sex fun apply(t: i64, code: i64, subject: i64) {
     } else if code == VALENCE {
         MOOD_V = bounded(MOOD_V + if subject == 1 { STEP } else { 0 - STEP })
         DEFINED = 0
+    } else if code == ADD && subject >= 0 && subject <= 3 && count(subject) < most_bodies(subject) {
+        set_count(subject, count(subject) + 1)
+    } else if code == REMOVE && subject >= 0 && subject <= 3 && count(subject) > 0 {
+        set_count(subject, count(subject) - 1)
+    } else if code == FORM_ACT {
+        FORM = 1 - FORM
     } else if code == STILL_ACT {
         STILL = 1 - STILL
     } else if code == HEART_ACT {
@@ -321,6 +351,10 @@ sex fun define_sound() {
 }
 
 sex fun sound(voice: i64, mhz: i64, offset_us: i64, length_us: i64, loudness: i64) {
+    if NOTES_NOW >= MAX_NOTES {
+        DROPPED = DROPPED + 1
+        return
+    }
     let r = vcil_record_event(note_kind() as i32, within(loudness as u64, 0, 1000) as i32, within(voice as u64, 0, 255) as i32, within(mhz as u64, 1, most()) as i32, within(offset_us as u64, 0, WORLD_TICK_US as u64) as i32, within(length_us as u64, 1, most()) as i32)
     if r == 0 {
         NOTES_NOW = NOTES_NOW + 1
@@ -353,11 +387,27 @@ sex fun sing(section: i64, was: i64, speed: i64, bpm: i64, loud: i64) {
     for i in 0..count(section) {
         let now = place(section, i, PHASE)
         if now < place(section, i, was) {
-            let p = pitch_at(section, i, PHASE)
-            if section != PULSE && p <= 0 {
-                HARM_BAD = HARM_BAD + 1
+            let at = offset_of(now, speed * orbit_num(section, i))
+            let root = chord_at(PHASE)
+            if section == PULSE {
+                sound(section, 1, at, length_of(section, bpm), loud_of(section, loud))
+            } else if section == PADS {
+                // its own chord tone and the two above it: an inversion
+                for j in 0..3 {
+                    let c = i % 3 + j
+                    let p = tone(root + 2 * (c % 3) + 7 * (c / 3), 1)
+                    if !in_harmony(section, p, root) {
+                        HARM_BAD = HARM_BAD + 1
+                    }
+                    sound(section, p, at, length_of(section, bpm), loud_of(section, loud) / 2)
+                }
+            } else {
+                let p = pitch_at(section, i, PHASE)
+                if !in_harmony(section, p, root) {
+                    HARM_BAD = HARM_BAD + 1
+                }
+                sound(section, p, at, length_of(section, bpm), loud_of(section, loud))
             }
-            sound(section, if section == PULSE { 1 } else { p }, offset_of(now, speed * orbit_num(section, i)), length_of(section, bpm), loud_of(section, loud))
         }
     }
 }
@@ -389,6 +439,7 @@ sex fun step() -> i32 {
     let was = PHASE
     NOTES_NOW = 0
     HARM_BAD = 0
+    DROPPED = 0
     WAS_ACTS = ACTS
     if LEARNED == 0 { learn() }
     let code = take_command(t)
@@ -407,6 +458,11 @@ sex fun step() -> i32 {
         sing(PULSE, was, bpm, bpm, loud)
         sing(PADS, was, bpm, bpm, loud)
         sing(MELODY, was, bpm, bpm, loud)
+    }
+    if DROPPED > 0 {
+        // the melody is sung last, so it is what thins
+        THINNED = THINNED + DROPPED
+        let e = vcil_record_event(32773, 0, 100, DROPPED as i32, NOTES_NOW as i32, 0)
     }
     check_rules(t)
     return commit()

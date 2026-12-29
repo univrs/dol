@@ -12,6 +12,15 @@ use wasmtime::{Caller, Engine, Extern, Instance, Linker, Module, Store};
 
 const NOTE: u16 = 0x8103;
 const RULE: u16 = 0x8001;
+const OBSERVABLE: u16 = 0x8005;
+const AROUSE: i64 = 1;
+const VALENCE: i64 = 2;
+const ADD: i64 = 3;
+const REMOVE: i64 = 4;
+const FORM: i64 = 5;
+/// Rule indices: dol_rule. exports in byte order of their names.
+const HARMONY_HOLDS: u32 = 0;
+const WITHIN_CAPS: u32 = 3;
 
 fn build() -> Vec<u8> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("worlds/apps/orrery_choir.dol");
@@ -91,6 +100,39 @@ impl World {
             .unwrap();
         f.call(&mut self.store, (a, b)).unwrap()
     }
+    /// The page's intent: one act, applied at the next tick.
+    fn ask(&mut self, code: i64, subject: i64) {
+        let f = self
+            .inst
+            .get_typed_func::<(i64, i64), ()>(&mut self.store, "ask")
+            .unwrap();
+        f.call(&mut self.store, (code, subject)).unwrap()
+    }
+    /// One act per tick, as a page asks them.
+    fn act(&mut self, code: i64, subject: i64) {
+        self.ask(code, subject);
+        self.tick();
+    }
+    fn hash(&mut self) -> Vec<u8> {
+        let p = self.i32_of("state_hash_ptr") as usize;
+        let mem = self.inst.get_memory(&mut self.store, "memory").unwrap();
+        mem.data(&self.store)[p..p + 32].to_vec()
+    }
+    /// The chord roots the choir moves through, first `n` changes, from now.
+    fn progression(&mut self, n: usize) -> Vec<i64> {
+        let mut seen = vec![self.i64_of("chord_root")];
+        for _ in 0..20_000 {
+            if seen.len() == n {
+                break;
+            }
+            self.tick();
+            let r = self.i64_of("chord_root");
+            if r != *seen.last().unwrap() {
+                seen.push(r);
+            }
+        }
+        seen
+    }
     fn tick(&mut self) {
         assert_eq!(self.i32_of("tick"), 0);
     }
@@ -141,4 +183,110 @@ fn choir_sings_its_first_chord() {
     let recs = records(&w.log());
     assert!(recs.iter().filter(|r| r.1 == NOTE).count() > 0);
     assert!(!recs.iter().any(|r| r.1 == RULE), "no rule breaks");
+}
+
+#[test]
+fn the_progression_turns() {
+    let mut w = World::from(&build());
+    assert_eq!(w.progression(8), vec![0, 4, 5, 3, 0, 4, 5, 3]);
+}
+
+#[test]
+fn troubled_turns_minor() {
+    let mut w = World::from(&build());
+    for _ in 0..3 {
+        w.act(VALENCE, 0);
+    }
+    // the pads' second body on the minor third, A minor: 220 Hz × 6/5
+    assert_eq!(w.i64_2("body_pitch", 1, 1), 264000);
+    assert_eq!(w.progression(4), vec![0, 5, 2, 6]);
+}
+
+#[test]
+fn form_b() {
+    let mut w = World::from(&build());
+    w.act(FORM, 0);
+    assert_eq!(w.progression(4), vec![5, 3, 0, 4]);
+}
+
+#[test]
+fn adding_to_the_full_choir_stays_within_caps() {
+    let mut w = World::from(&build());
+    for (section, more) in [(0, 2), (1, 6), (2, 12), (3, 4)] {
+        for _ in 0..more {
+            w.act(ADD, section);
+        }
+    }
+    let counts: Vec<i64> = (0..4).map(|s| w.i64_1("count", s)).collect();
+    assert_eq!(counts, vec![4, 12, 24, 8], "48 bodies");
+    for _ in 0..4 {
+        w.act(AROUSE, 1);
+    }
+    for _ in 0..1200 {
+        w.tick();
+    }
+    let recs = records(&w.log());
+    let mut per_tick = std::collections::BTreeMap::new();
+    for r in recs.iter().filter(|r| r.1 == NOTE) {
+        *per_tick.entry(r.0).or_insert(0) += 1;
+    }
+    assert!(
+        per_tick.values().all(|&n| n <= 64),
+        "{:?}",
+        per_tick.values().max()
+    );
+    assert!(w.i64_of("thinned") > 0, "a full downbeat thins the melody");
+    assert!(recs.iter().any(|r| r.1 == OBSERVABLE && r.3 == 100));
+    assert!(!recs
+        .iter()
+        .any(|r| r.1 == RULE && (r.3 == WITHIN_CAPS || r.3 == HARMONY_HOLDS)));
+}
+
+#[test]
+fn refused_acts_change_nothing() {
+    let wasm = build();
+    let (mut a, mut b) = (World::from(&wasm), World::from(&wasm));
+    for w in [&mut a, &mut b] {
+        w.act(REMOVE, 0);
+        w.act(REMOVE, 0);
+        for _ in 0..6 {
+            w.act(ADD, 1);
+        }
+    }
+    assert_eq!((a.i64_1("count", 0), a.i64_1("count", 1)), (0, 12));
+    let acts = |w: &mut World| {
+        records(&w.log())
+            .iter()
+            .filter(|r| r.1 == OBSERVABLE && r.3 < 100)
+            .count()
+    };
+    let before = acts(&mut a);
+    a.act(REMOVE, 0); // no bass left
+    b.tick();
+    a.act(ADD, 1); // pads are full
+    b.tick();
+    for _ in 0..60 {
+        a.tick();
+        b.tick();
+        assert_eq!(a.hash(), b.hash());
+    }
+    assert_eq!(acts(&mut a), before, "a refused act writes no observable");
+}
+
+#[test]
+fn chord_change_and_note_in_one_tick() {
+    let mut w = World::from(&build());
+    let mut t = 0u64;
+    while w.i64_of("chord_root") == 0 {
+        w.tick();
+        t += 1;
+    }
+    assert_eq!(w.i64_of("chord_root"), 4, "V");
+    // the bass comes round on the chord's first beat, on E2 (110 Hz × 3/2)
+    let bass: Vec<_> = records(&w.log())
+        .into_iter()
+        .filter(|r| r.0 == t && r.1 == NOTE && r.3 == 0)
+        .collect();
+    assert!(!bass.is_empty(), "the bass sounds on the change, tick {t}");
+    assert!(bass.iter().all(|r| r.4 == 165000), "{bass:?}");
 }
