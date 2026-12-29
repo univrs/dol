@@ -117,6 +117,7 @@ pub(crate) mod snapshot;
 // Re-export compiler when wasm-compile feature is enabled (browser-compatible)
 #[cfg(feature = "wasm-compile")]
 pub use compiler::WasmCompiler;
+pub use hir_emit::RECORD_STACK_BYTES;
 
 // Re-export runtime when wasm-runtime feature is enabled (native only)
 #[cfg(feature = "wasm-runtime")]
