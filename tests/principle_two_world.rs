@@ -9,7 +9,9 @@
 use metadol::wasm::modules::resolve_file;
 use metadol::wasm::WasmCompiler;
 use std::path::PathBuf;
-use wasmtime::{Engine, Instance, Linker, Module, Store};
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::Arc;
+use wasmtime::{Caller, Engine, Instance, Linker, Module, Store};
 
 // The world's command codes and lights (principle_two.dol).
 const DRIFT: i64 = 2;
@@ -31,6 +33,8 @@ fn build() -> Vec<u8> {
 struct World {
     store: Store<()>,
     inst: Instance,
+    /// Textures this instance's host created (the ui atlas is the only one).
+    textures: Arc<AtomicI32>,
 }
 
 impl World {
@@ -42,11 +46,31 @@ impl World {
         }
         let mut store = Store::new(&engine, ());
         let mut linker = Linker::new(&engine);
+        // A host that hands out texture handles, so a stale one is visible.
+        let textures = Arc::new(AtomicI32::new(0));
+        let made = textures.clone();
+        linker
+            .func_wrap(
+                "vudo_world_v1",
+                "host_gpu_create_texture",
+                move |mut c: Caller<'_, ()>, _desc: i32, _len: i32, out: i32| -> i32 {
+                    let n = made.fetch_add(1, Ordering::SeqCst) + 1;
+                    let mem = c.get_export("memory").unwrap().into_memory().unwrap();
+                    mem.data_mut(&mut c)[out as usize..out as usize + 4]
+                        .copy_from_slice(&(100 + n).to_le_bytes());
+                    0
+                },
+            )
+            .unwrap();
         linker
             .define_unknown_imports_as_default_values(&mut store, &module)
             .unwrap();
         let inst = linker.instantiate(&mut store, &module).expect("links");
-        let mut w = World { store, inst };
+        let mut w = World {
+            store,
+            inst,
+            textures,
+        };
         assert_eq!(w.i32_of("init"), 0);
         w
     }
@@ -221,8 +245,7 @@ fn a_live_narrative_replays_to_the_same_hashes_and_log() {
 
 /// RFC 0009: a world restored at tick T in a fresh instance runs on like the
 /// run that was never cut: the same state hash at every later tick and the
-/// same log after T, sound included. The init tables are scratch memory a
-/// snapshot does not keep, so `restored()` must rebuild them.
+/// same log after T, sound included.
 #[test]
 fn a_restored_world_runs_on_like_the_whole_run() {
     let wasm = build();
@@ -261,7 +284,7 @@ fn a_restored_world_runs_on_like_the_whole_run() {
     assert_eq!(child.restore(&snap), 0);
     assert_eq!(child.i64_of("world_tick"), cut as i64);
     assert_eq!(child.hash(), want[cut - 1], "the hash right after restore");
-    // the tables are back: troubled (minor) third and the drifted fifth
+    // troubled (minor) third and the drifted fifth
     assert_eq!(child.pitch(1), 264000);
     assert_eq!(child.pitch(2), 334125);
     let mut got = Vec::new();
@@ -273,5 +296,34 @@ fn a_restored_world_runs_on_like_the_whole_run() {
         records(&child.log()),
         whole_log,
         "the same log after the cut, sound included"
+    );
+}
+
+/// RFC 0009 and the ui library: a snapshot keeps the parent's GPU handles,
+/// which mean nothing to a fresh host. `restored()` calls `ui_restored()`, so
+/// the child builds its own glyph atlas on its first frame.
+#[test]
+fn a_restored_world_builds_its_own_atlas() {
+    let wasm = build();
+    let mut parent = World::from(&wasm);
+    for _ in 0..5 {
+        assert_eq!(parent.i32_of("frame"), 0);
+    }
+    assert_eq!(
+        parent.textures.load(Ordering::SeqCst),
+        1,
+        "the parent's atlas"
+    );
+    let snap = parent.snapshot();
+
+    let mut child = World::from(&wasm);
+    assert_eq!(child.restore(&snap), 0);
+    for _ in 0..5 {
+        assert_eq!(child.i32_of("frame"), 0);
+    }
+    assert_eq!(
+        child.textures.load(Ordering::SeqCst),
+        1,
+        "the child builds its own atlas, once"
     );
 }
