@@ -1,0 +1,1005 @@
+// orrery_choir: the Orrery Choir. Principle 2's second room, written in DOL.
+//
+//   2. Dimensionality: meaning manifests where life, being and change meet.
+//
+// Bodies orbit a sun in four sections: bass, pads, melody and pulse. Each
+// body's orbit ratio to the root is its rhythm: over den bars it comes round
+// num times, and each time it reaches the top it sounds a note (RFC 0010).
+// Its pitch comes from a shared chord progression: one chord every two
+// bars retunes every body at once, so many voices stay in harmony and in
+// time (refs/music/orrery-choir-design.md). The music is emergent, from the
+// motion; the harmony is composed, from the progression.
+//
+// What there is (ontology):
+//   body     an actor on an orbit, in one of four sections
+//   chord    a triad on the scale, from the progression, every two bars
+//   mood     arousal and valence (music.emotion): tempo, loudness, attack,
+//            the melody's timbre; valence picks major or minor
+//   form     A or B: two progressions per mode
+//   act      a command: one per tick at most (RFC 0010 §3.5)
+//   heart    the pulse section, the choir's heartbeat: on or off
+//
+// What must and must not happen (deontology):
+//   must   no motion, no sound              rule choir.no_motion_no_sound
+//   must   every pitch is in the harmony    rule choir.harmony_holds
+//   must   the narrative only grows         rule choir.narrative_only_grows
+//   must   at most 64 notes a tick          rule choir.within_caps
+//
+// Memory (RFC 0003 §6.3, M5): record-returning library calls (stack,
+// pitch_mhz, cues) run once, in `learn`, into integer tables. Ticks and
+// frames read the tables.
+use world.kernel.{ state_words, commit_state, state_hash, next_tick, current_tick }
+use music.harmony.{ Ratio, stack, pitch_mhz }
+use music.emotion.{ Cues, cues }
+use music.voice.{ within, most, envelope_kind, voice_kind, note_kind }
+
+sex fun host_time_monotonic_us() -> i64
+sex fun host_input_poll(buf_ptr: i32, buf_cap: i32, result_ptr: i32, result_len: i32) -> i32
+sex fun host_surface_info(out_ptr: i32, out_len: i32) -> i32
+sex fun host_gpu_create_mesh(desc_ptr: i32, desc_len: i32, handle_out_ptr: i32) -> i32
+sex fun host_gpu_create_material(desc_ptr: i32, desc_len: i32, handle_out_ptr: i32) -> i32
+sex fun host_gpu_submit(packet_ptr: i32, packet_len: i32) -> i32
+
+// ---- the world's constants ----
+const WORLD_TICK_US: i64 = 16667  // 60 ticks a second
+const ROOT: i64 = 14400           // phase units in a bar: one turn of the root, 4 beats
+const BEAT: i64 = 3600
+const BASE_MHZ: i64 = 110000      // the tonic in register 0: A2
+const MAX_NOTES: i64 = 64         // RFC 0010 §5
+const STEP: i64 = 250
+const REDEFINE: i64 = 600
+
+// Sections.
+const BASS: i64 = 0
+const PADS: i64 = 1
+const MELODY: i64 = 2
+const PULSE: i64 = 3
+
+// Command codes (the world's own, 1 … 0xFEFF).
+const AROUSE: i64 = 1             // subject 0 calmer, 1 more excited
+const VALENCE: i64 = 2            // subject 0 more troubled, 1 more settled
+const ADD: i64 = 3                // subject: section
+const REMOVE: i64 = 4             // subject: section
+const FORM_ACT: i64 = 5
+const STILL_ACT: i64 = 6
+const HEART_ACT: i64 = 7
+
+// ---- committed state ----
+sex var PHASE: i64 = 0
+sex var AROUSAL: i64 = 0          // -1000 … 1000, steps of 250
+sex var MOOD_V: i64 = 500
+sex var STILL: i64 = 0
+sex var HEART: i64 = 1
+sex var FORM: i64 = 0             // 0 = A, 1 = B
+sex var COUNT0: i64 = 2           // bodies per section
+sex var COUNT1: i64 = 6
+sex var COUNT2: i64 = 12
+sex var COUNT3: i64 = 4
+sex var ACTS: i64 = 0
+sex var LAST_ACT: i64 = 0
+sex var NOTES: i64 = 0
+sex var THINNED: i64 = 0          // melody notes dropped to stay within the cap
+
+// ---- per tick, for the rules ----
+sex var NOTES_NOW: i64 = 0
+sex var WAS_ACTS: i64 = 0
+sex var HARM_BAD: i64 = 0
+sex var DROPPED: i64 = 0
+sex var DEFINED: i64 = 0
+sex var LEARNED: i64 = 0
+
+// ---- acts asked for since the last tick ----
+sex var ASK: i64 = 0
+sex var ASK_SUBJECT: i64 = 0
+
+// ---- presentation, never hashed ----
+sex var CLOCK_STARTED: i64 = 0
+sex var LAST_US: i64 = 0
+sex var ACC: i64 = 0
+sex var RENDER: i64 = 0
+sex var CUBE: i64 = 0
+sex var OCTA: i64 = 0
+sex var FRAMES: i64 = 0
+sex var WIDTH: i64 = 1280
+sex var HEIGHT: i64 = 720
+sex var YAW: f64 = 0.0
+sex var PITCH: f64 = 0.5
+sex var DRAG: i64 = 0
+sex var DRAG_X: i64 = 0
+sex var DRAG_Y: i64 = 0
+sex var SUBMIT_STATUS: i64 = 0
+
+// ---- the rules ----
+rule choir.no_motion_no_sound {
+    holds { STILL == 0 || NOTES_NOW == 0 }
+}
+docs {
+    Must. Sound is pressure from motion: a still world makes none.
+}
+rule choir.harmony_holds {
+    holds { HARM_BAD == 0 }
+}
+docs {
+    Must. Every pitched note is a tone of the current chord, or of the
+    scale for the melody. It holds by construction: a break is a fault.
+}
+rule choir.narrative_only_grows {
+    holds { ACTS >= WAS_ACTS }
+}
+docs {
+    Must. Acts are added to the narrative and never taken away.
+}
+rule choir.within_caps {
+    holds { NOTES_NOW <= MAX_NOTES }
+}
+docs {
+    Must. At most 64 notes a tick (RFC 0010 §5). A fuller choir thins its
+    melody first and records how many notes it dropped.
+}
+
+// ---- the scale: the meaning layer ----
+
+// Scale degree 0 … 6 of the major or minor scale.
+fun scale(d: i64, major: bool) -> Ratio {
+    let n = 1
+    let k = 1
+    if d == 1 { n = 9
+        k = 8 }
+    if d == 2 { n = 5
+        k = 4 }
+    if d == 3 { n = 4
+        k = 3 }
+    if d == 4 { n = 3
+        k = 2 }
+    if d == 5 { n = 5
+        k = 3 }
+    if d == 6 { n = 15
+        k = 8 }
+    if !major && d == 2 { n = 6
+        k = 5 }
+    if !major && d == 5 { n = 8
+        k = 5 }
+    if !major && d == 6 { n = 9
+        k = 5 }
+    return Ratio { num: n as u64, den: k as u64 }
+}
+
+// Tables, filled once by `learn`:
+//   pitches: mode m (0 major, 1 minor), degree 0 … 6, register 0 … 4 -> mHz
+//   moods:   arousal, valence in steps of 250 -> tempo, loudness, attack, major, timbre
+fun pitches() -> i64 { return mem_static("oc_pitches", 560, 8) }
+fun moods() -> i64 { return mem_static("oc_moods", 3240, 8) }
+
+sex fun learn() {
+    for m in 0..2 {
+        for d in 0..7 {
+            let r = scale(d, m == 0)
+            for g in 0..5 {
+                mem_store_i64(pitches() + ((m * 7 + d) * 5 + g) * 8, pitch_mhz((BASE_MHZ * shl(1, g)) as u64, r) as i64)
+            }
+        }
+    }
+    for a in 0..9 {
+        for v in 0..9 {
+            let c = cues(a * 250 - 1000, v * 250 - 1000)
+            let at = moods() + (a * 9 + v) * 40
+            mem_store_i64(at, c.tempo_bpm)
+            mem_store_i64(at + 8, c.loudness)
+            mem_store_i64(at + 16, c.attack_us)
+            mem_store_i64(at + 24, if c.major { 1 } else { 0 })
+            mem_store_i64(at + 32, c.timbre)
+        }
+    }
+    LEARNED = 1
+}
+
+// The current mood's cues: 0 tempo, 1 loudness, 2 attack, 3 major, 4 timbre.
+fun mood(field: i64) -> i64 {
+    return mem_load_i64(moods() + ((AROUSAL + 1000) / 250 * 9 + (MOOD_V + 1000) / 250) * 40 + field * 8)
+}
+
+fun mode() -> i64 {
+    return if mood(3) == 1 { 0 } else { 1 }
+}
+
+// A scale degree (any non-negative number; 7 and up climb octaves) in a register.
+fun tone(degree: i64, register: i64) -> i64 {
+    let g = register + degree / 7
+    if g > 4 { g = 4 }
+    return mem_load_i64(pitches() + ((mode() * 7 + degree % 7) * 5 + g) * 8)
+}
+
+// ---- the progression: the composed layer ----
+
+// The chord root (a scale degree) of chord k (0 … 3) of the current progression.
+fun progression(k: i64) -> i64 {
+    let major = mode() == 0
+    if FORM == 0 && major && AROUSAL > 500 {
+        return match k { 0 => 0, 1 => 3, 2 => 4, _ => 0 }
+    }
+    if FORM == 0 && major {
+        return match k { 0 => 0, 1 => 4, 2 => 5, _ => 3 }
+    }
+    if FORM == 0 {
+        return match k { 0 => 0, 1 => 5, 2 => 2, _ => 6 }
+    }
+    if major {
+        return match k { 0 => 5, 1 => 3, 2 => 0, _ => 4 }
+    }
+    return match k { 0 => 0, 1 => 3, 2 => 4, _ => 0 }
+}
+
+fun chord_at(phase: i64) -> i64 {
+    return progression((phase / (2 * ROOT)) % 4)
+}
+
+fun chord_root() -> i64 {
+    return chord_at(PHASE)
+}
+
+// ---- the bodies ----
+
+fun count(section: i64) -> i64 {
+    return match section { 0 => COUNT0, 1 => COUNT1, 2 => COUNT2, _ => COUNT3 }
+}
+
+sex fun set_count(section: i64, n: i64) {
+    if section == BASS { COUNT0 = n }
+    if section == PADS { COUNT1 = n }
+    if section == MELODY { COUNT2 = n }
+    if section == PULSE { COUNT3 = n }
+}
+
+fun most_bodies(section: i64) -> i64 {
+    return match section { 0 => 4, 1 => 12, 2 => 24, _ => 8 }
+}
+
+// A body's orbit ratio to the root (its rhythm): numerator and denominator.
+fun orbit_num(section: i64, i: i64) -> i64 {
+    if section == BASS { return if i % 2 == 0 { 1 } else { 1 } }
+    if section == PADS { return match i % 6 { 0 => 1, 1 => 1, 2 => 2, 3 => 2, 4 => 1, _ => 3 } }
+    if section == MELODY {
+        return match i % 12 { 0 => 2, 1 => 3, 2 => 4, 3 => 3, 4 => 5, 5 => 5, 6 => 6, 7 => 8, 8 => 7, 9 => 9, 10 => 5, _ => 4 }
+    }
+    return match i % 4 { 0 => 1, 1 => 2, 2 => 4, _ => 3 }
+}
+
+fun orbit_den(section: i64, i: i64) -> i64 {
+    if section == BASS { return if i % 2 == 0 { 2 } else { 1 } }
+    if section == PADS { return match i % 6 { 4 => 2, 5 => 2, _ => 1 } }
+    if section == MELODY {
+        return match i % 12 { 3 => 2, 4 => 2, 5 => 4, 7 => 3, 8 => 2, 9 => 4, 10 => 3, 11 => 3, _ => 1 }
+    }
+    return 1
+}
+
+// Where a body is in its own turn: in den bars it comes round num times.
+fun place(section: i64, i: i64, phase: i64) -> i64 {
+    return (phase * orbit_num(section, i)) % (orbit_den(section, i) * ROOT)
+}
+
+// A body's pitch at a phase, in mHz (0 for the pulse, which has none).
+fun pitch_at(section: i64, i: i64, phase: i64) -> i64 {
+    let root = chord_at(phase)
+    if section == BASS { return tone(root, 0) }
+    if section == PADS { return tone(root + 2 * (i % 3), 1) }
+    if section == MELODY { return tone((root + i) % 7, 2) }
+    return 0
+}
+
+// Is p a tone of the chord on root (bass and pads) or of the scale (melody),
+// in any register? The negative oracle behind choir.harmony_holds.
+fun in_harmony(section: i64, p: i64, root: i64) -> bool {
+    for d in 0..7 {
+        let chord = d == root % 7 || d == (root + 2) % 7 || d == (root + 4) % 7
+        if chord || section == MELODY {
+            for g in 0..5 {
+                if mem_load_i64(pitches() + ((mode() * 7 + d) * 5 + g) * 8) == p {
+                    return true
+                }
+            }
+        }
+    }
+    return false
+}
+
+fun body_pitch(section: i64, i: i64) -> i64 {
+    return pitch_at(section, i, PHASE)
+}
+
+fun notes_now() -> i64 { return NOTES_NOW }
+fun thinned() -> i64 { return THINNED }
+
+fun bounded(x: i64) -> i64 {
+    return if x < -1000 { -1000 } else { if x > 1000 { 1000 } else { x } }
+}
+
+// ---- acts ----
+
+sex fun take_command(t: i64) -> i64 {
+    let c = tick_command(t, ASK as i32, ASK_SUBJECT as i32, 0, 0, 0) as i64
+    if c >= 0 {
+        ASK = 0
+    }
+    return c
+}
+
+sex fun apply(t: i64, code: i64, subject: i64) {
+    let ok = 1
+    if code == AROUSE {
+        AROUSAL = bounded(AROUSAL + if subject == 1 { STEP } else { 0 - STEP })
+        DEFINED = 0
+    } else if code == VALENCE {
+        MOOD_V = bounded(MOOD_V + if subject == 1 { STEP } else { 0 - STEP })
+        DEFINED = 0
+    } else if code == ADD && subject >= 0 && subject <= 3 && count(subject) < most_bodies(subject) {
+        set_count(subject, count(subject) + 1)
+    } else if code == REMOVE && subject >= 0 && subject <= 3 && count(subject) > 0 {
+        set_count(subject, count(subject) - 1)
+    } else if code == FORM_ACT {
+        FORM = 1 - FORM
+    } else if code == STILL_ACT {
+        STILL = 1 - STILL
+    } else if code == HEART_ACT {
+        HEART = 1 - HEART
+    } else {
+        ok = 0
+    }
+    if ok == 1 && t >= LAST_ACT {
+        ACTS = ACTS + 1
+        LAST_ACT = t
+        let e = vcil_record_event(32773, 0, code as i32, subject as i32, AROUSAL as i32, MOOD_V as i32)
+    }
+}
+
+// ---- sound ----
+
+// Envelope and voice s belong to section s.
+sex fun define_sound() {
+    let e = envelope_kind() as i32
+    let v = voice_kind() as i32
+    let r = vcil_record_event(e, 600, 0, 20000, 200000, 300000)
+    r = vcil_record_event(e, 800, 1, 400000, 300000, 1200000)
+    r = vcil_record_event(e, 500, 2, mood(2) as i32, 150000, 400000)
+    r = vcil_record_event(e, 0, 3, 2000, 60000, 60000)
+    r = vcil_record_event(v, 0, 0, 1, 0, 0)
+    r = vcil_record_event(v, 0, 1, 0, 1, 0)
+    r = vcil_record_event(v, 0, 2, mood(4) as i32, 2, 0)
+    r = vcil_record_event(v, 0, 3, 4, 3, 0)
+}
+
+sex fun sound(voice: i64, mhz: i64, offset_us: i64, length_us: i64, loudness: i64) {
+    if NOTES_NOW >= MAX_NOTES {
+        DROPPED = DROPPED + 1
+        return
+    }
+    let r = vcil_record_event(note_kind() as i32, within(loudness as u64, 0, 1000) as i32, within(voice as u64, 0, 255) as i32, within(mhz as u64, 1, most()) as i32, within(offset_us as u64, 0, WORLD_TICK_US as u64) as i32, within(length_us as u64, 1, most()) as i32)
+    if r == 0 {
+        NOTES_NOW = NOTES_NOW + 1
+        NOTES = NOTES + 1
+    }
+}
+
+fun offset_of(over: i64, speed: i64) -> i64 {
+    if speed <= 0 {
+        return 0
+    }
+    return WORLD_TICK_US - over * WORLD_TICK_US / speed
+}
+
+// A note's length, in µs, for a section at a tempo.
+fun length_of(section: i64, bpm: i64) -> i64 {
+    let beat = 60000000 / bpm
+    return match section { 0 => beat * 2, 1 => beat * 4, 2 => beat / 2, _ => 100000 }
+}
+
+// Loudness per body: the section's weight, shared out so a fuller section
+// grows richer, not louder.
+fun loud_of(section: i64, base: i64) -> i64 {
+    let w = match section { 0 => 900, 1 => 500, 2 => 600, _ => 700 }
+    return base * w / 1000 * 6 / (6 + count(section))
+}
+
+// Sounds every body of a section that came round to the top this tick.
+sex fun sing(section: i64, was: i64, speed: i64, bpm: i64, loud: i64) {
+    for i in 0..count(section) {
+        let now = place(section, i, PHASE)
+        if now < place(section, i, was) {
+            mem_store_i64(rang() + (slot(section) + i) * 8, FRAMES + 1)
+            let at = offset_of(now, speed * orbit_num(section, i))
+            let root = chord_at(PHASE)
+            if section == PULSE {
+                sound(section, 1, at, length_of(section, bpm), loud_of(section, loud))
+            } else if section == PADS {
+                // its own chord tone and the two above it: an inversion
+                for j in 0..3 {
+                    let c = i % 3 + j
+                    let p = tone(root + 2 * (c % 3) + 7 * (c / 3), 1)
+                    if !in_harmony(section, p, root) {
+                        HARM_BAD = HARM_BAD + 1
+                    }
+                    sound(section, p, at, length_of(section, bpm), loud_of(section, loud) / 2)
+                }
+            } else {
+                let p = pitch_at(section, i, PHASE)
+                if !in_harmony(section, p, root) {
+                    HARM_BAD = HARM_BAD + 1
+                }
+                sound(section, p, at, length_of(section, bpm), loud_of(section, loud))
+            }
+        }
+    }
+}
+
+// ---- the tick ----
+
+sex fun commit() -> i32 {
+    let w = state_words()
+    mem_store_i64(w, PHASE)
+    mem_store_i64(w + 8, AROUSAL)
+    mem_store_i64(w + 16, MOOD_V)
+    mem_store_i64(w + 24, STILL)
+    mem_store_i64(w + 32, HEART)
+    mem_store_i64(w + 40, FORM)
+    mem_store_i64(w + 48, COUNT0)
+    mem_store_i64(w + 56, COUNT1)
+    mem_store_i64(w + 64, COUNT2)
+    mem_store_i64(w + 72, COUNT3)
+    mem_store_i64(w + 80, ACTS)
+    mem_store_i64(w + 88, LAST_ACT)
+    mem_store_i64(w + 96, NOTES)
+    mem_store_i64(w + 104, THINNED)
+    commit_state(0x52484f43, current_tick(), 14)
+    return 0
+}
+
+sex fun step() -> i32 {
+    let t = next_tick()
+    let was = PHASE
+    NOTES_NOW = 0
+    HARM_BAD = 0
+    DROPPED = 0
+    WAS_ACTS = ACTS
+    if LEARNED == 0 { learn() }
+    let code = take_command(t)
+    if code > 0 {
+        apply(t, code, command_subject() as i64)
+    }
+    let bpm = mood(0)
+    let loud = mood(1)
+    if DEFINED == 0 || t - DEFINED >= REDEFINE {
+        define_sound()
+        DEFINED = t
+    }
+    if STILL == 0 {
+        PHASE = PHASE + bpm
+        sing(BASS, was, bpm, bpm, loud)
+        if HEART == 1 {
+            sing(PULSE, was, bpm, bpm, loud)
+        }
+        sing(PADS, was, bpm, bpm, loud)
+        sing(MELODY, was, bpm, bpm, loud)
+    }
+    if DROPPED > 0 {
+        // the melody is sung last, so it is what thins
+        THINNED = THINNED + DROPPED
+        let e = vcil_record_event(32773, 0, 100, DROPPED as i32, NOTES_NOW as i32, 0)
+    }
+    check_rules(t)
+    return commit()
+}
+
+sex fun init() -> i32 {
+    learn()
+    create_render()
+    return commit()
+}
+
+sex fun tick() -> i32 { return step() }
+
+// The page's intent: one act, applied at the next tick.
+sex fun ask(code: i64, subject: i64) {
+    if ASK == 0 {
+        ASK = code
+        ASK_SUBJECT = subject
+    }
+}
+
+// Ticks owed since the last frame, at 60 Hz (at most 4 a frame).
+sex fun frame_ticks() -> i64 {
+    let now = host_time_monotonic_us()
+    let dt = 0
+    let n = 0
+    if now < 0 {
+        return 0
+    }
+    if CLOCK_STARTED == 1 {
+        dt = now - LAST_US
+    }
+    CLOCK_STARTED = 1
+    LAST_US = now
+    if dt > 250000 { dt = 250000 }
+    if dt < 0 { dt = 0 }
+    ACC = ACC + dt * 60
+    while ACC >= 1000000 {
+        ACC = ACC - 1000000
+        n = n + 1
+    }
+    if n > 4 { n = 4 }
+    return n
+}
+
+sex fun frame() -> i32 {
+    poll_input()
+    for k in 0..frame_ticks() {
+        let s = step()
+    }
+    FRAMES = FRAMES + 1
+    submit()
+    return 0
+}
+
+fun state_hash_ptr() -> i32 { return state_hash() as i32 }
+
+// ======================================================================
+// Presentation: the choir in 3D (frame only; nothing here is committed).
+// Every body is drawn where its orbit has it, in the colour of its pitch
+// on the circle of fifths. When it sounds, it swells and flashes, a ring
+// spreads from it and it lights the room: the note and the light are one
+// event of the world.
+// ======================================================================
+
+// When each body last sounded: FRAMES + 1 at that tick, 0 for never.
+fun rang() -> i64 { return mem_static("oc_rang", 384, 8) }
+
+// A body's slot in the 48: bass 0-3, pads 4-15, melody 16-39, pulse 40-47.
+fun slot(section: i64) -> i64 {
+    return match section { 0 => 0, 1 => 4, 2 => 16, _ => 40 }
+}
+
+// ---- input: keys ask for acts; a drag turns the view ----
+
+sex fun key(code: i64) {
+    if code == 0x52 { ask(AROUSE, 1) }
+    if code == 0x51 { ask(AROUSE, 0) }
+    if code == 0x4F { ask(VALENCE, 1) }
+    if code == 0x50 { ask(VALENCE, 0) }
+    if code >= 0x1E && code <= 0x21 { ask(ADD, code - 0x1E) }
+    if code >= 0x22 && code <= 0x25 { ask(REMOVE, code - 0x22) }
+    if code == 0x11 { ask(FORM_ACT, 0) }
+    if code == 0x2C { ask(STILL_ACT, 0) }
+    if code == 0x0B { ask(HEART_ACT, 0) }
+}
+
+sex fun poll_input() {
+    let buf = mem_static("input", 8208, 8)
+    let res = mem_static("input_result", 24, 8)
+    let count = 0
+    mem_store_i32(res, 1)
+    mem_store_i32(res + 4, 24)
+    if host_input_poll(buf, 8208, res, 24) == 0 {
+        count = mem_load_i32(buf + 8) as i64
+    }
+    for i in 0..count {
+        let e = buf + 16 + i * 32
+        let kind = bit_and(mem_load_i32(e) as i64, 65535)
+        let code = mem_load_i32(e + 4) as i64
+        let x = mem_load_i32(e + 24) as i64
+        let y = mem_load_i32(e + 28) as i64
+        if kind == 1 { key(code) }
+        if kind == 4 && code == 0 {
+            DRAG = 1
+            DRAG_X = x
+            DRAG_Y = y
+        }
+        if kind == 3 && DRAG == 1 {
+            YAW = YAW + f64_from_i64(x - DRAG_X) * 0.008
+            PITCH = PITCH + f64_from_i64(y - DRAG_Y) * 0.006
+            if PITCH < 0.05 { PITCH = 0.05 }
+            if PITCH > 1.45 { PITCH = 1.45 }
+            DRAG_X = x
+            DRAG_Y = y
+        }
+        if kind == 5 && code == 0 { DRAG = 0 }
+    }
+}
+
+// ---- angles: 1/65536 turn ----
+
+fun isin(angle: i64) -> f64 {
+    let a = bit_and(angle, 65535)
+    let sign: f64 = 1.0
+    if a >= 32768 {
+        a = a - 32768
+        sign = -1.0
+    }
+    if a > 16384 {
+        a = 32768 - a
+    }
+    let x = f64_from_i64(a) * 0.00009587379924285257
+    let q = x * x
+    return sign * x * (1.0 - q / 6.0 * (1.0 - q / 20.0 * (1.0 - q / 42.0 * (1.0 - q / 72.0))))
+}
+
+fun icos(angle: i64) -> f64 {
+    return isin(angle + 16384)
+}
+
+fun turns(radians: f64) -> i64 {
+    if radians < 0.0 {
+        return 0 - f64_to_i64((0.0 - radians) * 10430.378350470453)
+    }
+    return f64_to_i64(radians * 10430.378350470453)
+}
+
+// ---- colour: a pitch class on the circle of fifths ----
+
+// The circle-of-fifths place (0 = the tonic, A) of a scale degree.
+fun fifths(degree: i64) -> i64 {
+    let d = degree % 7
+    let semi = match d { 0 => 0, 1 => 2, 2 => 4, 3 => 5, 4 => 7, 5 => 9, _ => 11 }
+    if mode() == 1 {
+        semi = match d { 0 => 0, 1 => 2, 2 => 3, 3 => 5, 4 => 7, 5 => 8, _ => 10 }
+    }
+    return (semi * 7) % 12
+}
+
+// HSV (h 0-359, s and v 0-255) to an opaque rgba8 (R in the low byte).
+fun hsv(h: i64, s: i64, v: i64) -> i64 {
+    let region = h / 60
+    let rem = (h % 60) * 255 / 60
+    let p = v * (255 - s) / 255
+    let q = v * (255 - s * rem / 255) / 255
+    let t = v * (255 - s * (255 - rem) / 255) / 255
+    let r = v
+    let g = t
+    let b = p
+    if region == 1 { r = q
+        g = v
+        b = p }
+    if region == 2 { r = p
+        g = v
+        b = t }
+    if region == 3 { r = p
+        g = q
+        b = v }
+    if region == 4 { r = t
+        g = p
+        b = v }
+    if region == 5 { r = v
+        g = p
+        b = q }
+    return r + g * 256 + b * 65536 + 4278190080
+}
+
+// Materials: 0-11 the twelve hues at rest, 12-23 sounding, 24 the sun,
+// 25 a spark, 26 the orbit guides.
+sex fun material(i: i64, rgba: i64) -> i64 {
+    let m = mem_static("oc_material_desc", 24, 8)
+    mem_store_i32(m, 1)
+    mem_store_i32(m + 4, 24)
+    mem_store_i32(m + 8, 0)
+    mem_store_i32(m + 12, rgba as i32)
+    mem_store_u8(m + 16, 0)
+    mem_store_u8(m + 17, 160)
+    let h = mem_static("oc_materials", 112, 8)
+    return host_gpu_create_material(m, 24, h + i * 4) as i64
+}
+
+fun mat(i: i64) -> i32 {
+    return mem_load_i32(mem_static("oc_materials", 112, 8) + i * 4)
+}
+
+// The unit cube: 24 corners with flat normals, 36 indices.
+sex fun create_cube() -> i64 {
+    let d = mem_static("oc_cube_desc", 936, 8)
+    mem_store_i32(d, 1)
+    mem_store_i32(d + 4, 936)
+    mem_store_i32(d + 8, 2)
+    mem_store_i32(d + 12, 24)
+    mem_store_i32(d + 16, 36)
+    for f in 0..6 {
+        let axis = f / 2
+        let u = (axis + 1) % 3
+        let w = (axis + 2) % 3
+        let s: f64 = 1.0
+        if f % 2 == 1 {
+            s = -1.0
+        }
+        for k in 0..4 {
+            let p = d + 24 + (f * 4 + k) * 32
+            let cu: f64 = -0.5
+            let cw: f64 = -0.5
+            if k == 1 || k == 2 {
+                cu = 0.5
+            }
+            if k >= 2 {
+                cw = 0.5
+            }
+            mem_store_f32(p + axis * 4, s * 0.5)
+            mem_store_f32(p + u * 4, cu * s)
+            mem_store_f32(p + w * 4, cw)
+            mem_store_f32(p + 12 + axis * 4, s)
+        }
+        let q = d + 792 + f * 24
+        mem_store_i32(q, f * 4)
+        mem_store_i32(q + 4, f * 4 + 1)
+        mem_store_i32(q + 8, f * 4 + 2)
+        mem_store_i32(q + 12, f * 4)
+        mem_store_i32(q + 16, f * 4 + 2)
+        mem_store_i32(q + 20, f * 4 + 3)
+    }
+    let h = mem_static("oc_cube", 8, 8)
+    return host_gpu_create_mesh(d, 936, h) as i64
+}
+
+// The octahedron each body is: eight faces with flat normals, 24 corners.
+sex fun create_octa() -> i64 {
+    let d = mem_static("oc_octa_desc", 888, 8)
+    mem_store_i32(d, 1)
+    mem_store_i32(d + 4, 888)
+    mem_store_i32(d + 8, 2)
+    mem_store_i32(d + 12, 24)
+    mem_store_i32(d + 16, 24)
+    for f in 0..8 {
+        let sx: f64 = if bit_and(f, 1) == 1 { -1.0 } else { 1.0 }
+        let sy: f64 = if bit_and(f, 2) == 2 { -1.0 } else { 1.0 }
+        let sz: f64 = if bit_and(f, 4) == 4 { -1.0 } else { 1.0 }
+        let n = 0.5773502691896258
+        // counter-clockwise seen from outside: x, y, z, or x, z, y when the
+        // octant is mirrored an odd number of times
+        let odd = sx * sy * sz < 0.0
+        for k in 0..3 {
+            let p = d + 24 + (f * 3 + k) * 32
+            let axis = k
+            if odd && k > 0 {
+                axis = 3 - k
+            }
+            let v: f64 = if axis == 0 { sx } else { if axis == 1 { sy } else { sz } }
+            mem_store_f32(p + axis * 4, v)
+            mem_store_f32(p + 12, sx * n)
+            mem_store_f32(p + 16, sy * n)
+            mem_store_f32(p + 20, sz * n)
+            mem_store_i32(d + 792 + (f * 3 + k) * 4, f * 3 + k)
+        }
+    }
+    let h = mem_static("oc_octa", 8, 8)
+    return host_gpu_create_mesh(d, 888, h) as i64
+}
+
+sex fun create_render() {
+    let bad = create_cube() + create_octa()
+    for h in 0..12 {
+        let hue = (45 + h * 30) % 360
+        bad = bad + material(h, hsv(hue, 170, 150))
+        bad = bad + material(12 + h, hsv(hue, 90, 255))
+    }
+    bad = bad + material(24, 0xff9ce8f4)
+    bad = bad + material(25, 0xffd8f4ff)
+    bad = bad + material(26, 0xff304a5c)
+    if bad == 0 {
+        RENDER = 1
+        let c = mem_static("oc_cube", 8, 8)
+        let o = mem_static("oc_octa", 8, 8)
+        CUBE = mem_load_i32(c) as i64
+        OCTA = mem_load_i32(o) as i64
+    }
+}
+
+// ---- the packet ----
+
+fun packet() -> i64 { return mem_static("packet", 234072, 8) }
+
+// One item: a mesh, a material, a place, a turn about the vertical, a size.
+sex fun item(n: i64, mesh: i64, m: i32, x: f64, y: f64, z: f64, spin: i64, size: f64) {
+    let p = packet() + 184 + n * 48
+    mem_store_i32(p, mesh as i32)
+    mem_store_i32(p + 4, m)
+    mem_store_f32(p + 8, x)
+    mem_store_f32(p + 12, y)
+    mem_store_f32(p + 16, z)
+    mem_store_f32(p + 20, 0.0)
+    mem_store_f32(p + 24, isin(spin / 2))
+    mem_store_f32(p + 28, 0.0)
+    mem_store_f32(p + 32, icos(spin / 2))
+    mem_store_f32(p + 36, size)
+    mem_store_f32(p + 40, size)
+    mem_store_f32(p + 44, size)
+}
+
+sex fun light(at: i64, kind: i64, rgba: i64, x: f64, y: f64, z: f64, intensity: f64, range: f64) {
+    mem_store_i32(at, kind as i32)
+    mem_store_i32(at + 4, rgba as i32)
+    mem_store_f32(at + 8, x)
+    mem_store_f32(at + 12, y)
+    mem_store_f32(at + 16, z)
+    mem_store_f32(at + 20, intensity)
+    mem_store_f32(at + 24, range)
+    mem_store_i32(at + 28, 0)
+}
+
+sex fun read_surface() {
+    let s = mem_static("surface", 24, 8)
+    mem_store_i32(s, 1)
+    mem_store_i32(s + 4, 24)
+    if host_surface_info(s, 24) == 0 {
+        if mem_load_i32(s + 8) > 0 && mem_load_i32(s + 12) > 0 {
+            WIDTH = mem_load_i32(s + 8) as i64
+            HEIGHT = mem_load_i32(s + 12) as i64
+        }
+    }
+}
+
+// Orthographic, turned by YAW about the vertical and tipped by PITCH towards
+// the viewer, framed to hold the outermost orbit on any screen.
+sex fun camera(p: i64) {
+    let c = icos(turns(YAW))
+    let s = isin(turns(YAW))
+    let cp = icos(turns(PITCH))
+    let sp = isin(turns(PITCH))
+    let aspect = f64_from_i64(WIDTH) / f64_from_i64(HEIGHT)
+    // half the view's height: the outermost orbit (radius about 1.02) seen
+    // from PITCH is about 1.02 * sin(PITCH) deep, so the frame grows as the
+    // view tips; it is 1.12 wide on any screen, an upright phone included
+    let h = 0.3 + 0.82 * sp
+    if 1.12 / aspect > h {
+        h = 1.12 / aspect
+    }
+    mem_store_f32(p + 48, c)
+    mem_store_f32(p + 52, sp * s)
+    mem_store_f32(p + 56, 0.0 - cp * s)
+    mem_store_f32(p + 60, 0.0)
+    mem_store_f32(p + 64, 0.0)
+    mem_store_f32(p + 68, cp)
+    mem_store_f32(p + 72, sp)
+    mem_store_f32(p + 76, 0.0)
+    mem_store_f32(p + 80, s)
+    mem_store_f32(p + 84, 0.0 - sp * c)
+    mem_store_f32(p + 88, cp * c)
+    mem_store_f32(p + 92, 0.0)
+    mem_store_f32(p + 96, 0.0)
+    mem_store_f32(p + 100, 0.0)
+    mem_store_f32(p + 104, -12.0)
+    mem_store_f32(p + 108, 1.0)
+    mem_store_f32(p + 112, 1.0 / (h * aspect))
+    mem_store_f32(p + 132, 1.0 / h)
+    mem_store_f32(p + 152, 0.0 - 1.0 / 24.0)
+    mem_store_f32(p + 168, 0.0 - 1.0 / 24.0)
+    mem_store_f32(p + 172, 1.0)
+}
+
+// Each section's orbit: radius, the step between its bodies, and its tilt.
+fun radius(section: i64, i: i64) -> f64 {
+    let base = match section { 0 => 0.28, 1 => 0.58, 2 => 0.9, _ => 0.42 }
+    return base + 0.022 * f64_from_i64(i % 6)
+}
+
+fun tilt(section: i64) -> i64 {
+    return match section { 0 => 0, 1 => 700, 2 => 64836, _ => 1300 }
+}
+
+// Where body i of a section is at phase ph: x across, y up, z towards the
+// eye. It sounds as it passes the front.
+sex fun place_body(section: i64, i: i64, ph: i64) {
+    let span = orbit_den(section, i) * ROOT
+    let a = place(section, i, ph) * 65536 / span
+    let r = radius(section, i)
+    let x = r * isin(a)
+    let z0 = r * icos(a)
+    let t = tilt(section)
+    let at = mem_static("oc_at", 24, 8)
+    mem_store_f64(at, x)
+    mem_store_f64(at + 8, 0.0 - z0 * isin(t))
+    mem_store_f64(at + 16, z0 * icos(t))
+}
+
+// A body's colour: its pitch on the circle of fifths (the pulse: the chord's).
+fun hue_of(section: i64, i: i64, root: i64) -> i64 {
+    if section == BASS { return fifths(root) }
+    if section == PADS { return fifths(root + 2 * (i % 3)) }
+    if section == MELODY { return fifths(root + i) }
+    return fifths(root)
+}
+
+sex fun submit() {
+    if RENDER == 0 {
+        return
+    }
+    read_surface()
+    let p = packet()
+    let n = 0
+    let root = chord_root()
+    let ph = PHASE
+    if STILL == 0 {
+        ph = PHASE + mood(0) * ACC / 1000000
+    }
+    let at = mem_static("oc_at", 24, 8)
+    // the orbit guides: 24 faint marks round each section's orbit
+    for section in 0..4 {
+        for k in 0..24 {
+            let a = k * 65536 / 24
+            let r = radius(section, 2)
+            let z0 = r * icos(a)
+            item(n, CUBE, mat(26), r * isin(a), 0.0 - z0 * isin(tilt(section)), z0 * icos(tilt(section)), 0, 0.008)
+            n = n + 1
+        }
+    }
+    // the sun: two octahedra turning against each other
+    let beat = 1.0
+    if STILL == 0 {
+        beat = 1.0 + 0.08 * icos(bit_and(ph * 65536 / BEAT, 65535))
+    }
+    item(n, OCTA, mat(24), 0.0, 0.0, 0.0, FRAMES * 90, 0.1 * beat)
+    item(n + 1, OCTA, mat(12 + fifths(root)), 0.0, 0.0, 0.0, 0 - FRAMES * 60, 0.13 * beat)
+    n = n + 2
+    let lights = p + 184
+    let nl = 0
+    for section in 0..4 {
+        for i in 0..count(section) {
+            place_body(section, i, ph)
+            let x = mem_load_f64(at)
+            let y = mem_load_f64(at + 8)
+            let z = mem_load_f64(at + 16)
+            let v = mem_load_i64(rang() + (slot(section) + i) * 8)
+            let age = 1000
+            if v > 0 {
+                age = FRAMES + 1 - v
+            }
+            let k: f64 = 0.0
+            if age < 30 {
+                k = 1.0 - f64_from_i64(age) / 30.0
+            }
+            let hue = hue_of(section, i, root)
+            let size = match section { 0 => 0.07, 1 => 0.05, 2 => 0.036, _ => 0.03 }
+            let m = mat(hue)
+            if k > 0.5 { m = mat(12 + hue) }
+            if section == PULSE {
+                m = mat(25)
+                if k <= 0.5 { m = mat(26) }
+                item(n, CUBE, m, x, y, z, FRAMES * 200, size * (1.0 + 1.2 * k))
+            } else {
+                item(n, OCTA, m, x, y, z, FRAMES * 150 + i * 4000, size * (1.0 + 0.8 * k))
+            }
+            n = n + 1
+            // a ring of sixteen sparks spreads from a body that just sounded
+            if age < 24 {
+                let rr = 0.02 + f64_from_i64(age) * 0.007
+                let ss = 0.012 * (1.0 - f64_from_i64(age) / 24.0)
+                for j in 0..16 {
+                    let a = j * 4096 + age * 300
+                    item(n, CUBE, mat(12 + hue), x + rr * icos(a), y, z + rr * isin(a), a, ss)
+                    n = n + 1
+                }
+            }
+            // and it lights the room for a moment, in its own colour
+            if age < 14 && nl < 15 {
+                nl = nl + 1
+            }
+        }
+    }
+    // the lights follow the items: the sun, the key light, the sounding bodies
+    lights = p + 184 + n * 48
+    light(lights, 2, hsv((45 + fifths(root) * 30) % 360, 120, 255), 0.0, 0.0, 0.0, 2.2, 2.6)
+    light(lights + 32, 1, 0xffe8f0ff, -0.3, -1.0, -0.6, 0.55, 0.0)
+    let lit = 2
+    for section in 0..4 {
+        for i in 0..count(section) {
+            let v = mem_load_i64(rang() + (slot(section) + i) * 8)
+            if v > 0 && FRAMES + 1 - v < 14 && lit < 17 {
+                place_body(section, i, ph)
+                let k = 1.0 - f64_from_i64(FRAMES + 1 - v) / 14.0
+                light(lights + lit * 32, 2, hsv((45 + hue_of(section, i, root) * 30) % 360, 110, 255), mem_load_f64(at), mem_load_f64(at + 8), mem_load_f64(at + 16), 1.6 * k, 0.7)
+                lit = lit + 1
+            }
+        }
+    }
+    let size = 184 + n * 48 + lit * 32
+    mem_store_i32(p, 1)
+    mem_store_i32(p + 4, size as i32)
+    mem_store_i32(p + 8, n as i32)
+    mem_store_i32(p + 12, lit as i32)
+    mem_store_i64(p + 16, FRAMES)
+    camera(p)
+    let q = mem_static("packet", 234072, 8)
+    SUBMIT_STATUS = host_gpu_submit(q, size as i32) as i64
+}
