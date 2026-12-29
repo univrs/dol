@@ -5452,6 +5452,9 @@ impl WasmCompiler {
                 Expr::SexBlock(crate::ast::Block { statements, .. }) => {
                     statements.iter().any(check_stmt)
                 }
+                Expr::Cast { expr, .. } | Expr::Try(expr) => check_expr(expr),
+                Expr::Forall(q) => check_expr(&q.body),
+                Expr::Exists(q) => check_expr(&q.body),
                 _ => false,
             }
         }
