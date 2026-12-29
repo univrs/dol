@@ -4821,6 +4821,27 @@ fun big() -> i64 { return mem_alloc(150000, 8) }
         }
     }
 
+    /// A `mem_static` call is laid out wherever it appears, also inside an
+    /// `as` cast (Design Elixir, orrery_choir): the scan used to skip casts,
+    /// so the function fell back to the old emitter.
+    #[test]
+    fn mem_static_inside_a_cast_is_laid_out() {
+        let src = "fun narrow() -> i32 { return mem_static(\"c\", 8, 8) as i32 }\n\
+                   fun wide() -> i64 { return mem_static(\"c\", 8, 8) }\n\
+                   fun only_cast() -> i64 { return (mem_static(\"d\", 8, 8) as i32) as i64 }\n";
+        let file = parse_dol_file(src).expect("parse");
+        let mut c = WasmCompiler::new();
+        let wasm = c.compile_file(&file).map_err(|e| e.message).unwrap();
+        assert!(c.ast_fallbacks().is_empty(), "{:?}", c.ast_fallbacks());
+        let (mut s, i) = run(&wasm);
+        let narrow = i.get_typed_func::<(), i32>(&mut s, "narrow").unwrap();
+        let c_at = call(&mut s, &i, "wide");
+        assert!(c_at > 0);
+        assert_eq!(i64::from(narrow.call(&mut s, ()).unwrap()), c_at);
+        let d_at = call(&mut s, &i, "only_cast");
+        assert!(d_at > 0 && d_at != c_at, "{c_at} {d_at}");
+    }
+
     #[test]
     fn invalid_page_counts_are_rejected() {
         for pages in [0, 32769] {
