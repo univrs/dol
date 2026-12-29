@@ -605,9 +605,11 @@ pub(crate) fn desugar(
             "    e = dol_vcil_base()\n    mem_store_i32(e + 8, 0)\n    mem_store_i32(e + 12, 0)\n    mem_store_i64({tick_cell}, tick)\n"
         );
     }
-    // A restore cancels any replay, as in the Rust runtime.
+    // A restore cancels any replay, as in the Rust runtime, and clears the
+    // queue of host action calls and the one-command-per-tick guard
+    // (RFC 0010 §3.5).
     if replay {
-        src.push_str("    dol_replay_cancel()\n");
+        src.push_str("    dol_cmd_restored()\n");
     }
     src.push_str("    restored()\n    return 0\n}\n");
 

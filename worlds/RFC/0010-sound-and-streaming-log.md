@@ -1,6 +1,6 @@
 # RFC 0010: Sound events and the streaming log (`world.sound.v1`)
 
-Version 0.2.1 · Accepted (Amir, 2026-12-25: 0.1.2, and the §3.5 amendment at 20:25 CST) · 2026-12-25 · Builds on RFC 0003 (0.2.2) §3.5, RFC 0007 (0.1.1), RFC 0008 (0.1.2), RFC 0009 (0.1.0) · Design input: `worlds/lib/music/music_specs.md` §7 (revision 4)
+Version 0.2.2 · Accepted (Amir, 2026-12-25: 0.1.2, and the §3.5 amendment at 20:25 CST) · 2026-12-25 · Builds on RFC 0003 (0.2.2) §3.5, RFC 0007 (0.1.1), RFC 0008 (0.1.2), RFC 0009 (0.1.0) · Design input: `worlds/lib/music/music_specs.md` §7 (revision 4)
 
 ## 1. Summary
 
@@ -218,6 +218,7 @@ Kinds in this range are sound. A host can therefore tell them apart from rule, n
 | 0.1.2 | Accepted by Amir (2026-12-25): all four §9 decisions. |
 | 0.2.0 | Amendment (Draft): §6 corrected: `WorldSound` is in `capability.rs` only (vudo#64). Recorded commands, so DOL worlds replay (§3.5); §8's replay item expanded; §9 questions 5–8. The DOL half of 0.1.2 (drain, sound, caps, `world_tick_us`) is built (dol#176). After the VUDO driver review (2026-12-25): `world_tick` is the committed-tick counter, not derived from the log; kind 4 is reserved in the Rust runtime; host calls to actions outside a tick are queued as commands (question 8), with return 2 = queued (never a verdict), action codes `0xFF00 … 0xFFFE`, the queue before the world's own command, and `tick_command` returning −1 so the world keeps its intent. |
 | 0.2.1 | Accepted by Amir (2026-12-25), questions 5–8 as proposed. As built: "inside a tick" means between `begin_tick` and the end of `check_rules`; an out-of-tick action call whose actor is not a u32, or whose other arguments are not i32, returns INVALID_ARGUMENT (−2) and is not queued; the host entry is exported under the action's name and returns i32, while world code still calls the action and gets `bool`; a tick that calls no `tick_command` records kind 0 from `check_rules`; `restore` cancels a replay in progress. |
+| 0.2.2 | Restore and replay, as built for segments (§3.4; vudo#72): after `restore` to tick T, `world_tick()` is T and the log restarts at T + 1. `set_replay` skips records at or before T and requires T + 1 next (−2 otherwise). Kind 4 commands replay after a restore as from `init`. `restore` **clears** the out-of-tick action queue and the one-command-per-tick guard: queued host calls are not committed state, so a restored instance runs exactly as a fresh one restored from the same snapshot. |
 
 ## 9. Decisions (accepted)
 
