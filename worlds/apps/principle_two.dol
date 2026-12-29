@@ -32,16 +32,13 @@
 // the recorded command instead, so a narrative replays exactly from the log
 // and the frame path never runs. State changes only inside ticks.
 //
-// Memory (RFC 0003 §6.3, rule M5): a tick or frame must not allocate, and a
-// library function that returns a record (Ratio, Cues, Note) allocates. So
-// the libraries run once, in `init`: harmony gives every pitch the world can
-// sound (stack, pitch_mhz), emotion gives the cues of every mood it can
-// reach (cues), and the results go into integer tables. Ticks and frames
-// read the tables and call only the scalar library functions (within,
-// note_kind). When DOL has tick and frame arenas, the calls can move back.
+// Memory (RFC 0003 §6.3, rule M5): a tick or frame must not allocate.
+// Records are values (ADR-021) made on the record stack, not the heap, so
+// ticks and frames call the libraries directly: harmony for every pitch
+// (stack, pitch_mhz), emotion for the mood's cues (cues).
 use ui.frame.{ begin_frame, submit_frame, frame_ticks, ui_width, ui_height }
 use ui.box.{ quad }
-use ui.text.{ draw_str, draw_int }
+use ui.text.{ draw_str, draw_int, ui_restored }
 use ui.kit.{ row, button }
 use world.kernel.{ state_words, commit_state, state_hash, next_tick, current_tick }
 use music.harmony.{ Ratio, stack, pitch_mhz }
@@ -156,41 +153,6 @@ fun table(i: i64, major: bool) -> Ratio {
     return Ratio { num: n as u64, den: d as u64 }
 }
 
-// Tables, filled once by `learn` (init): for mode m (0 major, 1 minor),
-// index i and drift k (0 or 1): num, den and pitch in mHz.
-fun ratios() -> i64 { return mem_static("p2_ratios", 768, 8) }
-// For each mood (arousal, valence in steps of 250): tempo, loudness, attack, major, timbre.
-fun moods() -> i64 { return mem_static("p2_moods", 3240, 8) }
-sex var LEARNED: i64 = 0
-
-sex fun learn() {
-    let comma = Ratio { num: 81, den: 80 }
-    for m in 0..2 {
-        for i in 0..8 {
-            let r = table(i, m == 0)
-            for k in 0..2 {
-                let q = if k == 1 { stack(r, comma) } else { r }
-                let at = ratios() + ((m * 8 + i) * 2 + k) * 24
-                mem_store_i64(at, q.num as i64)
-                mem_store_i64(at + 8, q.den as i64)
-                mem_store_i64(at + 16, pitch_mhz(BASE_MHZ as u64, q) as i64)
-            }
-        }
-    }
-    for a in 0..9 {
-        for v in 0..9 {
-            let c = cues(a * 250 - 1000, v * 250 - 1000)
-            let at = moods() + (a * 9 + v) * 40
-            mem_store_i64(at, c.tempo_bpm)
-            mem_store_i64(at + 8, c.loudness)
-            mem_store_i64(at + 16, c.attack_us)
-            mem_store_i64(at + 24, if c.major { 1 } else { 0 })
-            mem_store_i64(at + 32, c.timbre)
-        }
-    }
-    LEARNED = 1
-}
-
 fun idx(light: i64) -> i64 {
     return match light { 1 => IDX1, 2 => IDX2, 3 => IDX3, _ => 0 }
 }
@@ -204,17 +166,25 @@ fun mode() -> i64 {
 }
 
 // A light's ratio to the root (a comma, 81/80, off when it drifts) and its pitch.
-fun entry(light: i64) -> i64 {
-    return ratios() + ((mode() * 8 + idx(light)) * 2 + if drifted(light) { 1 } else { 0 }) * 24
+fun ratio(light: i64) -> Ratio {
+    let r = table(idx(light), mode() == 0)
+    return if drifted(light) { stack(r, Ratio { num: 81, den: 80 }) } else { r }
 }
-fun rnum(light: i64) -> i64 { return mem_load_i64(entry(light)) }
-fun rden(light: i64) -> i64 { return mem_load_i64(entry(light) + 8) }
-fun pitch(light: i64) -> i64 { return mem_load_i64(entry(light) + 16) }
+fun rnum(light: i64) -> i64 { return ratio(light).num as i64 }
+fun rden(light: i64) -> i64 { return ratio(light).den as i64 }
+fun pitch(light: i64) -> i64 { return pitch_mhz(BASE_MHZ as u64, ratio(light)) as i64 }
 fun simple(light: i64) -> bool { return rnum(light) <= 16 && rden(light) <= 16 }
 
 // The cues of the current mood: 0 tempo, 1 loudness, 2 attack, 3 major, 4 timbre.
 fun mood(field: i64) -> i64 {
-    return mem_load_i64(moods() + ((AROUSAL + 1000) / 250 * 9 + (MOOD_V + 1000) / 250) * 40 + field * 8)
+    let c = cues(AROUSAL, MOOD_V)
+    return match field {
+        0 => c.tempo_bpm,
+        1 => c.loudness,
+        2 => c.attack_us,
+        3 => if c.major { 1 } else { 0 },
+        _ => c.timbre
+    }
 }
 
 fun bounded(x: i64) -> i64 {
@@ -338,7 +308,6 @@ sex fun step() -> i32 {
     let was = PHASE
     NOTES_NOW = 0
     WAS_ACTS = ACTS
-    if LEARNED == 0 { learn() }
     let code = take_command(t)
     if code > 0 {
         apply(t, code, command_subject() as i64)
@@ -369,8 +338,15 @@ sex fun step() -> i32 {
 }
 
 sex fun init() -> i32 {
-    learn()
     return commit()
+}
+
+// Snapshots (RFC 0009): every sex var is saved, the ui library's GPU
+// handles and clock included, and they mean nothing to a new host. So a
+// restored world forgets them and recommits its state hash.
+sex fun restored() {
+    ui_restored()
+    let s = commit()
 }
 sex fun tick() -> i32 { return step() }
 
@@ -423,8 +399,8 @@ fun pitch_class(n: i64, d: i64) -> i64 {
 }
 
 fun hue(light: i64) -> i64 {
-    let e = ratios() + (mode() * 8 + idx(light)) * 48
-    let p = (pitch_class(mem_load_i64(e), mem_load_i64(e + 8)) * 7) % 12
+    let r = table(idx(light), mode() == 0)
+    let p = (pitch_class(r.num as i64, r.den as i64) * 7) % 12
     return match p {
         0 => 0xec5151, 1 => 0xec9e51, 2 => 0xecec51, 3 => 0x9eec51,
         4 => 0x51ec51, 5 => 0x51ec9e, 6 => 0x51ecec, 7 => 0x519eec,
@@ -484,9 +460,9 @@ sex fun draw_scene(t: i64) {
         ring(CX, CY, orbit_radius(i), 72, 2, 0x5a4a22, 1)
     }
     // the form: the root against light 2, a closed figure while its ratio is simple
-    let e = ratios() + (mode() * 8 + idx(2)) * 48
-    let bn = mem_load_i64(e)
-    let bd = mem_load_i64(e + 8)
+    let r = table(idx(2), mode() == 0)
+    let bn = r.num as i64
+    let bd = r.den as i64
     let spin = if drifted(2) { PHASE * 3 } else { 0 }
     let fr = RADIUS * 2 / 5
     for k in 0..140 {
