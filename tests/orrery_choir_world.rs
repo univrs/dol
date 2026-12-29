@@ -31,8 +31,18 @@ fn build() -> Vec<u8> {
     wasm
 }
 
+/// The test host: the rule checks, a clock, a surface and a GPU that keeps
+/// each packet's item and light counts.
+#[derive(Default)]
+struct Host {
+    rules: Vec<String>,
+    now_us: i64,
+    surface: (i32, i32),
+    packets: Vec<(i32, i32)>,
+}
+
 struct World {
-    store: Store<Vec<String>>,
+    store: Store<Host>,
     inst: Instance,
 }
 
@@ -51,19 +61,91 @@ impl World {
             .filter(|n| n.starts_with("dol_rule."))
             .collect();
         rules.sort();
-        let mut store = Store::new(&engine, rules);
+        let mut store = Store::new(
+            &engine,
+            Host {
+                rules,
+                surface: (1280, 720),
+                ..Host::default()
+            },
+        );
         let mut linker = Linker::new(&engine);
         linker
             .func_wrap(
                 "vudo_world_v1",
                 "host_rule_check",
-                |mut c: Caller<'_, Vec<String>>, i: i32| -> i32 {
-                    let name = c.data()[i as usize].clone();
+                |mut c: Caller<'_, Host>, i: i32| -> i32 {
+                    let name = c.data().rules[i as usize].clone();
                     let f = c.get_export(&name).and_then(Extern::into_func).unwrap();
                     f.typed::<(), i32>(&c).unwrap().call(&mut c, ()).unwrap()
                 },
             )
             .unwrap();
+        linker
+            .func_wrap(
+                "vudo_world_v1",
+                "host_time_monotonic_us",
+                |mut c: Caller<'_, Host>| -> i64 {
+                    c.data_mut().now_us += 16667;
+                    c.data().now_us
+                },
+            )
+            .unwrap();
+        linker
+            .func_wrap(
+                "vudo_world_v1",
+                "host_surface_info",
+                |mut c: Caller<'_, Host>, out: i32, _len: i32| -> i32 {
+                    let (w, h) = c.data().surface;
+                    let mem = c
+                        .get_export("memory")
+                        .and_then(Extern::into_memory)
+                        .unwrap();
+                    let d = mem.data_mut(&mut c);
+                    d[out as usize + 8..out as usize + 12].copy_from_slice(&w.to_le_bytes());
+                    d[out as usize + 12..out as usize + 16].copy_from_slice(&h.to_le_bytes());
+                    0
+                },
+            )
+            .unwrap();
+        linker
+            .func_wrap(
+                "vudo_world_v1",
+                "host_gpu_submit",
+                |mut c: Caller<'_, Host>, p: i32, _len: i32| -> i32 {
+                    let mem = c
+                        .get_export("memory")
+                        .and_then(Extern::into_memory)
+                        .unwrap();
+                    let d = mem.data(&c);
+                    let at = |o: usize| {
+                        i32::from_le_bytes(
+                            d[p as usize + o..p as usize + o + 4].try_into().unwrap(),
+                        )
+                    };
+                    let counts = (at(8), at(12));
+                    c.data_mut().packets.push(counts);
+                    0
+                },
+            )
+            .unwrap();
+        for f in ["host_gpu_create_mesh", "host_gpu_create_material"] {
+            linker
+                .func_wrap(
+                    "vudo_world_v1",
+                    f,
+                    |mut c: Caller<'_, Host>, _d: i32, _n: i32, out: i32| -> i32 {
+                        let mem = c
+                            .get_export("memory")
+                            .and_then(Extern::into_memory)
+                            .unwrap();
+                        mem.data_mut(&mut c)[out as usize..out as usize + 4]
+                            .copy_from_slice(&7i32.to_le_bytes());
+                        0
+                    },
+                )
+                .unwrap();
+        }
         linker
             .define_unknown_imports_as_default_values(&mut store, &module)
             .unwrap();
@@ -289,4 +371,30 @@ fn chord_change_and_note_in_one_tick() {
         .collect();
     assert!(!bass.is_empty(), "the bass sounds on the change, tick {t}");
     assert!(bass.iter().all(|r| r.4 == 165000), "{bass:?}");
+}
+
+#[test]
+fn frame_draws_within_the_packet() {
+    let wasm = build();
+    let mut w = World::from(&wasm);
+    for f in 0..120 {
+        if f == 60 {
+            w.store.data_mut().surface = (390, 844); // a phone, upright
+        }
+        assert_eq!(w.i32_of("frame"), 0);
+    }
+    let packets = w.store.data().packets.clone();
+    assert_eq!(packets.len(), 120, "one packet a frame");
+    for (items, lights) in &packets {
+        assert!((48..=4800).contains(items), "{items} items");
+        assert!((1..=17).contains(lights), "{lights} lights");
+    }
+    // the frame path changes nothing the world commits
+    let ticks = w.i64_of("world_tick");
+    assert!(ticks >= 100, "{ticks} ticks in 120 frames");
+    let mut headless = World::from(&wasm);
+    for _ in 0..ticks {
+        headless.tick();
+    }
+    assert_eq!(w.hash(), headless.hash());
 }

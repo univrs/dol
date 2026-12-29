@@ -33,6 +33,11 @@ use music.emotion.{ Cues, cues }
 use music.voice.{ within, most, envelope_kind, voice_kind, note_kind }
 
 sex fun host_time_monotonic_us() -> i64
+sex fun host_input_poll(buf_ptr: i32, buf_cap: i32, result_ptr: i32, result_len: i32) -> i32
+sex fun host_surface_info(out_ptr: i32, out_len: i32) -> i32
+sex fun host_gpu_create_mesh(desc_ptr: i32, desc_len: i32, handle_out_ptr: i32) -> i32
+sex fun host_gpu_create_material(desc_ptr: i32, desc_len: i32, handle_out_ptr: i32) -> i32
+sex fun host_gpu_submit(packet_ptr: i32, packet_len: i32) -> i32
 
 // ---- the world's constants ----
 const WORLD_TICK_US: i64 = 16667  // 60 ticks a second
@@ -90,6 +95,18 @@ sex var ASK_SUBJECT: i64 = 0
 sex var CLOCK_STARTED: i64 = 0
 sex var LAST_US: i64 = 0
 sex var ACC: i64 = 0
+sex var RENDER: i64 = 0
+sex var CUBE: i64 = 0
+sex var OCTA: i64 = 0
+sex var FRAMES: i64 = 0
+sex var WIDTH: i64 = 1280
+sex var HEIGHT: i64 = 720
+sex var YAW: f64 = 0.0
+sex var PITCH: f64 = 0.5
+sex var DRAG: i64 = 0
+sex var DRAG_X: i64 = 0
+sex var DRAG_Y: i64 = 0
+sex var SUBMIT_STATUS: i64 = 0
 
 // ---- the rules ----
 rule choir.no_motion_no_sound {
@@ -387,6 +404,7 @@ sex fun sing(section: i64, was: i64, speed: i64, bpm: i64, loud: i64) {
     for i in 0..count(section) {
         let now = place(section, i, PHASE)
         if now < place(section, i, was) {
+            mem_store_i64(rang() + (slot(section) + i) * 8, FRAMES + 1)
             let at = offset_of(now, speed * orbit_num(section, i))
             let root = chord_at(PHASE)
             if section == PULSE {
@@ -470,6 +488,7 @@ sex fun step() -> i32 {
 
 sex fun init() -> i32 {
     learn()
+    create_render()
     return commit()
 }
 
@@ -508,10 +527,475 @@ sex fun frame_ticks() -> i64 {
 }
 
 sex fun frame() -> i32 {
+    poll_input()
     for k in 0..frame_ticks() {
         let s = step()
     }
+    FRAMES = FRAMES + 1
+    submit()
     return 0
 }
 
 fun state_hash_ptr() -> i32 { return state_hash() as i32 }
+
+// ======================================================================
+// Presentation: the choir in 3D (frame only; nothing here is committed).
+// Every body is drawn where its orbit has it, in the colour of its pitch
+// on the circle of fifths. When it sounds, it swells and flashes, a ring
+// spreads from it and it lights the room: the note and the light are one
+// event of the world.
+// ======================================================================
+
+// When each body last sounded: FRAMES + 1 at that tick, 0 for never.
+fun rang() -> i64 { return mem_static("oc_rang", 384, 8) }
+
+// A body's slot in the 48: bass 0-3, pads 4-15, melody 16-39, pulse 40-47.
+fun slot(section: i64) -> i64 {
+    return match section { 0 => 0, 1 => 4, 2 => 16, _ => 40 }
+}
+
+// ---- input: keys ask for acts; a drag turns the view ----
+
+sex fun key(code: i64) {
+    if code == 0x52 { ask(AROUSE, 1) }
+    if code == 0x51 { ask(AROUSE, 0) }
+    if code == 0x4F { ask(VALENCE, 1) }
+    if code == 0x50 { ask(VALENCE, 0) }
+    if code >= 0x1E && code <= 0x21 { ask(ADD, code - 0x1E) }
+    if code >= 0x22 && code <= 0x25 { ask(REMOVE, code - 0x22) }
+    if code == 0x11 { ask(FORM_ACT, 0) }
+    if code == 0x2C { ask(STILL_ACT, 0) }
+    if code == 0x0B { ask(HEART_ACT, 0) }
+}
+
+sex fun poll_input() {
+    let buf = mem_static("input", 8208, 8)
+    let res = mem_static("input_result", 24, 8)
+    let count = 0
+    mem_store_i32(res, 1)
+    mem_store_i32(res + 4, 24)
+    if host_input_poll(buf, 8208, res, 24) == 0 {
+        count = mem_load_i32(buf + 8) as i64
+    }
+    for i in 0..count {
+        let e = buf + 16 + i * 32
+        let kind = bit_and(mem_load_i32(e) as i64, 65535)
+        let code = mem_load_i32(e + 4) as i64
+        let x = mem_load_i32(e + 24) as i64
+        let y = mem_load_i32(e + 28) as i64
+        if kind == 1 { key(code) }
+        if kind == 4 && code == 0 {
+            DRAG = 1
+            DRAG_X = x
+            DRAG_Y = y
+        }
+        if kind == 3 && DRAG == 1 {
+            YAW = YAW + f64_from_i64(x - DRAG_X) * 0.008
+            PITCH = PITCH + f64_from_i64(y - DRAG_Y) * 0.006
+            if PITCH < 0.05 { PITCH = 0.05 }
+            if PITCH > 1.45 { PITCH = 1.45 }
+            DRAG_X = x
+            DRAG_Y = y
+        }
+        if kind == 5 && code == 0 { DRAG = 0 }
+    }
+}
+
+// ---- angles: 1/65536 turn ----
+
+fun isin(angle: i64) -> f64 {
+    let a = bit_and(angle, 65535)
+    let sign: f64 = 1.0
+    if a >= 32768 {
+        a = a - 32768
+        sign = -1.0
+    }
+    if a > 16384 {
+        a = 32768 - a
+    }
+    let x = f64_from_i64(a) * 0.00009587379924285257
+    let q = x * x
+    return sign * x * (1.0 - q / 6.0 * (1.0 - q / 20.0 * (1.0 - q / 42.0 * (1.0 - q / 72.0))))
+}
+
+fun icos(angle: i64) -> f64 {
+    return isin(angle + 16384)
+}
+
+fun turns(radians: f64) -> i64 {
+    if radians < 0.0 {
+        return 0 - f64_to_i64((0.0 - radians) * 10430.378350470453)
+    }
+    return f64_to_i64(radians * 10430.378350470453)
+}
+
+// ---- colour: a pitch class on the circle of fifths ----
+
+// The circle-of-fifths place (0 = the tonic, A) of a scale degree.
+fun fifths(degree: i64) -> i64 {
+    let d = degree % 7
+    let semi = match d { 0 => 0, 1 => 2, 2 => 4, 3 => 5, 4 => 7, 5 => 9, _ => 11 }
+    if mode() == 1 {
+        semi = match d { 0 => 0, 1 => 2, 2 => 3, 3 => 5, 4 => 7, 5 => 8, _ => 10 }
+    }
+    return (semi * 7) % 12
+}
+
+// HSV (h 0-359, s and v 0-255) to an opaque rgba8 (R in the low byte).
+fun hsv(h: i64, s: i64, v: i64) -> i64 {
+    let region = h / 60
+    let rem = (h % 60) * 255 / 60
+    let p = v * (255 - s) / 255
+    let q = v * (255 - s * rem / 255) / 255
+    let t = v * (255 - s * (255 - rem) / 255) / 255
+    let r = v
+    let g = t
+    let b = p
+    if region == 1 { r = q
+        g = v
+        b = p }
+    if region == 2 { r = p
+        g = v
+        b = t }
+    if region == 3 { r = p
+        g = q
+        b = v }
+    if region == 4 { r = t
+        g = p
+        b = v }
+    if region == 5 { r = v
+        g = p
+        b = q }
+    return r + g * 256 + b * 65536 + 4278190080
+}
+
+// Materials: 0-11 the twelve hues at rest, 12-23 sounding, 24 the sun,
+// 25 a spark, 26 the orbit guides.
+sex fun material(i: i64, rgba: i64) -> i64 {
+    let m = mem_static("oc_material_desc", 24, 8)
+    mem_store_i32(m, 1)
+    mem_store_i32(m + 4, 24)
+    mem_store_i32(m + 8, 0)
+    mem_store_i32(m + 12, rgba as i32)
+    mem_store_u8(m + 16, 0)
+    mem_store_u8(m + 17, 160)
+    let h = mem_static("oc_materials", 112, 8)
+    return host_gpu_create_material(m, 24, h + i * 4) as i64
+}
+
+fun mat(i: i64) -> i32 {
+    return mem_load_i32(mem_static("oc_materials", 112, 8) + i * 4)
+}
+
+// The unit cube: 24 corners with flat normals, 36 indices.
+sex fun create_cube() -> i64 {
+    let d = mem_static("oc_cube_desc", 936, 8)
+    mem_store_i32(d, 1)
+    mem_store_i32(d + 4, 936)
+    mem_store_i32(d + 8, 2)
+    mem_store_i32(d + 12, 24)
+    mem_store_i32(d + 16, 36)
+    for f in 0..6 {
+        let axis = f / 2
+        let u = (axis + 1) % 3
+        let w = (axis + 2) % 3
+        let s: f64 = 1.0
+        if f % 2 == 1 {
+            s = -1.0
+        }
+        for k in 0..4 {
+            let p = d + 24 + (f * 4 + k) * 32
+            let cu: f64 = -0.5
+            let cw: f64 = -0.5
+            if k == 1 || k == 2 {
+                cu = 0.5
+            }
+            if k >= 2 {
+                cw = 0.5
+            }
+            mem_store_f32(p + axis * 4, s * 0.5)
+            mem_store_f32(p + u * 4, cu * s)
+            mem_store_f32(p + w * 4, cw)
+            mem_store_f32(p + 12 + axis * 4, s)
+        }
+        let q = d + 792 + f * 24
+        mem_store_i32(q, f * 4)
+        mem_store_i32(q + 4, f * 4 + 1)
+        mem_store_i32(q + 8, f * 4 + 2)
+        mem_store_i32(q + 12, f * 4)
+        mem_store_i32(q + 16, f * 4 + 2)
+        mem_store_i32(q + 20, f * 4 + 3)
+    }
+    let h = mem_static("oc_cube", 8, 8)
+    return host_gpu_create_mesh(d, 936, h) as i64
+}
+
+// The octahedron each body is: eight faces with flat normals, 24 corners.
+sex fun create_octa() -> i64 {
+    let d = mem_static("oc_octa_desc", 888, 8)
+    mem_store_i32(d, 1)
+    mem_store_i32(d + 4, 888)
+    mem_store_i32(d + 8, 2)
+    mem_store_i32(d + 12, 24)
+    mem_store_i32(d + 16, 24)
+    for f in 0..8 {
+        let sx: f64 = if bit_and(f, 1) == 1 { -1.0 } else { 1.0 }
+        let sy: f64 = if bit_and(f, 2) == 2 { -1.0 } else { 1.0 }
+        let sz: f64 = if bit_and(f, 4) == 4 { -1.0 } else { 1.0 }
+        let n = 0.5773502691896258
+        // counter-clockwise seen from outside: x, y, z, or x, z, y when the
+        // octant is mirrored an odd number of times
+        let odd = sx * sy * sz < 0.0
+        for k in 0..3 {
+            let p = d + 24 + (f * 3 + k) * 32
+            let axis = k
+            if odd && k > 0 {
+                axis = 3 - k
+            }
+            let v: f64 = if axis == 0 { sx } else { if axis == 1 { sy } else { sz } }
+            mem_store_f32(p + axis * 4, v)
+            mem_store_f32(p + 12, sx * n)
+            mem_store_f32(p + 16, sy * n)
+            mem_store_f32(p + 20, sz * n)
+            mem_store_i32(d + 792 + (f * 3 + k) * 4, f * 3 + k)
+        }
+    }
+    let h = mem_static("oc_octa", 8, 8)
+    return host_gpu_create_mesh(d, 888, h) as i64
+}
+
+sex fun create_render() {
+    let bad = create_cube() + create_octa()
+    for h in 0..12 {
+        let hue = (45 + h * 30) % 360
+        bad = bad + material(h, hsv(hue, 170, 150))
+        bad = bad + material(12 + h, hsv(hue, 90, 255))
+    }
+    bad = bad + material(24, 0xff9ce8f4)
+    bad = bad + material(25, 0xffd8f4ff)
+    bad = bad + material(26, 0xff304a5c)
+    if bad == 0 {
+        RENDER = 1
+        let c = mem_static("oc_cube", 8, 8)
+        let o = mem_static("oc_octa", 8, 8)
+        CUBE = mem_load_i32(c) as i64
+        OCTA = mem_load_i32(o) as i64
+    }
+}
+
+// ---- the packet ----
+
+fun packet() -> i64 { return mem_static("packet", 234072, 8) }
+
+// One item: a mesh, a material, a place, a turn about the vertical, a size.
+sex fun item(n: i64, mesh: i64, m: i32, x: f64, y: f64, z: f64, spin: i64, size: f64) {
+    let p = packet() + 184 + n * 48
+    mem_store_i32(p, mesh as i32)
+    mem_store_i32(p + 4, m)
+    mem_store_f32(p + 8, x)
+    mem_store_f32(p + 12, y)
+    mem_store_f32(p + 16, z)
+    mem_store_f32(p + 20, 0.0)
+    mem_store_f32(p + 24, isin(spin / 2))
+    mem_store_f32(p + 28, 0.0)
+    mem_store_f32(p + 32, icos(spin / 2))
+    mem_store_f32(p + 36, size)
+    mem_store_f32(p + 40, size)
+    mem_store_f32(p + 44, size)
+}
+
+sex fun light(at: i64, kind: i64, rgba: i64, x: f64, y: f64, z: f64, intensity: f64, range: f64) {
+    mem_store_i32(at, kind as i32)
+    mem_store_i32(at + 4, rgba as i32)
+    mem_store_f32(at + 8, x)
+    mem_store_f32(at + 12, y)
+    mem_store_f32(at + 16, z)
+    mem_store_f32(at + 20, intensity)
+    mem_store_f32(at + 24, range)
+    mem_store_i32(at + 28, 0)
+}
+
+sex fun read_surface() {
+    let s = mem_static("surface", 24, 8)
+    mem_store_i32(s, 1)
+    mem_store_i32(s + 4, 24)
+    if host_surface_info(s, 24) == 0 {
+        if mem_load_i32(s + 8) > 0 && mem_load_i32(s + 12) > 0 {
+            WIDTH = mem_load_i32(s + 8) as i64
+            HEIGHT = mem_load_i32(s + 12) as i64
+        }
+    }
+}
+
+// Orthographic, turned by YAW about the vertical and tipped by PITCH towards
+// the viewer, framed to hold the outermost orbit on any screen.
+sex fun camera(p: i64) {
+    let c = icos(turns(YAW))
+    let s = isin(turns(YAW))
+    let cp = icos(turns(PITCH))
+    let sp = isin(turns(PITCH))
+    let aspect = f64_from_i64(WIDTH) / f64_from_i64(HEIGHT)
+    // half the view's height: the outermost orbit (about 1.0 across, less
+    // deep) fills a wide screen and stays whole on an upright phone
+    let h = 0.82
+    if 1.12 / aspect > h {
+        h = 1.12 / aspect
+    }
+    mem_store_f32(p + 48, c)
+    mem_store_f32(p + 52, sp * s)
+    mem_store_f32(p + 56, 0.0 - cp * s)
+    mem_store_f32(p + 60, 0.0)
+    mem_store_f32(p + 64, 0.0)
+    mem_store_f32(p + 68, cp)
+    mem_store_f32(p + 72, sp)
+    mem_store_f32(p + 76, 0.0)
+    mem_store_f32(p + 80, s)
+    mem_store_f32(p + 84, 0.0 - sp * c)
+    mem_store_f32(p + 88, cp * c)
+    mem_store_f32(p + 92, 0.0)
+    mem_store_f32(p + 96, 0.0)
+    mem_store_f32(p + 100, 0.0)
+    mem_store_f32(p + 104, -12.0)
+    mem_store_f32(p + 108, 1.0)
+    mem_store_f32(p + 112, 1.0 / (h * aspect))
+    mem_store_f32(p + 132, 1.0 / h)
+    mem_store_f32(p + 152, 0.0 - 1.0 / 24.0)
+    mem_store_f32(p + 168, 0.0 - 1.0 / 24.0)
+    mem_store_f32(p + 172, 1.0)
+}
+
+// Each section's orbit: radius, the step between its bodies, and its tilt.
+fun radius(section: i64, i: i64) -> f64 {
+    let base = match section { 0 => 0.28, 1 => 0.58, 2 => 0.9, _ => 0.42 }
+    return base + 0.022 * f64_from_i64(i % 6)
+}
+
+fun tilt(section: i64) -> i64 {
+    return match section { 0 => 0, 1 => 700, 2 => 64836, _ => 1300 }
+}
+
+// Where body i of a section is at phase ph: x across, y up, z towards the
+// eye. It sounds as it passes the front.
+sex fun place_body(section: i64, i: i64, ph: i64) {
+    let span = orbit_den(section, i) * ROOT
+    let a = place(section, i, ph) * 65536 / span
+    let r = radius(section, i)
+    let x = r * isin(a)
+    let z0 = r * icos(a)
+    let t = tilt(section)
+    let at = mem_static("oc_at", 24, 8)
+    mem_store_f64(at, x)
+    mem_store_f64(at + 8, 0.0 - z0 * isin(t))
+    mem_store_f64(at + 16, z0 * icos(t))
+}
+
+// A body's colour: its pitch on the circle of fifths (the pulse: the chord's).
+fun hue_of(section: i64, i: i64, root: i64) -> i64 {
+    if section == BASS { return fifths(root) }
+    if section == PADS { return fifths(root + 2 * (i % 3)) }
+    if section == MELODY { return fifths(root + i) }
+    return fifths(root)
+}
+
+sex fun submit() {
+    if RENDER == 0 {
+        return
+    }
+    read_surface()
+    let p = packet()
+    let n = 0
+    let root = chord_root()
+    let ph = PHASE
+    if STILL == 0 {
+        ph = PHASE + mood(0) * ACC / 1000000
+    }
+    let at = mem_static("oc_at", 24, 8)
+    // the orbit guides: 24 faint marks round each section's orbit
+    for section in 0..4 {
+        for k in 0..24 {
+            let a = k * 65536 / 24
+            let r = radius(section, 2)
+            let z0 = r * icos(a)
+            item(n, CUBE, mat(26), r * isin(a), 0.0 - z0 * isin(tilt(section)), z0 * icos(tilt(section)), 0, 0.008)
+            n = n + 1
+        }
+    }
+    // the sun: two octahedra turning against each other
+    let beat = 1.0
+    if STILL == 0 {
+        beat = 1.0 + 0.08 * icos(bit_and(ph * 65536 / BEAT, 65535))
+    }
+    item(n, OCTA, mat(24), 0.0, 0.0, 0.0, FRAMES * 90, 0.1 * beat)
+    item(n + 1, OCTA, mat(12 + fifths(root)), 0.0, 0.0, 0.0, 0 - FRAMES * 60, 0.13 * beat)
+    n = n + 2
+    let lights = p + 184
+    let nl = 0
+    for section in 0..4 {
+        for i in 0..count(section) {
+            place_body(section, i, ph)
+            let x = mem_load_f64(at)
+            let y = mem_load_f64(at + 8)
+            let z = mem_load_f64(at + 16)
+            let v = mem_load_i64(rang() + (slot(section) + i) * 8)
+            let age = 1000
+            if v > 0 {
+                age = FRAMES + 1 - v
+            }
+            let k: f64 = 0.0
+            if age < 30 {
+                k = 1.0 - f64_from_i64(age) / 30.0
+            }
+            let hue = hue_of(section, i, root)
+            let size = match section { 0 => 0.07, 1 => 0.05, 2 => 0.036, _ => 0.03 }
+            let m = mat(hue)
+            if k > 0.5 { m = mat(12 + hue) }
+            if section == PULSE {
+                m = mat(25)
+                if k <= 0.5 { m = mat(26) }
+                item(n, CUBE, m, x, y, z, FRAMES * 200, size * (1.0 + 1.2 * k))
+            } else {
+                item(n, OCTA, m, x, y, z, FRAMES * 150 + i * 4000, size * (1.0 + 0.8 * k))
+            }
+            n = n + 1
+            // a ring of sixteen sparks spreads from a body that just sounded
+            if age < 24 {
+                let rr = 0.02 + f64_from_i64(age) * 0.007
+                let ss = 0.012 * (1.0 - f64_from_i64(age) / 24.0)
+                for j in 0..16 {
+                    let a = j * 4096 + age * 300
+                    item(n, CUBE, mat(12 + hue), x + rr * icos(a), y, z + rr * isin(a), a, ss)
+                    n = n + 1
+                }
+            }
+            // and it lights the room for a moment, in its own colour
+            if age < 14 && nl < 15 {
+                nl = nl + 1
+            }
+        }
+    }
+    // the lights follow the items: the sun, the key light, the sounding bodies
+    lights = p + 184 + n * 48
+    light(lights, 2, hsv((45 + fifths(root) * 30) % 360, 120, 255), 0.0, 0.0, 0.0, 2.2, 2.6)
+    light(lights + 32, 1, 0xffe8f0ff, -0.3, -1.0, -0.6, 0.55, 0.0)
+    let lit = 2
+    for section in 0..4 {
+        for i in 0..count(section) {
+            let v = mem_load_i64(rang() + (slot(section) + i) * 8)
+            if v > 0 && FRAMES + 1 - v < 14 && lit < 17 {
+                place_body(section, i, ph)
+                let k = 1.0 - f64_from_i64(FRAMES + 1 - v) / 14.0
+                light(lights + lit * 32, 2, hsv((45 + hue_of(section, i, root) * 30) % 360, 110, 255), mem_load_f64(at), mem_load_f64(at + 8), mem_load_f64(at + 16), 1.6 * k, 0.7)
+                lit = lit + 1
+            }
+        }
+    }
+    let size = 184 + n * 48 + lit * 32
+    mem_store_i32(p, 1)
+    mem_store_i32(p + 4, size as i32)
+    mem_store_i32(p + 8, n as i32)
+    mem_store_i32(p + 12, lit as i32)
+    mem_store_i64(p + 16, FRAMES)
+    camera(p)
+    let q = mem_static("packet", 234072, 8)
+    SUBMIT_STATUS = host_gpu_submit(q, size as i32) as i64
+}
