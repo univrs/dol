@@ -8,9 +8,9 @@ It is generic: no checklist state, labels or publication policy lives here. Unde
 
 | Module | File | Gives |
 | --- | --- | --- |
-| `ui.frame` | `frame.dol` | `begin_frame()`, `submit_frame()`, `frame_ticks()`, `ui_width()`, `ui_height()` (canvas pixels) |
-| `ui.box` | `box.dol` | `quad(x, y, w, h, rgb, layer)`, `panel(x, y, w, h, fill, edge, bw, layer)` |
-| `ui.text` | `text.dol` | `draw_str(s, x, y, scale, rgb, layer)`, `draw_bytes(ptr, len, x, y, scale, rgb, layer)`, `draw_int(n, x, y, scale, rgb, layer)`, `text_width(len, scale)` |
+| `ui.frame` | `frame.dol` | `begin_frame()`, `submit_frame()`, `frame_ticks()`, `ui_width()`, `ui_height()` (canvas pixels), `ui_frame_restored()` |
+| `ui.box` | `box.dol` | `quad(x, y, w, h, rgb, layer)`, `panel(x, y, w, h, fill, edge, bw, layer)`, `ui_box_restored()` |
+| `ui.text` | `text.dol` | `draw_str(s, x, y, scale, rgb, layer)`, `draw_bytes(ptr, len, x, y, scale, rgb, layer)`, `draw_int(n, x, y, scale, rgb, layer)`, `text_width(len, scale)`, `ui_restored()` |
 | `ui.hit` | `hit.dol` | `hit_rect(x, y, w, h)`: 1 if a primary-button press this frame lies in `[x, x+w) x [y, y+h)` |
 | `ui.kit` | `kit.dol` | generic components: `column(x, y, w, h, gap)` and `row(…)` layouts, `button(label, enabled)` and `toggle(label, on)` widgets that take the next slot and return 1 on a click, `slot_x()`, `slot_y()`, `skip()`. `enabled` only changes the look: the click is reported, so the world's norms decide |
 | `ui.font` | `font.dol` | the 5x7 glyph table, **generated** by `gen-font.mjs` from the public-domain X11 misc-fixed `5x7.bdf` |
@@ -49,8 +49,10 @@ A click only asks. The world applies the request in its next tick through its ac
 - **Importing:** a world imports what it uses: `use ui.box.{ quad, panel }`, and so on (ADR-015). `dol compile` and `metadol::wasm::modules::resolve_file` find the modules under the nearest `worlds/lib`. Only imported items and what they need are compiled, so a world that draws no text carries no atlas.
 - **Library state:** a module's state is reached through its functions, such as `ui_width()` and `ui_click_count()`, never its `sex var`s.
 - **Memory:** the glyph atlas takes about 300 KB of static memory. Compile with `--memory-pages 8` (or `WasmCompiler::with_memory_pages(8)`).
-- **Fuel:** the first frame builds the atlas and 96 meshes, about 2.8M fuel. Later frames cost about 6k plus the items drawn (`tests/ui_lib.rs`).
+- **Fuel:** the first frame builds the atlas and 96 meshes, about 0.72M fuel. Later frames cost about 6k plus the items drawn (`tests/ui_lib.rs`).
 - **Strings:** `draw_str("Publish", …)` draws a string literal, one cell per UTF-8 byte (ADR-016); bytes outside printable ASCII draw as `?`. Centre it with `text_width(str_len(s), scale)`. `draw_bytes` draws bytes from memory, and `draw_int` numbers.
+
+- **Snapshots (RFC 0009):** the library's GPU handle caches and its clock are presentation state that belongs to the host that ran the world. A world with snapshots calls `ui_restored()` from its `restored()`, so the next frame makes the atlas, meshes and materials on the new host and restarts the clock. A world without `ui.text` calls `ui_box_restored()`, or `ui_frame_restored()` if it only uses `ui.frame`. `frame_ticks` also treats a clock that goes back as no time passing.
 
 ## Host behaviour it relies on
 
