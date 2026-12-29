@@ -838,9 +838,10 @@ sex fun camera(p: i64) {
     let cp = icos(turns(PITCH))
     let sp = isin(turns(PITCH))
     let aspect = f64_from_i64(WIDTH) / f64_from_i64(HEIGHT)
-    // half the view's height: the outermost orbit (about 1.0 across, less
-    // deep) fills a wide screen and stays whole on an upright phone
-    let h = 0.82
+    // half the view's height: the outermost orbit (radius about 1.02) seen
+    // from PITCH is about 1.02 * sin(PITCH) deep, so the frame grows as the
+    // view tips; it is 1.12 wide on any screen, an upright phone included
+    let h = 0.3 + 0.82 * sp
     if 1.12 / aspect > h {
         h = 1.12 / aspect
     }
