@@ -2,7 +2,7 @@ module ui.text
 
 use ui.font.{ font_init, font_glyph }
 use ui.frame.{ ui_rgba8, ui_item }
-use ui.box.{ ui_mesh, ui_material, ui_gpu_error }
+use ui.box.{ ui_mesh, ui_material, ui_gpu_error, ui_box_restored }
 
 // ui.text: bitmap text in pixels, from the public-domain 5x7 font (ui.font).
 //
@@ -37,6 +37,15 @@ sex var UI_ATLAS: i64 = 0
 // Glyph meshes, one i64 handle per code 32..126.
 fun ui_glyph_meshes() -> i64 {
     return mem_static("ui_glyph_meshes", 760, 8)
+}
+
+// Call from the world's restored() (RFC 0009). The snapshot carries the
+// library's handle caches and clock from the host that ran the parent; this
+// forgets them, so the next frame builds the atlas, glyph meshes, quad and
+// materials on this host and starts the clock again.
+pub sex fun ui_restored() {
+    UI_ATLAS = 0
+    ui_box_restored()
 }
 
 // Build the atlas texture and the 95 glyph meshes, once.

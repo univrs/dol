@@ -203,6 +203,17 @@ pub sex fun submit_frame() {
 // slows the world down instead of freezing it. The clock is presentation:
 // which tick an action lands on is decided by when it is applied, and a
 // replay drives tick() directly.
+// After an RFC 0009 restore: the clock is presentation state and belongs to
+// the host that ran the parent, so the next frame starts it again. Called by
+// ui_box_restored (and so by ui_restored).
+pub sex fun ui_frame_restored() {
+    UI_CLOCK_STARTED = 0
+    UI_LAST_US = 0
+    UI_ACC = 0
+    UI_SUBMIT_STATUS = 0
+    UI_POLL_STATUS = 0
+}
+
 pub sex fun frame_ticks() -> i64 {
     let now = host_time_monotonic_us()
     let dt = 0
@@ -212,6 +223,9 @@ pub sex fun frame_ticks() -> i64 {
     }
     if UI_CLOCK_STARTED == 1 {
         dt = now - UI_LAST_US
+    }
+    if dt < 0 {
+        dt = 0
     }
     UI_CLOCK_STARTED = 1
     UI_LAST_US = now

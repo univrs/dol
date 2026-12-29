@@ -1,6 +1,6 @@
 module ui.box
 
-use ui.frame.{ ui_rgba8, ui_item }
+use ui.frame.{ ui_rgba8, ui_item, ui_frame_restored }
 
 // ui.box: flat rectangles in pixels.
 //
@@ -20,6 +20,16 @@ const UI_MAX_MATERIALS: i64 = 64
 sex var UI_QUAD: i64 = 0
 sex var UI_MATERIALS: i64 = 0
 sex var UI_GPU_ERRORS: i64 = 0
+
+// After an RFC 0009 restore: GPU handles belong to the host that made them,
+// so forget the quad and the material cache and make them again on first use.
+// A world that uses ui.text calls ui_restored instead, which calls this.
+pub sex fun ui_box_restored() {
+    UI_QUAD = 0
+    UI_MATERIALS = 0
+    UI_GPU_ERRORS = 0
+    ui_frame_restored()
+}
 
 // Count a failed GPU call (for modules that create their own resources).
 pub sex fun ui_gpu_error() {

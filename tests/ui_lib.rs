@@ -111,10 +111,28 @@ fn run_metered(
     frames: usize,
     step_us: i64,
 ) -> (Host, Vec<u64>) {
+    let host = Host {
+        events,
+        step_us,
+        ..Host::default()
+    };
+    let (mut store, inst) = start(&compile(src), host);
+    let frame = inst.get_typed_func::<(), i32>(&mut store, "frame").unwrap();
+    let mut used = vec![];
+    for _ in 0..frames {
+        let before = store.get_fuel().unwrap();
+        assert_eq!(frame.call(&mut store, ()).unwrap(), 0);
+        used.push(before - store.get_fuel().unwrap());
+    }
+    (store.into_data(), used)
+}
+
+/// Instantiates `wasm` in the stub host `host` and runs init().
+fn start(wasm: &[u8], host: Host) -> (Store<Host>, Instance) {
     let mut config = Config::new();
     config.consume_fuel(true);
     let engine = Engine::new(&config).unwrap();
-    let module = Module::new(&engine, compile(src)).expect("valid module");
+    let module = Module::new(&engine, wasm).expect("valid module");
     for i in module.imports() {
         assert_eq!(i.module(), "vudo_world_v1");
         assert!(ALLOWED.contains(&i.name()), "imports {}", i.name());
@@ -217,26 +235,12 @@ fn run_metered(
             },
         )
         .unwrap();
-    let mut store = Store::new(
-        &engine,
-        Host {
-            events,
-            step_us,
-            ..Host::default()
-        },
-    );
+    let mut store = Store::new(&engine, host);
     store.set_fuel(u64::MAX).unwrap();
     let inst: Instance = linker.instantiate(&mut store, &module).expect("links");
     let init = inst.get_typed_func::<(), i32>(&mut store, "init").unwrap();
     assert_eq!(init.call(&mut store, ()).unwrap(), 0);
-    let frame = inst.get_typed_func::<(), i32>(&mut store, "frame").unwrap();
-    let mut used = vec![];
-    for _ in 0..frames {
-        let before = store.get_fuel().unwrap();
-        assert_eq!(frame.call(&mut store, ()).unwrap(), 0);
-        used.push(before - store.get_fuel().unwrap());
-    }
-    (store.into_data(), used)
+    (store, inst)
 }
 
 fn u32_at(b: &[u8], at: usize) -> u32 {
@@ -648,4 +652,111 @@ fn a_label_costs_little_fuel_after_the_first_frame() {
         0,
     );
     assert!(used[2] < 200_000, "a 31-byte label used {} fuel", used[2]);
+}
+
+fn call_i32(s: &mut Store<Host>, i: &Instance, name: &str, args: &[i32]) -> i32 {
+    let f = i
+        .get_func(&mut *s, name)
+        .unwrap_or_else(|| panic!("no {name}"));
+    let args: Vec<wasmtime::Val> = args.iter().map(|a| wasmtime::Val::I32(*a)).collect();
+    let mut out = [wasmtime::Val::I32(0)];
+    f.call(&mut *s, &args, &mut out).unwrap();
+    out[0].unwrap_i32()
+}
+
+/// RFC 0009 restore into a fresh instance, on a host that knows none of the
+/// parent's GPU handles and whose clock reads earlier than the parent's. The
+/// library's handle caches and clock are presentation state: a world that
+/// calls `ui_restored()` from its `restored()` rebuilds them and draws, and
+/// its ticks keep coming.
+#[test]
+fn after_a_restore_ui_restored_rebuilds_gpu_resources_and_the_clock() {
+    let src = world(CLOCKED).replace(
+        "use ui.text.{ draw_int }",
+        "use ui.text.{ draw_int, ui_restored }",
+    ) + "sex fun restored() {\n    ui_restored()\n}\n";
+    let wasm = compile(&src);
+    let parent_host = Host {
+        now_us: 1_000_000_000_000,
+        step_us: 16_667,
+        ..Host::default()
+    };
+    let (mut a, ia) = start(&wasm, parent_host);
+    let frame = ia.get_typed_func::<(), i32>(&mut a, "frame").unwrap();
+    for _ in 0..30 {
+        assert_eq!(frame.call(&mut a, ()).unwrap(), 0);
+    }
+    let len = call_i32(&mut a, &ia, "snapshot", &[]) as usize;
+    let at = call_i32(&mut a, &ia, "snapshot_ptr", &[]) as usize;
+    let mem = ia.get_memory(&mut a, "memory").unwrap();
+    let snap = mem.data(&a)[at..at + len].to_vec();
+    let tick = |s: &mut Store<Host>, i: &Instance| {
+        let f = i.get_typed_func::<(), i64>(&mut *s, "world_tick").unwrap();
+        f.call(&mut *s, ()).unwrap()
+    };
+    let parent_ticks = tick(&mut a, &ia);
+    assert!(parent_ticks > 20);
+
+    // A fresh host: handles from 1 again, and a clock that starts at 0.
+    let fresh = Host {
+        step_us: 16_667,
+        ..Host::default()
+    };
+    let (mut b, ib) = start(&wasm, fresh);
+    let to = call_i32(&mut b, &ib, "scratch_ptr", &[len as i32]) as usize;
+    let mem = ib.get_memory(&mut b, "memory").unwrap();
+    mem.data_mut(&mut b)[to..to + len].copy_from_slice(&snap);
+    assert_eq!(call_i32(&mut b, &ib, "restore", &[len as i32]), 0);
+    let frame = ib.get_typed_func::<(), i32>(&mut b, "frame").unwrap();
+    for _ in 0..60 {
+        assert_eq!(frame.call(&mut b, ()).unwrap(), 0);
+    }
+    let ticks = tick(&mut b, &ib);
+    let h = b.into_data();
+    assert_eq!(
+        h.textures.len(),
+        1,
+        "the restored instance builds its own atlas"
+    );
+    assert!(h.meshes > 0 && !h.materials.is_empty());
+    assert_eq!(h.packets.len(), 60);
+    for p in &h.packets {
+        let it = items(p);
+        assert!(!it.is_empty(), "every frame draws");
+        for (mesh, material, ..) in it {
+            assert!(mesh >= 1 && mesh <= h.next, "mesh {mesh} is this host's");
+            assert!(
+                material >= 1 && material <= h.next,
+                "material {material} is this host's"
+            );
+        }
+    }
+    assert!(
+        ticks >= parent_ticks + 55,
+        "ticks keep coming after the restore: {parent_ticks} then {ticks}"
+    );
+}
+
+/// A host clock that goes back (a new host, or a reset monotonic source)
+/// counts as no time passing; it does not stall frame_ticks until the clock
+/// catches up again.
+#[test]
+fn frame_ticks_survives_a_clock_that_goes_back() {
+    let host = Host {
+        now_us: 1_000_000_000,
+        step_us: 16_667,
+        ..Host::default()
+    };
+    let (mut s, i) = start(&compile(&world(CLOCKED)), host);
+    let frame = i.get_typed_func::<(), i32>(&mut s, "frame").unwrap();
+    let tick = i.get_typed_func::<(), i64>(&mut s, "world_tick").unwrap();
+    for _ in 0..10 {
+        frame.call(&mut s, ()).unwrap();
+    }
+    let before = tick.call(&mut s, ()).unwrap();
+    s.data_mut().now_us = 0;
+    for _ in 0..60 {
+        frame.call(&mut s, ()).unwrap();
+    }
+    assert!(tick.call(&mut s, ()).unwrap() >= before + 55);
 }
