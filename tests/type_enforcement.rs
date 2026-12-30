@@ -381,6 +381,8 @@ fun main() -> u64 {
     );
 }
 
+// dol-check is built only with the cli feature (Cargo.toml required-features).
+#[cfg(feature = "cli")]
 mod cli {
     use std::process::{Command, Output};
 
